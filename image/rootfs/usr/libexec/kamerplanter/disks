@@ -181,6 +181,17 @@ credstores_encrypted=(/etc/credstore.encrypted /run/credstore.encrypted)
 # from the firmware, the hypervisor or the kernel command line.
 retire_credstores=(/usr/local/lib/credstore /usr/local/lib/credstore.encrypted)
 system_credentials=/run/credentials/@system
+# Where systemd reads unit files and their drop-ins from (the system unit
+# search path, systemd.unit(5)), and the units that import a credential that
+# names a disk: `disks retire` reads their files for a LoadCredential= or
+# SetCredential= of it (retire_sources). `systemctl show` prints these two
+# properties as [unprintable] (systemd 259), and a drop-in nobody reloaded
+# yet is in effect at the next boot all the same, so the files are read.
+unit_dirs=(/etc/systemd/system.control /run/systemd/system.control /run/systemd/transient
+    /run/systemd/generator.early /etc/systemd/system /etc/systemd/system.attached /run/systemd/system
+    /run/systemd/system.attached /run/systemd/generator /usr/local/lib/systemd/system
+    /usr/lib/systemd/system /run/systemd/generator.late)
+disk_units=(kamerplanter-data-disk.service kamerplanter-backup-disk.service)
 # The update tool's state (/usr/bin/kamerplanter-update): its lock, the
 # pending update, and the records of the pre-update backups (backups/D).
 update_state=/var/lib/kamerplanter/update
@@ -1110,6 +1121,10 @@ identity() {
     printf '%s' "$fs_uuid"
 }
 
+# mapper_open: whether this role's LUKS2 container is open (its mapper is a
+# block device); the tests replace it.
+mapper_open() { [ -b "$mapper" ]; }
+
 # encrypted RECORD: whether the disk of RECORD was set up encrypted.
 encrypted() { grep -qx 'ENCRYPTION=luks2' -- "$1" 2>/dev/null; }
 
@@ -1135,6 +1150,21 @@ provisioned_copies() {
     done
     for f in "${credstores_encrypted[@]/%//$key_cred}"; do
         if [ -e "$f" ] || [ -L "$f" ]; then echo "encrypted $f"; fi
+    done
+}
+
+# key_copies: the copies of a key for this role that `disks retire` leaves,
+# one path per line: the provisioned copies (provisioned_copies), which
+# keep_key deleted where they held the stored key, so that one left may be
+# the key staged for the next disk; the credential in the stores below
+# /usr/local (retire_credstores); and the credential systemd received from
+# the firmware or the hypervisor (system_credentials), which lives in memory
+# and cannot be deleted. Names paths only, never what they hold.
+key_copies() {
+    local f
+    while read -r _ f; do echo "$f"; done < <(provisioned_copies)
+    for f in "${retire_credstores[@]/%//$key_cred}" "$system_credentials/$key_cred"; do
+        if [ -e "$f" ] || [ -L "$f" ]; then echo "$f"; fi
     done
 }
 
@@ -2478,18 +2508,72 @@ cmd_name() {
 # per line; `disks retire` cannot remove it, and the next start would set the
 # disk up again from it. That is a copy of the credential in a writable
 # credential store, plain or encrypted, or from the firmware or the hypervisor
-# (system_credentials), and the setting in the user file while that file may
-# name disks (user_file_trusted). Reads the naming state only; changes cfg.
+# (system_credentials), the credential set by a unit file or a drop-in of a
+# disk unit (unit_credentials), and the setting in the user file while that
+# file may name disks (user_file_trusted). Reads the naming state only;
+# changes cfg.
 retire_sources() {
     local f
     for f in "${credstores[@]/%//$cred}" "${credstores_encrypted[@]/%//$cred}" \
         "${retire_credstores[@]/%//$cred}" "$system_credentials/$cred"; do
         if [ -e "$f" ] || [ -L "$f" ]; then echo "the credential $cred in $f"; fi
     done
+    unit_credentials
     load "$user"
     if user_file_trusted "$records/data.env" && [ -n "$(get "$key")" ]; then
         echo "the setting $key in $user"
     fi
+}
+
+# unit_files UNIT: the files systemd reads UNIT from in the directories of
+# unit_dirs, each path ended by a NUL, whether it exists or not: the unit
+# file, and the .conf files in its drop-in directories, which are UNIT.d, one
+# for each prefix of its name up to a dash (kamerplanter-backup-.service.d,
+# kamerplanter-.service.d; systemd.unit(5)), and service.d.
+unit_files() {
+    local unit=$1 prefix dir d names
+    names=("$unit.d")
+    prefix=${unit%.service}
+    while [[ $prefix == *-* ]]; do
+        prefix=${prefix%-*}
+        names+=("$prefix-.service.d")
+    done
+    names+=(service.d)
+    for dir in "${unit_dirs[@]}"; do
+        printf '%s\0' "$dir/$unit"
+        for d in "${names[@]}"; do
+            printf '%s\0' "$dir/$d"/*.conf
+        done
+    done
+}
+
+# unit_credentials: each file of the disk units (unit_files of disk_units)
+# with a LoadCredential=, LoadCredentialEncrypted=, SetCredential= or
+# SetCredentialEncrypted= of this role's naming credential, one per line
+# (named as shown): the credential systemd passes to the unit then names the
+# disk (naming). Read from the files, not from `systemctl show`, which prints
+# these properties as [unprintable], and so also a drop-in that is in effect
+# only from the next boot or daemon-reload. A setting in any section counts,
+# and so does one a later line resets: remove it rather than override it. A
+# file that cannot be read counts as well. A file both units read (in
+# kamerplanter-.service.d or service.d) is named once.
+unit_credentials() {
+    local unit f rc re
+    local -A seen=()
+    re="^[[:space:]]*(Load|Set)Credential(Encrypted)?[[:space:]]*=[[:space:]]*\"?${cred//./\\.}(:|\"|[[:space:]]|\$)"
+    for unit in "${disk_units[@]}"; do
+        while IFS= read -r -d '' f; do
+            [ -f "$f" ] && [ -z "${seen[$f]-}" ] || continue
+            seen[$f]=1
+            rc=0
+            grep -Eq -- "$re" "$f" 2>/dev/null || rc=$?
+            case $rc in
+                0) echo "the credential $cred set in $(shown "$f")" ;;
+                1) ;;
+                *) echo "$(shown "$f"), which could not be read for a credential $cred" ;;
+            esac
+        done < <(unit_files "$unit")
+    done
 }
 
 # disk_backups: the pre-update backups the update tool records on the backup
@@ -2509,12 +2593,21 @@ disk_backups() {
 # runs: unmounts and closes it, then deletes its naming in the naming file,
 # the update tool's records of the backups on it, its record and its stored
 # key, in that order, so that an interrupted run leaves a disk that is still
-# set up, and running it again completes it. The services keep running; the
-# next pre-update backup goes to the next location. Refused, with nothing
-# changed, while an update action runs or an update is not decided (its
-# return would restore the backup on the disk), and while something other
-# than the naming file names the disk (retire_sources). The disk itself is
-# left as it is. The data disk cannot be retired: its data is not moved off.
+# set up, and running it again completes it. With each record goes the
+# directory of the same name in the update tool's backups on the system disk
+# (system_backup_base), which no record names then: a rollback, also one by
+# an older release, and the guard restore such a directory, without a
+# checksum, when the version they return to has no record (#102). It is
+# deleted before the record, so that a run interrupted in between finds it
+# again. The services keep running; the next pre-update backup goes to the
+# next location. Refused, with nothing changed, while an update action runs
+# or an update is not decided (its return would restore the backup on the
+# disk), while something other than the naming file names the disk
+# (retire_sources), and while one of those directories may not be deleted
+# (a symbolic link, on another file system). The disk itself is left as it
+# is, and so are the copies of a key for the backup disk it cannot delete,
+# which it names (key_copies). The data disk cannot be retired: its data is
+# not moved off.
 cmd_retire() {
     [ "$(id -u)" = 0 ] || { echo "disks retire must be run as root" >&2; exit 1; }
     [ $# -eq 1 ] || usage
@@ -2525,7 +2618,7 @@ cmd_retire() {
     fi
     # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
     . /usr/lib/kamerplanter/env.sh
-    local why sources d targets backups
+    local why sources d targets backups problem problems copies
     # The lock of the update actions (kamerplanter-update, update_lock) first,
     # never waited for: no update action writes, restores or deletes a backup
     # on the disk meanwhile.
@@ -2571,8 +2664,20 @@ cmd_retire() {
         echo "the records of the pre-update backups in $update_backups could not be listed; nothing is changed" >&2
         exit 1
     }
+    # Only a name of a backup (backup_name_ok, the digest of a version) is one
+    # a rollback or the guard ever returns to; backup_delete takes no other.
+    problems=()
+    for d in "${backups[@]}"; do
+        backup_name_ok "$d" || continue
+        problem=$(backup_entry_problem system-disk "$d")
+        if [ -n "$problem" ]; then problems+=("$problem"); fi
+    done
+    if [ ${#problems[@]} -gt 0 ]; then
+        echo "the copy on the system disk of a pre-update backup on the backup disk cannot be deleted: $(shown "$(IFS=';'; echo "${problems[*]}")"); a return to that version would restore it in place of the backup on the disk; remove it by hand first; nothing is changed" >&2
+        exit 1
+    fi
     if [ ! -e "$record" ] && [ -z "$(get "$key")$(get "${key}_FORCE")" ] && [ ! -e "$key_store" ] &&
-        [ "${#backups[@]}" -eq 0 ] && ! mountpoint -q "$mnt" && [ ! -b "$mapper" ]; then
+        [ "${#backups[@]}" -eq 0 ] && ! mountpoint -q "$mnt" && ! mapper_open; then
         echo "no backup disk is set up or named; nothing to retire"
         return 0
     fi
@@ -2580,7 +2685,7 @@ cmd_retire() {
         echo "$mnt could not be unmounted (see: fuser -vm $mnt); nothing is changed" >&2
         exit 1
     fi
-    if [ -b "$mapper" ]; then
+    if mapper_open; then
         targets=$(findmnt -rno TARGET -S "$mapper" 2>/dev/null || true)
         if [ -n "$targets" ]; then
             echo "$mapper is still mounted at ${targets//$'\n'/, }; nothing else is changed" >&2
@@ -2599,6 +2704,14 @@ cmd_retire() {
         }
     fi
     for d in "${backups[@]}"; do
+        if backup_name_ok "$d" && { [ -e "$system_backup_base/$d" ] || [ -L "$system_backup_base/$d" ]; }; then
+            backup_delete system-disk "$d" || {
+                echo "the copy $system_backup_base/$d on the system disk of the pre-update backup on the backup disk could not be deleted; the disk is unmounted, its container closed and its naming deleted, and it is still set up: run this again; nothing else is changed" >&2
+                exit 1
+            }
+            sync "$system_backup_base"
+            log_event backup-copy-deleted "$system_backup_base/$d, a copy on the system disk no record names once the record of the backup $d on the disk is deleted; a return to that version would have restored it"
+        fi
         rm -f -- "${update_backups:?}/${d:?}"
         log_event backup-forgotten "the record of the pre-update backup $d on the disk; that backup can no longer be restored"
     done
@@ -2609,6 +2722,15 @@ cmd_retire() {
     clear_report
     log_event retired "the $role disk is no longer used: its naming in $naming_file and its record $record are deleted; the disk itself is left as it is"
     echo "the next pre-update backup goes to the next location that may take it (see: kamerplanter-update status)"
+    # Paths only: a copy left may be the key staged for the next disk.
+    copies=$(key_copies)
+    if [ -n "$copies" ]; then
+        local firmware=
+        case $copies in
+            *"$system_credentials/"*) firmware="; a credential in $system_credentials comes from the firmware or the hypervisor and goes only once it is no longer passed" ;;
+        esac
+        echo "copies of a key for the $role disk are left in ${copies//$'\n'/, }: a blank $role disk named next is encrypted with the key found there, so delete each one that is not the key meant for it$firmware"
+    fi
 }
 
 usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }

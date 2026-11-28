@@ -628,14 +628,40 @@ step_retire() {
     # Set up by its record alone; named in the naming file too, and with a
     # record of a pre-update backup on it, so that retiring has both to delete.
     guest "test -e $rec && mountpoint -q /var/mnt/kamerplanter-backup" || problems+=("the backup disk is not set up without the credential")
+    # A drop-in that sets the naming credential refuses it as well, read from
+    # the file without a daemon-reload (#102).
+    local dropin=/etc/systemd/system/kamerplanter-backup-disk.service.d/50-retire-test.conf
+    guest "install -d -m 0755 ${dropin%/*} && printf '[Service]\nSetCredential=kamerplanter.backup-disk:%s\n' $(by_id backup) >$dropin" ||
+        problems+=("the drop-in could not be written")
+    out=$(guest '/usr/libexec/kamerplanter/disks retire backup 2>&1; echo "rc=$?"')
+    echo "$out" >"$OUT/d9.refused-dropin.txt"
+    { grep -q '^rc=1$' <<<"$out" && grep -qF "the credential kamerplanter.backup-disk set in $dropin" <<<"$out"; } ||
+        problems+=("not refused while a drop-in sets the credential: ${out//$'\n'/; }")
+    guest "test -e $rec && mountpoint -q /var/mnt/kamerplanter-backup && rm -f -- $dropin" ||
+        problems+=("the retire refused by the drop-in changed the disk, or the drop-in could not be removed")
+    # The pre-update backup is recorded under a version's digest, and the
+    # system disk holds an unrecorded copy of the same name, which a rollback
+    # would restore once the record is gone; retire deletes it (#102). The
+    # disk of d8 is unencrypted: the stored key here is one left over, and a
+    # provisioned key that differs from it stays and is named.
+    local digest copy keys=/var/lib/kamerplanter/disks/keys
+    digest=sha256:$(printf '0%.0s' {1..64})
+    copy=/var/lib/kamerplanter/update/backup/$digest
     guest "/usr/libexec/kamerplanter/disks name backup $(by_id backup) >/dev/null && install -d -m 0700 $backups &&
-        printf 'LOCATION=backup-disk\n' >$backups/retire-test" || problems+=("the naming and the backup record could not be written")
+        printf 'LOCATION=backup-disk\n' >'$backups/$digest' && install -d -m 0700 '$copy/volumes' && touch '$copy/volumes/db' &&
+        install -d -m 0700 $keys && head -c 64 /dev/urandom >$keys/backup.key &&
+        head -c 64 /dev/urandom >$keys/kamerplanter.backup-disk-key && chmod 0600 $keys/backup.key $keys/kamerplanter.backup-disk-key" ||
+        problems+=("the naming, the backup record, its copy or the keys could not be written")
     out=$(guest '/usr/libexec/kamerplanter/disks retire backup 2>&1; echo "rc=$?"')
     echo "$out" >"$OUT/d9.retire.txt"
     grep -q '^rc=0$' <<<"$out" || problems+=("retire failed: ${out//$'\n'/; }")
     guest '! mountpoint -q /var/mnt/kamerplanter-backup && ! test -b /dev/mapper/kamerplanter-backup' || problems+=("the disk is still mounted")
-    guest "! test -e $rec && ! grep -q '^BACKUP_DISK' /var/lib/kamerplanter/disks/naming.env && ! test -e $backups/retire-test" ||
+    guest "! test -e $rec && ! grep -q '^BACKUP_DISK' /var/lib/kamerplanter/disks/naming.env && ! test -e '$backups/$digest'" ||
         problems+=("the record, the naming or the backup record is left")
+    guest "! test -e '$copy' && ! test -e $keys/backup.key" || problems+=("the system disk's copy of the backup or the stored key is left")
+    { grep -qF "copies of a key for the backup disk are left in $keys/kamerplanter.backup-disk-key:" <<<"$out" &&
+        guest "test -e $keys/kamerplanter.backup-disk-key && rm -f -- $keys/kamerplanter.backup-disk-key"; } ||
+        problems+=("the provisioned key that differs is not named, or not left")
     status=$(guest /usr/libexec/kamerplanter/disks status)
     grep -qx 'backup disk: not set up' <<<"$status" || problems+=("status after retire: ${status//$'\n'/; }")
     wait_up 120 >/dev/null || problems+=("the services did not keep running")
@@ -643,7 +669,7 @@ step_retire() {
         fail d9 "$(IFS=';'; echo "${problems[*]}")"
         return 1
     fi
-    record d9 PASS "${secs}s" "retire refused while the credential names the backup disk; without it, disk unmounted and forgotten (naming, record, backup record) while the services ran"
+    record d9 PASS "${secs}s" "retire refused while the credential or a drop-in names the backup disk; without them, disk unmounted and forgotten (naming, record, backup record and its system-disk copy, stored key; a differing key copy named) while the services ran"
     if ! secs=$(reboot_guest); then
         fail d9-reboot "the appliance did not come up again after the retire"
         return 1

@@ -235,15 +235,18 @@ Deleted files may remain readable on the medium, also the copy on the system dis
     /usr/libexec/kamerplanter/disks retire backup
     ```
 
-    This unmounts the backup disk (and closes it, when it's encrypted) while the services keep running, then deletes its naming in `/var/lib/kamerplanter/disks/naming.env`, its record `/var/lib/kamerplanter/disks/backup.env`, its stored key, and the update tool's records of the pre-update backups on it. The next pre-update backup goes to the next location that may take it (`kamerplanter-update status` shows which). The disk itself is left as it is; unplug it, or wipe it before it leaves your hands. Backups on that disk can no longer be restored.
+    This unmounts the backup disk (and closes it, when it's encrypted) while the services keep running, then deletes its naming in `/var/lib/kamerplanter/disks/naming.env`, its record `/var/lib/kamerplanter/disks/backup.env`, its stored key, and the update tool's records of the pre-update backups on it. With each of those records it also deletes a directory of the same name in `/var/lib/kamerplanter/update/backup/` on the system disk, an older copy that no record names any more: a return to that version, also by an older release, would otherwise restore that copy in place of the backup on the disk. The next pre-update backup goes to the next location that may take it (`kamerplanter-update status` shows which). The disk itself is left as it is; unplug it, or wipe it before it leaves your hands. Backups on that disk can no longer be restored.
 
     The command changes nothing and says why when:
 
-    - a credential `kamerplanter.backup-disk` or the setting `BACKUP_DISK` in your file still names the disk: remove that naming first, else the next start would set the disk up again;
+    - the setting `BACKUP_DISK` in your file, or a credential `kamerplanter.backup-disk` still names the disk: in a credential store, from the firmware or the hypervisor, or set by `LoadCredential=` or `SetCredential=` in a drop-in or unit file of `kamerplanter-backup-disk.service` or `kamerplanter-data-disk.service`. Remove that naming first (delete the drop-in; a `daemon-reload` isn't needed for the command to see it), else the next start would set the disk up again;
     - an update isn't decided yet (`kamerplanter-update status`), since its return would restore the backup taken before it, or another update action, the backup before an update, or its health check is running: try again once it's done;
+    - the copy on the system disk of a backup on the disk is a symbolic link or lies on another file system: the command never deletes through it, so remove it by hand;
     - the disk can't be unmounted because something uses it.
 
-    If the disk is unmounted but its encrypted container can't be closed, the command says so and stops; until you run it again or reboot, the update tool treats the backup disk as missing.
+    If the disk is unmounted but its encrypted container can't be closed, the command says so and stops; until you run it again or reboot, the update tool treats the backup disk as missing. If it stops later, after it deleted the naming, it says so as well; run it again to complete it.
+
+    **Key copies it leaves.** Copies of a key for the backup disk that the command can't or mustn't delete stay where they are, and it names each by its path (never its content): a key file `/var/lib/kamerplanter/disks/keys/kamerplanter.backup-disk-key` or a credential `kamerplanter.backup-disk-key` in `/etc/credstore*/`, `/run/credstore*/` or `/usr/local/lib/credstore*/` that differs from the stored key (it may be the key you staged for the next disk), and a credential in `/run/credentials/@system/`, which comes from the firmware or the hypervisor and goes only once the VM no longer passes it. A blank backup disk you name next is encrypted with such a key. Delete each one that isn't meant for the next disk. Copies equal to the stored key were deleted already when the disk was set up.
 
 - **Data disk:** this release has no way to move the data back to the system disk or onto another data disk; while a data disk is set up, a different naming is ignored. Don't delete `/var/lib/kamerplanter/disks/data.env` while your data is on the disk: without it, the appliance no longer uses that disk.
 
