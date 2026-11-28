@@ -5,7 +5,7 @@
 # day, so the base comes from the project's mirror of it
 # (.github/workflows/base-image-mirror.yml), which keeps every digest it has
 # seen; the digest is the upstream one (#48).
-FROM ghcr.io/nolte/kamerplanter-appliance-tools-base:46@sha256:96cb3cef7744ffdbc65438fb06a6953c74d4bebac0004b16427179ffa233a247
+FROM ghcr.io/nolte/kamerplanter-appliance-tools-base:46@sha256:dea8962dbcab334036946698c513d18a6dff49c4ce63765353018a899bce9f89
 
 RUN dnf -y install \
         podman skopeo image-builder \
