@@ -217,6 +217,9 @@ jobs:
           waited="no answer from the API"
           for try in $(seq "${VM_TESTS_TRIES:-60}"); do
             [ "$try" = 1 ] || sleep "${VM_TESTS_PAUSE:-10}"
+            # The reason of the last try only: a later read that fails
+            # replaces an earlier one's.
+            [ "$try" = 1 ] || waited="no answer from the API"
             # Whether this run's commit is still the head (#180): a new
             # attempt of an old run has the event of its first attempt. And
             # whether the pull request is open (#195), from the same answer:

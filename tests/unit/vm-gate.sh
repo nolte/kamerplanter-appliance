@@ -1253,7 +1253,7 @@ finalize() {
     : >"$work/output"
     env PATH="$work/bin:$PATH" STATE="$work/state" GH_TOKEN=none GITHUB_OUTPUT="$work/output" \
         REPO=example/appliance RUN_ID=1 ATTEMPT=1 SHA=new HEAD_REPO=example/appliance \
-        HEAD_BRANCH=fix/x CONCLUSION=success RUN_URL=https://example.invalid/run \
+        HEAD_BRANCH=fix/x CONCLUSION=success RUN_URL=https://example.invalid/run VM_GATE_PAUSE=0 \
         bash "$work/vm-gate-finalize.sh" >"$work/out" 2>&1 </dev/null
     code=$?
 }
@@ -1344,6 +1344,15 @@ jq '.jobs[1].conclusion = "failure"' "$work/state/jobs" >"$work/state/jobs.new" 
 touch "$work/state/post-unlabels"
 finalize
 expect "a failed suite, the label removed as the result was written: the failure of a missing label" "$missing" "$(last new)"
+# A head that changes nothing covered was green before the result, as
+# vm-gate.yml has it without the label: that comes back.
+tested vm-tests
+had new success "no change the VM tests cover"
+touch "$work/state/post-unlabels"
+finalize
+expect "green on a head that changes nothing covered, the label removed as the result was written: green again" \
+    "status new $passed|status new success no change the VM tests cover" "$(log)"
+expect "green again: no state for automerge to merge on" "state=failure" "$(cat "$work/output")"
 # No answer after the write: a failure that the next run of this workflow
 # replaces, and the run fails.
 reread='failure the VM tests of this commit: the label vm-tests could not be read after the result, run vm-gate-finalize again'
@@ -1825,6 +1834,15 @@ sed 's|\[ "$head" = "$SHA" \]|[ "$head" = "$head" ]|' "$work/vm-tests-label.sh" 
 label_script=$work/changed.sh
 suite
 expect "the script without the look at the head: the job goes on" "0 " "$code $(cat "$work/output")"
+label_script=$work/vm-tests-label.sh
+reset vm-tests
+echo closed >"$work/state/pull-state"
+# shellcheck disable=SC2016  # the script's own variables, not this one's
+sed 's|^\( *\)closed)$|\1closed-never)|' "$work/vm-tests-label.sh" >"$work/changed.sh"
+label_script=$work/changed.sh
+suite
+expect "the script without the look at the state: a closed pull request is no answer, the job goes on" \
+    "0 " "$code $(cat "$work/output")"
 label_script=$work/vm-tests-label.sh
 # What cannot be read is no reason to stop: the build is spent, and the
 # finalizer reads for itself.

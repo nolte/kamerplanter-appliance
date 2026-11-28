@@ -384,7 +384,7 @@ jobs:
             # answer. The repositories by their ids, the head's last: it is
             # gone (empty) when the fork was deleted.
             now=$(gh api "repos/$REPO/pulls/$NUMBER" \
-              --jq '[.head.sha, (.state // "unknown"), .base.repo.id, (.head.repo.id // "")] | @tsv')
+              --jq '[(.head.sha // "none"), (.state // "unknown"), (.base.repo.id // "none"), (.head.repo.id // "")] | @tsv')
             IFS=$'\t' read -r head pr_state base_repo head_repo <<<"$now"
             if [ "$head" != "$SHA" ]; then
               status failure "no VM test result for this commit: it is not the head of the pull request any more"

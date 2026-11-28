@@ -288,16 +288,18 @@ for what, call in (("vm-gate's status of the commit", r'gh api (--paginate )?"re
     else:
         print(f"FAIL vm-gate-finalize.yml writes the result without reading {what} from the API first")
 # And the labels once more after the first write of the result (#158), and
-# what follows that read writes a failure only. The one write is a function,
-# so "after the write" is after the first call of it.
+# what follows that read writes only what vm-gate.yml says without the
+# label: a failure, or green on a head that changes nothing covered. The
+# one write is a function, so "after the write" is after the first call.
 calls = [m.start() for m in re.finditer(r'^\s*post "\$state" "\$description"$', finalize_script, re.M)]
 rereads = [m.start() for m in re.finditer(r'gh api "repos/\$REPO/issues/\$number/labels', finalize_script)]
 if len(calls) == 1 and len(rereads) == 2 and rereads[0] < write < calls[0] < rereads[1] and \
-        re.findall(r"^\s*post (\S+)", finalize_script[rereads[1]:], re.M) == ["failure", "failure"]:
-    print("ok vm-gate-finalize.yml reads the label again after it wrote the result, and then writes a failure only")
+        set(re.findall(r'^\s*post (failure|success "no change the VM tests cover"$)?', finalize_script[rereads[1]:], re.M)) \
+        == {"failure", 'success "no change the VM tests cover"'}:
+    print("ok vm-gate-finalize.yml reads the label again after it wrote the result, and then writes no result")
 else:
     print("FAIL vm-gate-finalize.yml does not read the label again right after it wrote the result, "
-          "or writes something else than a failure after that read")
+          "or writes a result of the VM tests after that read")
 
 names = set()
 produced = set()
