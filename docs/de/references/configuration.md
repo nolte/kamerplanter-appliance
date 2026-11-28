@@ -31,8 +31,8 @@ systemctl restart kamerplanter.target
 
 | Einstellung | Abgeleiteter Wert |
 |---|---|
-| `FRONTEND_URL` | `http://<Hostname>:8080`, wenn der Hostname einen Punkt enthält, etwa `kamerplanter.example.org`, und nicht auf `.localdomain`, `.novalocal` oder `.localhost` endet, die Clients nicht auflösen; sonst `http://<erste IPv4-Adresse>:8080`; ohne IPv4-Adresse `http://<Hostname>:8080`; ohne beides `http://localhost:8080` |
-| `CORS_ORIGINS` | die Herkunft des geltenden `FRONTEND_URL`, auch eines selbst gesetzten, `http://<Hostname>:8080`, `http://<Hostname>.local:8080` für einen Hostnamen ohne Punkt, wenn ein mDNS-Responder auf der Appliance diesen Namen ankündigt (siehe unten), `http://<Adresse>:8080` für jede globale IPv4- und IPv6-Adresse und `http://localhost:8080` |
+| `FRONTEND_URL` | `http://<Hostname>:8080`, wenn der Hostname einen Punkt enthält, etwa `kamerplanter.example.org`, und nicht auf `.localdomain`, `.novalocal` oder `.localhost` endet, die Clients nicht auflösen, und auch nicht auf `.local`, ohne dass die Appliance ihn ankündigt (siehe unten; ein solcher `.local`-Name zählt als keiner); sonst `http://<erste IPv4-Adresse>:8080`; ohne IPv4-Adresse `http://<Hostname>:8080`; ohne beides `http://localhost:8080` |
+| `CORS_ORIGINS` | die Herkunft des geltenden `FRONTEND_URL`, auch eines selbst gesetzten, `http://<Hostname>:8080` (für einen Hostnamen auf `.local` nur, wenn die Appliance ihn ankündigt, für einen ohne Punkt mit einer Warnung, siehe unten), `http://<Hostname>.local:8080` für einen Hostnamen ohne Punkt, wenn ein mDNS-Responder auf der Appliance diesen Namen ankündigt (siehe unten), `http://<Adresse>:8080` für jede globale IPv4- und IPv6-Adresse und `http://localhost:8080` |
 
 Ein Hostname `localhost` oder `localhost.localdomain` oder einer, der kein gültiger DNS-Name ist, etwa einer mit Leerraum darin, zählt als keiner; Leerraum um ihn herum zählt nicht. Den flüchtigen Hostnamen, den NetworkManager ohne statischen Hostnamen per DHCP bezieht, nutzt die Appliance nie; so kann ein DHCP-Server die Adresse in den Links nicht bestimmen. Außen vor bleiben die Adressen der Container-Netzwerke sowie temporäre, veraltete oder vorläufige IPv6-Adressen und solche, deren Duplikatprüfung fehlgeschlagen ist. `journalctl -b -u kamerplanter-config` nennt die abgeleiteten Werte und warnt, wenn `CORS_ORIGINS` abgeleitet wird und ein selbst gesetzter `FRONTEND_URL` keine Herkunft ergibt: einer, der nicht die Form `http[s]://Host[:Port][/...]` mit einem gültigen DNS-Namen, einer IPv4-Adresse oder einer IPv6-Adresse in eckigen Klammern und einem Port bis 65535 hat. Eine IP-Adresse kommt in der Form hinzu, die ein Browser sendet: eine IPv6-Adresse so gekürzt, wie ein Browser sie kürzt, etwa `[2001:db8::1]`, eine IPv4-Adresse als vier Dezimalzahlen, auch wenn sie hexadezimal, oktal oder mit weniger Teilen geschrieben ist; eine, die ein Browser ablehnt, etwa `999.1.1.1`, ergibt keine Herkunft. Ein solcher `FRONTEND_URL` wird trotzdem so weitergegeben, wie du ihn gesetzt hast, und die Dienste starten. Ein abgeleiteter Wert folgt dem Gerät: Ein neuer Hostname oder eine neue Adresse gilt ab dem nächsten Boot oder `systemctl restart kamerplanter.target`. Eine Adresse, die erst nach dem Netzwerkstart dazukommt, etwa eine IPv6-Adresse, deren Prüfung noch läuft, oder eine neue DHCP-Lease, ist bis dahin keine Herkunft; erreichst du die Web-UI über eine solche Adresse, setze `CORS_ORIGINS` selbst.
 
@@ -40,6 +40,19 @@ Ein Hostname `localhost` oder `localhost.localdomain` oder einer, der kein gült
 
 ```ini
 CORS_ORIGINS=["http://kamerplanter.local:8080"]
+```
+
+Ein statischer Hostname, der selbst auf `.local` endet, etwa `kamerplanter.local`, unterliegt derselben Prüfung: Er wird nur zum `FRONTEND_URL` und zur Herkunft, wenn Avahi auf der Appliance genau diesen Namen ankündigt. Sonst zählt er als keiner: `FRONTEND_URL` ist `http://<erste IPv4-Adresse>:8080` oder ohne sie `http://localhost:8080`, der Name ergibt keine Herkunft, in `journalctl -b -u kamerplanter-config` steht eine Warnung, und die Dienste starten. Hat eine Installation einen solchen Hostnamen, aber kein Avahi, und öffnen ihre Browser die Web-UI unter `http://kamerplanter.local:8080`, setze nach dem Update `FRONTEND_URL` und `CORS_ORIGINS` selbst:
+
+```ini
+FRONTEND_URL=http://kamerplanter.local:8080
+CORS_ORIGINS=["http://kamerplanter.local:8080"]
+```
+
+Die Herkunft `http://<Hostname>:8080` eines Hostnamens ohne Punkt, etwa `kamerplanter`, ist eine bekannte Grenze. Für einen solchen Namen antwortet nicht die Appliance, sondern das Netzwerk des Browsers: das DNS eines Routers, oft mit den Hostnamen seiner DHCP-Clients gefüllt, LLMNR oder NetBIOS. Ein anderes Gerät, für das der Name beantwortet wird, kann eine Seite unter einer Herkunft ausliefern, die die API erlaubt. Die Herkunft bleibt, damit Browser, die die Web-UI unter diesem Namen öffnen, weiter funktionieren, und `journalctl -b -u kamerplanter-config` warnt davor, sobald `CORS_ORIGINS` abgeleitet wird. Um sie auszulassen, setze `CORS_ORIGINS` selbst, etwa auf die Adressen, die du nutzt:
+
+```ini
+CORS_ORIGINS=["http://192.168.1.20:8080","http://localhost:8080"]
 ```
 
 Ohne Netzwerkverbindung starten die Konfigurationsprüfung und mit ihr die Dienste erst, wenn das Warten auf das Netzwerk endet, standardmäßig nach bis zu etwa einer Minute, der Grenze von `NetworkManager-wait-online.service`. Dieses Warten ist vorbei, bevor die Frist eines Updates beginnt, gesund zu werden; es nimmt `UPDATE_HEALTH_TIMEOUT` also nichts weg.
