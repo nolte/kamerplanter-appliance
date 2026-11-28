@@ -671,7 +671,8 @@ done
 # new DHCP lease) is an origin from the next boot or restart of
 # kamerplanter.target on.
 # FRONTEND_URL is the host name when it has a dot and does not end in a
-# suffix that clients do not resolve (unresolved_suffixes), else the first
+# suffix that clients do not resolve (unresolved_suffixes), and, for one
+# ending in .local, the responder of this device announces it, else the first
 # IPv4 address, else the host name, else localhost. CORS_ORIGINS lists the
 # origin of the FRONTEND_URL in effect (set in a layer or derived), the host
 # name, the host name with .local when it has no dot and an mDNS responder on

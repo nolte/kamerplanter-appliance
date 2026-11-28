@@ -247,7 +247,7 @@ avahi_call='--system --auto-start=no --timeout=5 call org.freedesktop.Avahi / or
 calls() { tr '\n' ',' <"$SB/busctl.calls"; }  # the busctl calls and pauses of the last run
 for announced in kp.local KP.Local; do
     configure_case
-    expect "derived: a bare host name gives its .local origin when this device's Avahi announces it ($announced), without a warning" \
+    expect "derived: a bare host name gives its .local origin when this device's Avahi announces it ($announced), without the .local warning" \
         "0|[\"http://kp:8080\",\"http://kp.local:8080\",\"http://localhost:8080\"]|no|$avahi_call GetState,$avahi_call GetHostNameFqdn," \
         "$(TEST_HOST=kp TEST_NO_IP=1 TEST_MDNS=$announced run_configure)|$(app CORS_ORIGINS)|$(has 'kp.local:8080 is not added' "$(cat "$SB/out")")|$(calls)"
 done

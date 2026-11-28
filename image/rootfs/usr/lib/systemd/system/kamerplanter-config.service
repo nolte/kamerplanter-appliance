@@ -30,7 +30,8 @@ After=kamerplanter-provisioning.service
 Wants=network-online.target
 After=network-online.target
 # configure asks Avahi, when the device has it, whether it announces the
-# host name with .local (#148). Ordering only: the image installs no Avahi,
+# host name with .local (#148), or a static host name that itself ends in
+# .local (#159). Ordering only: the image installs no Avahi,
 # and this pulls none in. With an avahi-daemon.service that is enabled or
 # running, its bus name is there before the check, which then also waits
 # for a start of it that hangs, as it does for the network; one that only
