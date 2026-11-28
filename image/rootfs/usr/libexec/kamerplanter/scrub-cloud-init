@@ -117,7 +117,9 @@
 #
 # cloud-init's logs are made readable by root alone on every boot, also when
 # the scrub fails: cloud-init gives them 0640, cloud-init-output.log for the
-# group adm, and keeps a stricter mode once it is set (#155).
+# group adm, and keeps a stricter mode once it is set (#155). A log that
+# cloud-init creates anew, as after the logs were deleted, has its 0640 until
+# that boot's scrub.
 #
 # A compressed log (gzip, xz, bzip2) is not rewritten but deleted when it
 # holds a value; one that cannot be read is deleted. Whether the image rotates
@@ -961,7 +963,7 @@ main() {
     # rewritten below keeps the mode it has by then. cloud-init makes
     # cloud-init.log 0640 and its output log 0640 for the group adm, and
     # keeps a stricter mode (the stricter of 0640 and the one it finds; tee -a
-    # keeps the mode), so this holds from the first boot's scrub on. A log
+    # keeps the mode), so this holds after each boot's scrub. A log
     # whose mode cannot be changed is only warned about: it is scrubbed all
     # the same. A search of the logs that fails here is not named here: where
     # it matters, below, they are searched again.

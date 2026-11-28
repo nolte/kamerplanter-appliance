@@ -115,6 +115,8 @@ booted() {
     } >>"$SB/var/log/cloud-init.log"
     chmod 0640 "$SB/var/log/cloud-init.log"
     printf 'Cloud-init v. 26.2 running\nrun: %s\n' "$jwt" >>"$SB/var/log/cloud-init-output.log"
+    # As cloud-init creates it (util.redirect_output: umask 037, group adm).
+    chmod 0640 "$SB/var/log/cloud-init-output.log"
 }
 run_scrub() {  # prints the exit status; the output is in $SB/out
     (
@@ -198,7 +200,7 @@ expect "a reboot with the source attached: the copies are deleted again" "0|none
 expect "a second run on the same boot: nothing to delete, nothing to replace" "0|yes" \
     "$(run_scrub)|$(has "deleted: 0; files with provisioned secrets replaced: 0" "$(out)")"
 
-# --- cloud-init's logs are readable by root alone, whatever the scrub finds (#155) ---
+# --- cloud-init's logs are readable by root alone, whatever happens (#155) ---
 # Without provisioning data nothing is scrubbed, and the logs lose the bits of
 # their group and of others all the same; a rotated one too. A second run
 # finds nothing to change and says nothing about it.
@@ -965,15 +967,19 @@ expect "/var/lib/cloud swapped for a link that leads nowhere when its file syste
 # was looked at and when its files are searched: the search does not follow
 # it, so what lies behind keeps what it holds; the end of the scrub finds the
 # link, names the place once, keeps the copies and fails (#198).
-# stub_find_swap PLACE: a find in $SB/stub that, when it searches the files of
-# $SB/PLACE (asked with or without its trailing slash, as the search of the
-# files is), first moves $SB/PLACE to $SB/PLACE.moved and puts a symbolic link
-# to it in its place, once, and then runs the real find under the name find.
+# stub_find_swap PLACE [FROM]: a find in $SB/stub that, from the FROM-th time
+# it searches the files of $SB/PLACE on (1 when not given; asked with or
+# without its trailing slash, as the search of the files is), first moves
+# $SB/PLACE to $SB/PLACE.moved and puts a symbolic link to it in its place,
+# once, and then runs the real find under the name find. The logs are
+# searched first when their modes are set, before the places are looked at,
+# and again when the files are searched: /var/log is swapped the second time.
 stub_find_swap() {
     mkdir -p "$SB/stub"
+    : >"$SB/stub/find-calls"
     # shellcheck disable=SC2016 # expanded by the stub, not here
-    printf '#!/usr/bin/env bash\ncase "$1| $* " in */%s"|"*" -type f "* | */%s/"|"*" -type f "*)\n    d=${1%%/}\n    [ -L "$d" ] || { mv -- "$d" "$d.moved" && ln -s "$d.moved" "$d"; } ;;\nesac\nexec -a find %q "$@"\n' \
-        "$1" "$1" "$(command -v find)" >"$SB/stub/find"
+    printf '#!/usr/bin/env bash\ncase "$1| $* " in */%s"|"*" -type f "* | */%s/"|"*" -type f "*)\n    echo asked >>%q\n    d=${1%%/}\n    if [ "$(wc -l <%q)" -ge %q ] && [ ! -L "$d" ]; then mv -- "$d" "$d.moved" && ln -s "$d.moved" "$d"; fi ;;\nesac\nexec -a find %q "$@"\n' \
+        "$1" "$1" "$SB/stub/find-calls" "$SB/stub/find-calls" "${2:-1}" "$(command -v find)" >"$SB/stub/find"
     chmod +x "$SB/stub/find"
 }
 new_appliance
@@ -987,7 +993,7 @@ expect "/var/lib/cloud swapped for a link to a directory that exists when its fi
 # The same for /var/log: the logs behind the link keep the values.
 new_appliance
 booted iid-1
-stub_find_swap var/log
+stub_find_swap var/log 2
 rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "/var/log swapped for a link to a directory that exists when the logs are searched: the logs behind it keep the values, the place is named once, the copies are kept, the scrub fails" "1|yes|1|yes|$all_kept" \
     "$rc|$([ -L "$SB/var/log" ] && echo yes)|$(grep -cF "$SB/var/log was swapped for a symbolic link while it was scrubbed; it is not followed, and the copies of the provisioning data are kept" "$SB/out")|$(grep -qF -- "$jwt" "$SB/var/log.moved/cloud-init.log" && echo yes)|$(kept_copies)"
