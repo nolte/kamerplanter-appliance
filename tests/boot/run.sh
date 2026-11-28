@@ -258,6 +258,49 @@ no_copies() {
     guest "echo \$(grep -rlF ${args[*]} /var/lib/cloud /run/cloud-init /var/log/cloud-init*.log* 2>/dev/null | wc -l) \$(journalctl -b --no-pager | grep -cF ${args[*]})"
 }
 
+# file_modes: mode, owner and group of cloud-init's logs and of the entries in
+# /var/lib/cloud/instances/*/ and /run/cloud-init/, and whether those that
+# keep a provisioned secret when the scrub cannot finish, the logs and the
+# copies of the user-data (user_data_copies and run_copies of the scrub), are
+# readable only by root (docs/*/references/provisioning.md, #155): owned by
+# root, nothing for others, and the group's bits only for a group that has no
+# member but root, by its member list or as the primary group of an account.
+# Prints "yes|LISTING" or "not root-only: FILE...|LISTING", where LISTING
+# names each entry as "PATH MODE OWNER:GROUP" and the members of each group
+# with bits on a log or copy. Reads no automounted path.
+file_modes() {
+    guest bash -s <<'EOS'
+shopt -s nullglob
+others() {  # others GID: the accounts but root in the group GID
+    { getent group "$1" | cut -d: -f4 | tr , '\n'; getent passwd | awk -F: -v g="$1" '$4 == g { print $1 }'; } |
+        grep -vx -e root -e '' | sort -u | paste -sd ' ' -
+}
+bad=() listing=() groups=()
+declare -A seen=()
+for f in /var/log/cloud-init*.log* /var/lib/cloud/instances/*/* /run/cloud-init/*; do
+    read -r mode uid gid names < <(stat -c '%a %u %g %U:%G' -- "$f") || continue
+    listing+=("$f $mode $names")
+    case $f in
+        /var/log/*) ;;
+        /var/lib/cloud/instances/*/user-data.txt | /var/lib/cloud/instances/*/user-data.txt.i) ;;
+        /var/lib/cloud/instances/*/cloud-config.txt | /var/lib/cloud/instances/*/obj.pkl) ;;
+        /run/cloud-init/combined-cloud-config.json | /run/cloud-init/instance-data-sensitive.json) ;;
+        *) continue ;;
+    esac
+    if [ -L "$f" ] || [ ! -f "$f" ]; then bad+=("$f (no regular file)"); continue; fi
+    m=$((8#$mode))
+    if [ "$uid" != 0 ] || [ $((m & 8#7)) != 0 ]; then bad+=("$f"); continue; fi
+    if [ $((m & 8#70)) != 0 ]; then
+        o=$(others "$gid")
+        [ -n "${seen[$gid]:-}" ] || { seen[$gid]=1; groups+=("group ${names#*:}: ${o:-no member but root}"); }
+        [ -z "$o" ] || bad+=("$f")
+    fi
+done
+if [ "${#bad[@]}" -eq 0 ]; then printf yes; else printf 'not root-only: %s' "${bad[*]}"; fi
+printf '|%s' "$(printf '%s; ' "${listing[@]}" "${groups[@]}")"
+EOS
+}
+
 # expect_rec NAME EXPECTED ACTUAL WHAT: records NAME as PASS when ACTUAL is
 # EXPECTED, as FAIL with both otherwise; fails then.
 expect_rec() {
@@ -557,6 +600,17 @@ EOF
     expect_rec run9-scrub "active|0 0" \
         "$(guest systemctl is-active kamerplanter-cloud-init-scrub.service)|$(no_copies "$jwt" "$cred")" \
         "no copy of a provisioned secret in cloud-init's files and logs or in the journal" ||
+        diagnose run9
+    # A check and a measurement: the logs and copies that keep a secret when
+    # the scrub fails are readable only by root, and the modes of all of
+    # cloud-init's files are in the record either way (#155). The copies are
+    # gone by now unless the scrub failed; their modes are cloud-init's
+    # (0600, obj.pkl 0400), read in its source. Before the rotated logs are
+    # planted below, which this test writes itself.
+    local modes
+    modes=$(file_modes)
+    expect_rec run9-modes yes "${modes%%|*}" \
+        "cloud-init's logs and copies are readable only by root; modes: ${modes#*|}" ||
         diagnose run9
     # is-enabled prints "masked" and exits non-zero for a masked unit.
     expect_rec run9-guard "yes|masked" \

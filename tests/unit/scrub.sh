@@ -732,7 +732,7 @@ fi
 stub_find() {
     mkdir -p "$SB/stub"
     # shellcheck disable=SC2016 # expanded by the stub, not here
-    printf '#!/usr/bin/env bash\nrc=0\ncase "$1| $* " in */run/cloud-init/"|"*" -type f "*) %s ;; esac\n(exec -a find %q "$@") || rc=$?\nexit "$rc"\n' \
+    printf '#!/usr/bin/env bash\nrc=0\ncase "$1| $* " in */run/cloud-init"|"*" -type f "*) %s ;; esac\n(exec -a find %q "$@") || rc=$?\nexit "$rc"\n' \
         "$1" "$(command -v find)" >"$SB/stub/find"
     chmod +x "$SB/stub/find"
 }
@@ -745,7 +745,7 @@ if [ -z "$modes_bind" ]; then
     skipped "a search that fails only when the files are searched"
 else
     # shellcheck disable=SC2016 # expanded by the stub, not here
-    stub_find 'mkdir -p "$1locked" && chmod 0000 "$1locked"'
+    stub_find 'mkdir -p "$1/locked" && chmod 0000 "$1/locked"'
     rc=$(PATH=$SB/stub:$PATH run_scrub)
     chmod 0700 "$SB/run/cloud-init/locked"
     expect "a search that fails only when the files are searched: the place that fails is named once and no other, the logs are scrubbed, the copies are kept, the scrub fails" "1|1|1|no|$all_kept|none" \
@@ -896,7 +896,7 @@ expect "a /var/lib/cloud/data that is gone when the status is handed out: no fai
 # it is compared. Named once, by /var/lib/cloud.
 new_appliance
 booted iid-1
-stub_stat_fails '*/var/lib/cloud/'
+stub_stat_fails '*/var/lib/cloud'
 rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "the file system of /var/lib/cloud cannot be told: the scrub fails, names it once, as no failed search and without saying that nothing in it is scrubbed, keeps the copies" "1|1|1|no|no|$all_kept" \
     "$rc|$(grep -cF "cannot be told" "$SB/out")|$(grep -cF "the file system of $SB/var/lib/cloud cannot be told; whether everything in it was searched is not known" "$SB/out")|$(has "cannot be searched" "$(out)")|$(has "counts as scrubbed" "$(out)")|$(kept_copies)"
@@ -931,21 +931,52 @@ rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "a directory whose file system cannot be told: the scrub fails, names it once and as no failed search, keeps the copies" "1|1|1|no|$all_kept" \
     "$rc|$(grep -cF "cannot be told" "$SB/out")|$(grep -cF "the file system of $SB/var/lib/cloud/instances/iid-untold cannot be told; whether everything in it was searched is not known" "$SB/out")|$(has "cannot be searched" "$(out)")|$(kept_copies)"
 # /var/lib/cloud swapped for a symbolic link that leads nowhere, between the
-# look at it and the question for its file system: stat fails on it as on a
-# place that is gone, but something is there. It is not gone (#184): named,
-# the scrub fails, and what was moved away is left as it is.
+# look at it and the question for its file system: the stub makes stat fail on
+# it as on a place that is gone (stat itself describes the link, asked without
+# the trailing slash since #198), but something is there. It is not gone
+# (#184): named, the scrub fails, and what was moved away is left as it is.
 new_appliance
 booted iid-1
 # shellcheck disable=SC2016 # expanded by the stub, not here
-stub_stat_fails '*/var/lib/cloud/' 'd=${!#}; d=${d%/}; mv -- "$d" "$d.moved" && ln -s "$d.nowhere" "$d"'
+stub_stat_fails '*/var/lib/cloud' 'd=${!#}; d=${d%/}; mv -- "$d" "$d.moved" && ln -s "$d.nowhere" "$d"'
 rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "/var/lib/cloud swapped for a link that leads nowhere when its file system is asked for: not gone, named once, the scrub fails" "1|1|1|yes" \
     "$rc|$(grep -cF "cannot be told" "$SB/out")|$(grep -cF "the file system of $SB/var/lib/cloud cannot be told; whether everything in it was searched is not known" "$SB/out")|$(exists "$SB/var/lib/cloud.moved/instances/iid-1/user-data.txt")"
+# A place swapped for a symbolic link to a directory that exists, after it
+# was looked at and when its files are searched: the search does not follow
+# it, so what lies behind keeps what it holds; the end of the scrub finds the
+# link, names the place once, keeps the copies and fails (#198).
+# stub_find_swap PLACE: a find in $SB/stub that, when it searches the files of
+# $SB/PLACE (asked with or without its trailing slash, as the search of the
+# files is), first moves $SB/PLACE to $SB/PLACE.moved and puts a symbolic link
+# to it in its place, once, and then runs the real find under the name find.
+stub_find_swap() {
+    mkdir -p "$SB/stub"
+    # shellcheck disable=SC2016 # expanded by the stub, not here
+    printf '#!/usr/bin/env bash\ncase "$1| $* " in */%s"|"*" -type f "* | */%s/"|"*" -type f "*)\n    d=${1%%/}\n    [ -L "$d" ] || { mv -- "$d" "$d.moved" && ln -s "$d.moved" "$d"; } ;;\nesac\nexec -a find %q "$@"\n' \
+        "$1" "$1" "$(command -v find)" >"$SB/stub/find"
+    chmod +x "$SB/stub/find"
+}
+new_appliance
+booted iid-1
+status_before=$(md5sum <"$SB/var/lib/cloud/data/status.json")
+stub_find_swap var/lib/cloud
+rc=$(PATH=$SB/stub:$PATH run_scrub)
+moved=$SB/var/lib/cloud.moved
+expect "/var/lib/cloud swapped for a link to a directory that exists when its files are searched: the files behind it keep what they hold, the place is named once, the copies are kept, the scrub fails" "1|yes|1|$status_before|yes|yes|no" \
+    "$rc|$([ -L "$SB/var/lib/cloud" ] && echo yes)|$(grep -cF "$SB/var/lib/cloud was swapped for a symbolic link while it was scrubbed; it is not followed, and the copies of the provisioning data are kept" "$SB/out")|$(md5sum <"$moved/data/status.json")|$(grep -qF -- "$jwt" "$moved/instances/iid-1/user-data.txt" && echo yes)|$(exists "$SB/run/cloud-init/combined-cloud-config.json")|$(has "copies of the provisioning data deleted: 6" "$(out)")"
+# The same for /var/log: the logs behind the link keep the values.
+new_appliance
+booted iid-1
+stub_find_swap var/log
+rc=$(PATH=$SB/stub:$PATH run_scrub)
+expect "/var/log swapped for a link to a directory that exists when the logs are searched: the logs behind it keep the values, the place is named once, the copies are kept, the scrub fails" "1|yes|1|yes|$all_kept" \
+    "$rc|$([ -L "$SB/var/log" ] && echo yes)|$(grep -cF "$SB/var/log was swapped for a symbolic link while it was scrubbed; it is not followed, and the copies of the provisioning data are kept" "$SB/out")|$(grep -qF -- "$jwt" "$SB/var/log.moved/cloud-init.log" && echo yes)|$(kept_copies)"
 # With nothing in its place it is gone: no failure, as for the instances above.
 new_appliance
 booted iid-1
 # shellcheck disable=SC2016 # expanded by the stub, not here
-stub_stat_fails '*/var/lib/cloud/' 'd=${!#}; d=${d%/}; mv -- "$d" "$d.moved"'
+stub_stat_fails '*/var/lib/cloud' 'd=${!#}; d=${d%/}; mv -- "$d" "$d.moved"'
 rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "a /var/lib/cloud that is gone when its file system is asked for: no failure, the scrub succeeds" "0|no|no|no" \
     "$rc|$(exists "$SB/var/lib/cloud")|$(has "cannot be told" "$(out)")|$(has "cannot be searched" "$(out)")"
@@ -956,7 +987,7 @@ new_appliance
 booted iid-1
 unreadable_copies
 # shellcheck disable=SC2016 # expanded by the stub, not here
-stub_stat_fails '*/var/lib/cloud/' 'd=${!#}; d=${d%/}; mv -- "$d" "$d.moved"' 2
+stub_stat_fails '*/var/lib/cloud' 'd=${!#}; d=${d%/}; mv -- "$d" "$d.moved"' 2
 rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "a /var/lib/cloud that is gone when the status is handed out: no failure, the scrub succeeds" "0|no|no|no" \
     "$rc|$(exists "$SB/var/lib/cloud")|$(has "cannot be told" "$(out)")|$(has "cannot be searched" "$(out)")"
@@ -966,7 +997,7 @@ new_appliance
 booted iid-1
 unreadable_copies
 status_before=$(md5sum <"$SB/var/lib/cloud/data/status.json")
-stub_stat_fails '*/var/lib/cloud/' : 2
+stub_stat_fails '*/var/lib/cloud' : 2
 rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "the file system of /var/lib/cloud cannot be told only when the status is handed out: the status is not rewritten, that is named once, the copies are kept, the scrub fails" "1|$status_before|1|1|yes" \
     "$rc|$(md5sum <"$SB/var/lib/cloud/data/status.json")|$(grep -cF "cannot be told" "$SB/out")|$(grep -cF "the file system of $SB/var/lib/cloud cannot be told, and so not whether $SB/var/lib/cloud/data is on another one; the error messages in cloud-init's status and result in it are not replaced" "$SB/out")|$(exists "$i/cloud-config.txt")"
@@ -977,7 +1008,7 @@ new_appliance
 booted iid-1
 unreadable_copies
 status_before=$(md5sum <"$SB/var/lib/cloud/data/status.json")
-stub_stat_fails '*/var/lib/cloud/'
+stub_stat_fails '*/var/lib/cloud'
 rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "the file system of /var/lib/cloud cannot be told, no copy can be read: the status is not rewritten, the cause is named once and that the error messages are not replaced once, the copies are kept, the scrub fails" "1|$status_before|1|1|1|yes" \
     "$rc|$(md5sum <"$SB/var/lib/cloud/data/status.json")|$(grep -cF "cannot be told" "$SB/out")|$(grep -cF "the file system of $SB/var/lib/cloud cannot be told; whether everything in it was searched is not known" "$SB/out")|$(grep -cF "the error messages in cloud-init's status and result in $SB/var/lib/cloud/data are not replaced: whether it is on another file system is not known (see above)" "$SB/out")|$(exists "$i/cloud-config.txt")"
@@ -991,7 +1022,7 @@ unreadable_copies
 mkdir -p "$SB/stub"
 : >"$SB/stub/stat-calls"
 # shellcheck disable=SC2016 # expanded by the stub, not here
-printf '#!/usr/bin/env bash\ncase "${!#}" in\n    */var/lib/cloud/data) exit 1 ;;\n    */var/lib/cloud/)\n        echo asked >>%q\n        if [ "$(wc -l <%q)" -eq 1 ]; then exit 1; fi ;;\nesac\nexec %q "$@"\n' \
+printf '#!/usr/bin/env bash\ncase "${!#}" in\n    */var/lib/cloud/data) exit 1 ;;\n    */var/lib/cloud)\n        echo asked >>%q\n        if [ "$(wc -l <%q)" -eq 1 ]; then exit 1; fi ;;\nesac\nexec %q "$@"\n' \
     "$SB/stub/stat-calls" "$SB/stub/stat-calls" "$(command -v stat)" >"$SB/stub/stat"
 chmod +x "$SB/stub/stat"
 rc=$(PATH=$SB/stub:$PATH run_scrub)
@@ -1226,6 +1257,36 @@ rc=$(run_scrub)
 expect "the forms: the scrub succeeds, no head or tail is left in the log, every planted line is redacted" "0|0|$planted" \
     "$rc|$(form_left "$log")|$(grep 'planted\[DEBUG\]' "$log" | grep -c REDACTED)"
 
+# A value with an apostrophe inside single quotes of a shell, as cloud-init
+# 26.2 writes it and logs it (#155): util.shellify writes a command given as a
+# list with each word in single quotes and an apostrophe as '\'' (runcmd and
+# bootcmd, into instances/<id>/scripts/), and subp logs the repr of the
+# arguments of a command that distros.do_as quoted by shlex.quote, which
+# spells an apostrophe '"'"'. Neither line holds the value or its repr as the
+# scrub searched for them before (the test can fail).
+shell_head=scrub-shell-head
+shell_tail=shell-tail-jjjjjjjj
+shell_value="$shell_head-it's-$shell_tail"
+new_appliance
+booted iid-1
+combined_config | jq -c --arg v "$shell_value" '.kamerplanter.secrets.SHELL_SECRET = $v' >"$SB/run/cloud-init/combined-cloud-config.json"
+runcmd=$SB/var/lib/cloud/instances/iid-1/scripts/runcmd
+log=$SB/var/log/cloud-init.log
+# shellcheck disable=SC2016 # $PATH is the text cloud-init logs, not expanded
+printf '%s' "$shell_value" | python3 -I -c '
+import shlex, sys
+v = sys.stdin.read()
+with open(sys.argv[1], "w") as f:
+    f.write("#!/bin/sh\n" + " ".join("\x27%s\x27" % w.replace("\x27", "\x27\\\x27\x27") for w in ["echo", v]) + "\n")
+args = ["su", "-", "root", "-c", "env PATH=$PATH " + " ".join(shlex.quote(a) for a in ["ansible-pull", "--url", v])]
+print("2026-11-16 10:00:05,000 - subp.py[DEBUG]: Running command %s with allowed return codes [0] (shell=False, capture=True)" % args)
+' "$runcmd" >>"$log"
+expect "shell forms: planted as cloud-init writes them, the value neither bare nor in its repr (the test can fail)" "yes|yes|no|no" \
+    "$(grep -qF -- "$shell_head-it'\\''s-$shell_tail" "$runcmd" && echo yes)|$(grep -qF -- "$shell_head-it\\'\"\\'\"\\'s-$shell_tail" "$log" && echo yes)|$(cat "$runcmd" "$log" | grep -qF -e "$shell_value" -e "$shell_head-it\\'s-$shell_tail" && echo yes || echo no)|$(has REDACTED "$(cat "$runcmd")")"
+rc=$(run_scrub)
+expect "shell forms: the scrub succeeds, no head or tail is left in the script or the log, both are redacted" "0|0|0|yes|yes" \
+    "$rc|$(grep -cF -e "$shell_head" -e "$shell_tail" -- "$runcmd")|$(grep -cF -e "$shell_head" -e "$shell_tail" -- "$log")|$(has "'REDACTED'" "$(cat "$runcmd")")|$(has "\\'REDACTED\\'" "$(cat "$log")")"
+
 # Python cannot make the forms, or makes none: no value is searched for, the
 # copies and the logs stay.
 for stub in 'exit 1' 'cat >/dev/null; exit 0'; do
@@ -1459,7 +1520,7 @@ expect "host namespace: the rule finds each planted way in, and passes the harml
 
 # --- no provisioned value in anything the scrub printed (L12) ---
 leaked=none
-for m in "${markers[@]}" short1 short3 nulsoloone nulsolotwo "$form_one_head" "$form_one_tail" "$form_two_head" "$form_two_tail" "$form_three_head" "$form_three_tail" "$merge_secret" "$merge_setting"; do
+for m in "${markers[@]}" short1 short3 nulsoloone nulsolotwo "$form_one_head" "$form_one_tail" "$form_two_head" "$form_two_tail" "$form_three_head" "$form_three_tail" "$shell_head" "$shell_tail" "$merge_secret" "$merge_setting"; do
     if grep -qF -- "$m" "$all_output"; then leaked=$m; fi
 done
 expect "no provisioned value in anything the scrub printed" "none|yes" "$leaked|$([ -s "$all_output" ] && echo yes)"
