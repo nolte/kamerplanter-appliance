@@ -7,15 +7,16 @@
 #
 # The tree is synthetic: files in directories of 100, mostly a few bytes, one
 # in a hundred 64 KiB and one in a thousand 4 MiB; every fiftieth directory
-# once more as hard links (cp -al); an extended attribute on every directory
-# and on every tenth file; a symbolic link in every tenth directory. The
+# once more as hard links (cp -al, its symbolic link too); an extended
+# attribute on every directory but those copies and on every tenth file; a
+# symbolic link in every tenth directory. The
 # records the function builds in bash are one per file content, path,
 # attribute and hard link, so their number, not the bytes, is what the tree
-# scales. It is
-# measured at 20000 files, then grown to 100000 and measured again, but only
-# when the first measurements let the second ones finish in about 90 seconds
-# (taken as linear): a slow runner reports the smaller tree instead of
-# holding the unit job. How many files the ArangoDB volume of a device holds
+# scales. It is measured at 20000 files, then grown to 100000 and measured
+# again, but only when the first measurements let the second ones finish in
+# about 90 seconds (taken as linear; the time to grow the tree is not
+# counted): a slow runner reports the smaller tree instead of holding the
+# unit job. How many files the ArangoDB volume of a device holds
 # is not measured here; RocksDB keeps its data in large files, so 100000 is
 # meant as more than a device has.
 #

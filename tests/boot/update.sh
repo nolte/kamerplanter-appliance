@@ -336,7 +336,10 @@ step_manual() {
 # with the guard's message, and whether the attribute is still there; each
 # row is also a notice on the run. A row FAILs only when the measurement
 # could not be made, and u4-xattr-cleanup when what it changed could not be
-# undone. Raw output: u4-xattr.update-log.txt.
+# undone; the steps after u4 run all the same unless the cleanup failed. Each
+# replay that passes leaves its traces in the update state of the VM: one more
+# "rollback done" event, and the release of u4 once more in the list of
+# failed ones. Raw output: u4-xattr.update-log.txt.
 XATTR=user.kamerplanter-test
 XATTR_LOG=/var/lib/kamerplanter/update/log.jsonl
 
@@ -368,7 +371,10 @@ xattr_case() {
     if guest "getfattr --only-values -n $XATTR $2" >/dev/null 2>&1; then kept=kept; else kept=gone; fi
     text="measured (#99 item 5): $XATTR set on $2 ($3) between backup and restore; restore $outcome; attribute afterwards: $kept"
     record "$1" PASS - "$text"
-    echo "::notice title=$1 (#99 item 5)::$text"
+    # A workflow command: %, CR and LF in its message are escaped.
+    text=${text//%/%25}
+    text=${text//$'\r'/%0D}
+    echo "::notice title=$1 (#99 item 5)::${text//$'\n'/%0A}"
     case $outcome in done:*) return 0 ;; esac
     guest "setfattr -x $XATTR $2" >>"$6" 2>&1
     outcome=$(xattr_replay "$4" "$5" "$6")
@@ -382,30 +388,41 @@ xattr_case() {
 }
 
 restore_xattr() {
-    local vols=/var/lib/containers/storage/volumes raw=$OUT/u4-xattr.update-log.txt rc
+    local vols=/var/lib/containers/storage/volumes raw=$OUT/u4-xattr.update-log.txt rc=0
     if ! guest "grep -q '^SHA256_FULL=.' /var/lib/kamerplanter/update/backups/$1"; then
         record u4-xattr SKIP - "the backup record of $1 holds no SHA256_FULL: the legacy checksum has no attributes"
         return 0
     fi
     : >"$raw"
-    xattr_case u4-xattr-dir "$vols/valkey_data" "no mount point" "$1" "$2" "$raw" || return 1
-    if ! guest "mount --bind $vols/arangodb_data $vols/arangodb_data && mountpoint -q $vols/arangodb_data && findmnt $vols/arangodb_data" >>"$raw" 2>&1; then
-        record u4-xattr-mount FAIL - "$vols/arangodb_data could not be bound onto itself"
+    xattr_case u4-xattr-dir "$vols/valkey_data" "no mount point" "$1" "$2" "$raw" || rc=1
+    if [ "$rc" = 0 ]; then
+        if guest "mount --bind $vols/arangodb_data $vols/arangodb_data && mountpoint -q $vols/arangodb_data && findmnt $vols/arangodb_data" >>"$raw" 2>&1; then
+            xattr_case u4-xattr-mount "$vols/arangodb_data" "a mount point, as bound from a data disk" "$1" "$2" "$raw" || rc=1
+        else
+            record u4-xattr-mount FAIL - "$vols/arangodb_data could not be bound onto itself"
+            rc=1
+        fi
+    fi
+    # Always undone, whatever the cases did: an attribute a restore kept, the
+    # bind mount, and the stopped containers, which start again with the
+    # target. A pending record left means the volumes may not hold what was
+    # verified: then the later steps do not run on them. The reload is only
+    # in case systemd keeps a unit for the bind mount gone.
+    guest "setfattr -x $XATTR $vols/arangodb_data; setfattr -x $XATTR $vols/valkey_data" >/dev/null 2>&1
+    if guest test -e /var/lib/kamerplanter/update/pending; then
+        fail u4-xattr-cleanup "a replayed restore left its pending record: the volumes may not hold the restored data; the services stay stopped"
         return 1
     fi
-    xattr_case u4-xattr-mount "$vols/arangodb_data" "a mount point, as bound from a data disk" "$1" "$2" "$raw"
-    rc=$?
-    # The guard ran on its own; the containers start again with the target.
-    # An attribute a restore kept goes first; the reload drops the mount unit
-    # systemd made for the bind mount.
-    guest "setfattr -x $XATTR $vols/arangodb_data; setfattr -x $XATTR $vols/valkey_data" >/dev/null 2>&1
-    if ! guest "umount $vols/arangodb_data && systemctl daemon-reload && systemctl start kamerplanter.target" >>"$raw" 2>&1 ||
+    if ! guest "{ ! mountpoint -q $vols/arangodb_data || umount $vols/arangodb_data; } && systemctl daemon-reload && systemctl start kamerplanter.target" >>"$raw" 2>&1 ||
         ! wait_up "$REBOOT_TIMEOUT" >/dev/null; then
         fail u4-xattr-cleanup "the bind mount could not be undone, or the services did not come back"
         return 1
     fi
-    [ "$rc" != 0 ] || record u4-xattr-cleanup PASS - "attribute removed, bind mount undone, services back"
-    return "$rc"
+    record u4-xattr-cleanup PASS - "attribute removed, bind mount undone, services back"
+    # A measurement that could not be made is a FAIL row; the steps after it
+    # still run, since the state is undone.
+    [ "$rc" = 0 ] || echo "u4-xattr: a measurement could not be made (see the FAIL row above)"
+    return 0
 }
 
 # A release that writes to the data and never becomes healthy is rolled back
