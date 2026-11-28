@@ -134,6 +134,7 @@ pages() {
 case "$method $path" in
     "GET issues/7/labels")
         [ ! -e "$STATE/labels-gone" ] || exit 1
+        if [ -e "$STATE/labels-fail-once" ]; then rm "$STATE/labels-fail-once"; exit 1; fi
         jq -R -s 'split("\n") | map(select(. != "") | {name: .})' "$STATE/labels" | pages ;;
     "DELETE issues/7/labels/vm-tests")
         echo "remove-label" >>"$STATE/log"
@@ -198,6 +199,9 @@ case "$method $path" in
             mv "$STATE/labels.new" "$STATE/labels"
         fi
         if [ -e "$STATE/post-hides-labels" ]; then rm "$STATE/post-hides-labels"; touch "$STATE/labels-gone"; fi
+        if [ -e "$STATE/post-fails-labels-once" ]; then rm "$STATE/post-fails-labels-once"; touch "$STATE/labels-fail-once"; fi
+        # A write that fails once.
+        if [ -e "$STATE/post-fails-once" ]; then rm "$STATE/post-fails-once"; exit 1; fi
         # A status of another context is written, but it is not vm-gate's.
         if [ "$context" = vm-gate ]; then
             printf '%s\t%s\n' "$state" "$description" >>"$STATE/status-$sha"
@@ -1344,6 +1348,18 @@ jq '.jobs[1].conclusion = "failure"' "$work/state/jobs" >"$work/state/jobs.new" 
 touch "$work/state/post-unlabels"
 finalize
 expect "a failed suite, the label removed as the result was written: the failure of a missing label" "$missing" "$(last new)"
+# One read or one write that fails is tried again.
+tested vm-tests
+had new pending "waiting"
+touch "$work/state/post-fails-labels-once"
+finalize
+expect "the labels cannot be read once after the write: read again, the result stands" \
+    "0 status new $passed state=success" "$code $(log) $(cat "$work/output")"
+tested vm-tests
+had new pending "waiting"
+touch "$work/state/post-fails-once"
+finalize
+expect "a write that fails once: written again" "0 status new $passed state=success" "$code $(log) $(cat "$work/output")"
 # A head that changes nothing covered was green before the result, as
 # vm-gate.yml has it without the label: that comes back.
 tested vm-tests
