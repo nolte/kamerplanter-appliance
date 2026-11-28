@@ -10,7 +10,18 @@ name: vm-gate-finalize
 #            first suite that did not pass in the description.
 # The target URL is the attempt of the vm-tests run that was read; its
 # summary lists every result. If this workflow fails itself (an API error),
-# vm-gate stays pending: re-run this workflow's run.
+# vm-gate stays pending: re-run this workflow's run. A pending also stays
+# when vm-gate.yml writes it after the vm-tests run has completed (#158,
+# accepted): the job consent waits about 10 minutes for vm-gate's word and
+# then fails, this workflow reads the skipped build and writes nothing,
+# and a pending that comes later is resolved by nobody. Remove the label
+# vm-tests and set it again.
+#
+# The label is read right before the write and once more right after it
+# (#158): a label removed by hand in between has made vm-gate.yml write its
+# failure, and this workflow would have covered it with its result, so it
+# writes that failure back. If the label cannot be read after the write,
+# it writes a failure that its own next run replaces, and fails: re-run it.
 #
 # No status is written, and vm-gate stays as it is, when:
 #   - the run was not one of a pull request (a push to develop, by hand);
@@ -56,8 +67,10 @@ name: vm-gate-finalize
 # code. Its jobs come from its vm-tests.yml, and the scripts they run
 # (build/, tests/boot/) are its own, so a pull request that rewrites either
 # still decides what the jobs test and whether they pass. The label
-# vm-tests, which someone with triage access sets (and Renovate on its own
-# fedora base pull requests, renovate.json5), is the consent to that, and no
+# vm-tests, which someone with triage access sets (and Renovate when it
+# opens its own fedora base pull requests, renovate.json5; it does not set
+# a label again that vm-gate.yml removed, #158, the header of vm-gate.yml),
+# is the consent to that, and no
 # review is required on develop. The label names no commit:
 # vm-gate.yml removes it on a push from a fork and on a push that changes
 # what the jobs run, and it sets pending only on a head the label covers
@@ -186,9 +199,32 @@ jobs:
           # overwrite.
           [ "$(gh api "repos/$REPO/issues/$number/labels?per_page=100" --jq '[.[].name] | index("vm-tests") != null')" = true ] ||
             leave "the label vm-tests was removed from #$number meanwhile"
-          gh api -X POST "repos/$REPO/statuses/$SHA" -f context=vm-gate \
-            -f state="$state" -f description="$description" -f target_url="$RUN_URL" >/dev/null
-          echo "vm-gate: $state ($description)"
+          post() {  # post STATE DESCRIPTION
+            gh api -X POST "repos/$REPO/statuses/$SHA" -f context=vm-gate \
+              -f state="$1" -f description="$2" -f target_url="$RUN_URL" >/dev/null
+            echo "vm-gate: $1 ($2)"
+          }
+          post "$state" "$description"
+          # And once more after the write (#158): a label removed between
+          # the read above and the write has made vm-gate.yml post its
+          # failure first, and the write has just covered it. That failure
+          # is put back, as vm-gate.yml words it, so that no later attempt
+          # of this workflow counts the commit. Only a failure is written
+          # here, never a pass. No answer: a failure that this workflow's
+          # own next run replaces (it reads as a result of the VM tests),
+          # and this run fails.
+          after=$(gh api "repos/$REPO/issues/$number/labels?per_page=100" --jq '[.[].name] | index("vm-tests") != null') ||
+            after=unread
+          case $after in
+            true) ;;
+            false)
+              post failure "changes the image, build or boot tests: add the label vm-tests"
+              state=failure ;;
+            *)
+              post failure "the VM tests of this commit: the label vm-tests could not be read after the result, run vm-gate-finalize again"
+              echo "state=failure" >>"$GITHUB_OUTPUT"
+              exit 1 ;;
+          esac
           echo "state=$state" >>"$GITHUB_OUTPUT"
 
   # Only for a run of this repository's own branch: for a fork's run the

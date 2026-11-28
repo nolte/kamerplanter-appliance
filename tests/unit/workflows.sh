@@ -21,12 +21,12 @@
 # reads it from the API and not from the event (#145), is the only workflow
 # that removes it, no workflow sets it, and vm-gate-finalize.yml writes its
 # result only after it has read vm-gate's status of the commit and the
-# label. And the runs of the VM tests (#152): every job of vm-tests.yml waits
-# for the job consent, which reads the label from the API with a token that
+# label, and reads the label once more after it (#158). And the runs of
+# the VM tests (#152): every job of vm-tests.yml waits for the job consent, which reads the label from the API with a token that
 # only reads, and runs on the same statuses of vm-gate as the other two
 # scripts. And what the job consent cannot see (#180): it compares the run's
-# commit with the head of the pull request, every suite job reads the label
-# again in its first step, with a token that reads the code and the pull
+# commit with the head of the pull request, every suite job reads the head,
+# the state (#193) and the label again in its first step, with a token that reads the code and the pull
 # request and nothing else, and no job of vm-tests.yml may read the runs of
 # Actions. What the scripts decide is checked by tests/unit/vm-gate.sh.
 # Reads the YAML files and the scripts only; needs PyYAML.
@@ -287,6 +287,17 @@ for what, call in (("vm-gate's status of the commit", r'gh api (--paginate )?"re
         print(f"ok vm-gate-finalize.yml reads {what} from the API before it writes the result")
     else:
         print(f"FAIL vm-gate-finalize.yml writes the result without reading {what} from the API first")
+# And the labels once more after the first write of the result (#158), and
+# what follows that read writes a failure only. The one write is a function,
+# so "after the write" is after the first call of it.
+calls = [m.start() for m in re.finditer(r'^\s*post "\$state" "\$description"$', finalize_script, re.M)]
+rereads = [m.start() for m in re.finditer(r'gh api "repos/\$REPO/issues/\$number/labels', finalize_script)]
+if len(calls) == 1 and len(rereads) == 2 and rereads[0] < write < calls[0] < rereads[1] and \
+        re.findall(r"^\s*post (\S+)", finalize_script[rereads[1]:], re.M) == ["failure", "failure"]:
+    print("ok vm-gate-finalize.yml reads the label again after it wrote the result, and then writes a failure only")
+else:
+    print("FAIL vm-gate-finalize.yml does not read the label again right after it wrote the result, "
+          "or writes something else than a failure after that read")
 
 names = set()
 produced = set()
@@ -522,6 +533,17 @@ for job_id in SUITES:
     else:
         print(f"FAIL vm-tests.yml: the first step of the job {job_id} is not the read of the label vm-tests "
               "(id label, on pull_request only, from the API, the event through env)")
+    # #193: "Re-run failed jobs" does not run consent again, so the step
+    # reads the head and the state as well, in one read, before the label.
+    pull_read = script.find('gh api "repos/$REPO/pulls/$NUMBER"')
+    if script.count('gh api "repos/$REPO/pulls/$NUMBER"') == 1 and \
+            0 <= pull_read < script.find('gh api "repos/$REPO/issues/$NUMBER/labels') and \
+            '[ "$head" = "$SHA" ]' in script and '(.state // "unknown")' in script and \
+            (first.get("env") or {}).get("SHA") == "${{ github.event.pull_request.head.sha }}":
+        print(f"ok vm-tests.yml: the job {job_id} reads the head and the state of the pull request before the label")
+    else:
+        print(f"FAIL vm-tests.yml: the first step of the job {job_id} does not read the head and the state "
+              "of the pull request in one read before the label")
     if job.get("permissions") == {"contents": "read", "pull-requests": "read"}:
         print(f"ok vm-tests.yml: the job {job_id} may read the code and the pull request, and nothing else")
     else:

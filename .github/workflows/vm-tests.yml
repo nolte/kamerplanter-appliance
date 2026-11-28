@@ -38,7 +38,9 @@ name: vm-tests
 #
 # consent decides once, before the build, so every job of the three suites
 # reads the label once more in its first step and fails there when the
-# label is gone (#180): a label that is removed while the build runs (about
+# label is gone (#180), and so on an old commit or a pull request that is
+# not open, since "Re-run failed jobs" does not run consent again (#193): a
+# label that is removed while the build runs (about
 # 5 minutes, measured on develop) ends the 13 suite jobs within seconds of
 # their start, which is where about 115 of a run's runner minutes go. The
 # job fails and does not end green: a suite that ended green without
@@ -131,7 +133,8 @@ jobs:
   #     request was reopened meanwhile. A state that is neither open nor
   #     closed is no answer. Like the head above, this is read only by an
   #     attempt that runs this job: running only the failed jobs of a run
-  #     whose consent passed does not ask again (not measured);
+  #     whose consent passed does not run this job again, so the first
+  #     step of each suite job reads both as well (#193);
   #   - the label vm-tests, from the API;
   #   - whether it was removed after this run's event (the pull request's
   #     events): the run of a push whose label vm-gate.yml withdrew ends
@@ -145,6 +148,9 @@ jobs:
   #     the job asks again every 10 s until the label is gone or the head
   #     is accepted. An older status does not count: on a commit that was
   #     the head before, it is from before this event.
+  # A state that stays unreadable to the last try fails the job with a
+  # message of its own: the label is not what is missing then, so the way
+  # out is to run the failed jobs again (#193).
   # No decision after about 10 minutes (vm-gate.yml refused the head and
   # left the label, its run was dropped, it was late, or the API does not
   # answer) fails the job, and the tests do not run: remove the label and
@@ -259,6 +265,10 @@ jobs:
             esac
             waited="vm-gate: ${gate//$'\t'/: }"
           done
+          if [ "$waited" = "the state of #$NUMBER could not be read" ]; then
+            echo "::error::the state of #$NUMBER could not be read (neither open nor closed): the VM tests do not run. Run the failed jobs again."
+            exit 1
+          fi
           echo "::error::vm-gate has not accepted this commit for the VM tests ($waited): the VM tests do not run. Remove the label vm-tests and set it again, or run the failed jobs again once vm-gate has accepted the commit."
           exit 1
 
@@ -361,7 +371,13 @@ jobs:
   # vm-tests once more (#180): the job consent decided before the build, and
   # the label can have been taken away since. On a pull request only: a run
   # on a push to develop or by hand has no label, the step is skipped, and
-  # the jobs run as they did.
+  # the jobs run as they did. Before the label it reads the head and the
+  # state of the pull request, in one read of pulls/{n} (#193): "Re-run
+  # failed jobs" runs again a build or suite job that failed but not a
+  # consent that passed, so this step is what an old commit or a pull
+  # request that was closed since meets then. Either fails the step as a
+  # removed label does (below); a state that is neither open nor closed is
+  # no answer.
   #   - the label is there: the job goes on;
   #   - the label is gone: the step fails, and with it the job, before
   #     anything is downloaded or booted. Not green: vm-gate-finalize.yml
@@ -373,7 +389,8 @@ jobs:
   #     are left out, so the job shows this one error and no missing
   #     results file, and the job's summary says why the table of the
   #     report job has no row of it;
-  #   - the label cannot be read (six tries, 10 s apart): the job goes on
+  #   - the pull request or the label cannot be read (six tries, 10 s
+  #     apart): the job goes on
   #     with a warning. consent fails when it cannot read, since nothing
   #     has been spent then and no consent is known; here the build is
   #     spent, consent has read the label minutes ago, and stopping would
@@ -428,11 +445,35 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           [ "$EVENT" = pull_request ] || { echo "vm-tests: a run on $EVENT needs no label"; exit 0; }
+          # The job ends for the reason $1 before it tests anything, and
+          # fails: it must not read as a suite that passed. $2 says what next.
+          stop() {
+            echo "gone=true" >>"$GITHUB_OUTPUT"
+            echo "This job tested nothing: $1." >>"$GITHUB_STEP_SUMMARY"
+            echo "::error title=No test result::$1: this job ends before it tests anything, and its failure is no result of the VM tests. $2"
+            exit 1
+          }
           for try in $(seq "${VM_TESTS_TRIES:-6}"); do
             [ "$try" = 1 ] || sleep "${VM_TESTS_PAUSE:-10}"
+            # The head and the state of the pull request, as consent reads
+            # them (#193): running only the failed jobs of a run does not
+            # run a consent that passed again. Three words, none empty.
+            pull=$(gh api "repos/$REPO/pulls/$NUMBER" \
+              --jq '"\(.head.sha // "none") \(.state // "unknown") \(.merged == true)"') || continue
+            read -r head state merged <<<"$pull"
+            [ "$head" = "$SHA" ] ||
+              stop "this commit is not the head of #$NUMBER any more" "The head has a run of its own."
+            case $state in
+              open) ;;
+              closed)
+                [ "$merged" != true ] || state=merged
+                stop "#$NUMBER is $state" "A pull request that is not open has no VM tests to run." ;;
+              *) continue ;;
+            esac
             has=$(gh api "repos/$REPO/issues/$NUMBER/labels?per_page=100" \
               --jq '[.[].name] | index("vm-tests") != null') || continue
             case $has in
@@ -440,13 +481,10 @@ jobs:
                 echo "vm-tests: #$NUMBER has the label vm-tests"
                 exit 0 ;;
               false)
-                echo "gone=true" >>"$GITHUB_OUTPUT"
-                echo "This job tested nothing: #$NUMBER does not have the label vm-tests any more." >>"$GITHUB_STEP_SUMMARY"
-                echo "::error title=No test result::#$NUMBER does not have the label vm-tests any more: this job ends before it tests anything, and its failure is no result of the VM tests. Setting the label again starts a run of its own."
-                exit 1 ;;
+                stop "#$NUMBER does not have the label vm-tests any more" "Setting the label again starts a run of its own." ;;
             esac
           done
-          echo "::warning::the label vm-tests of #$NUMBER could not be read: the tests run on the consent the job consent found."
+          echo "::warning::#$NUMBER or its label vm-tests could not be read: the tests run on the consent the job consent found."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -537,11 +575,35 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           [ "$EVENT" = pull_request ] || { echo "vm-tests: a run on $EVENT needs no label"; exit 0; }
+          # The job ends for the reason $1 before it tests anything, and
+          # fails: it must not read as a suite that passed. $2 says what next.
+          stop() {
+            echo "gone=true" >>"$GITHUB_OUTPUT"
+            echo "This job tested nothing: $1." >>"$GITHUB_STEP_SUMMARY"
+            echo "::error title=No test result::$1: this job ends before it tests anything, and its failure is no result of the VM tests. $2"
+            exit 1
+          }
           for try in $(seq "${VM_TESTS_TRIES:-6}"); do
             [ "$try" = 1 ] || sleep "${VM_TESTS_PAUSE:-10}"
+            # The head and the state of the pull request, as consent reads
+            # them (#193): running only the failed jobs of a run does not
+            # run a consent that passed again. Three words, none empty.
+            pull=$(gh api "repos/$REPO/pulls/$NUMBER" \
+              --jq '"\(.head.sha // "none") \(.state // "unknown") \(.merged == true)"') || continue
+            read -r head state merged <<<"$pull"
+            [ "$head" = "$SHA" ] ||
+              stop "this commit is not the head of #$NUMBER any more" "The head has a run of its own."
+            case $state in
+              open) ;;
+              closed)
+                [ "$merged" != true ] || state=merged
+                stop "#$NUMBER is $state" "A pull request that is not open has no VM tests to run." ;;
+              *) continue ;;
+            esac
             has=$(gh api "repos/$REPO/issues/$NUMBER/labels?per_page=100" \
               --jq '[.[].name] | index("vm-tests") != null') || continue
             case $has in
@@ -549,13 +611,10 @@ jobs:
                 echo "vm-tests: #$NUMBER has the label vm-tests"
                 exit 0 ;;
               false)
-                echo "gone=true" >>"$GITHUB_OUTPUT"
-                echo "This job tested nothing: #$NUMBER does not have the label vm-tests any more." >>"$GITHUB_STEP_SUMMARY"
-                echo "::error title=No test result::#$NUMBER does not have the label vm-tests any more: this job ends before it tests anything, and its failure is no result of the VM tests. Setting the label again starts a run of its own."
-                exit 1 ;;
+                stop "#$NUMBER does not have the label vm-tests any more" "Setting the label again starts a run of its own." ;;
             esac
           done
-          echo "::warning::the label vm-tests of #$NUMBER could not be read: the tests run on the consent the job consent found."
+          echo "::warning::#$NUMBER or its label vm-tests could not be read: the tests run on the consent the job consent found."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -660,11 +719,35 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           [ "$EVENT" = pull_request ] || { echo "vm-tests: a run on $EVENT needs no label"; exit 0; }
+          # The job ends for the reason $1 before it tests anything, and
+          # fails: it must not read as a suite that passed. $2 says what next.
+          stop() {
+            echo "gone=true" >>"$GITHUB_OUTPUT"
+            echo "This job tested nothing: $1." >>"$GITHUB_STEP_SUMMARY"
+            echo "::error title=No test result::$1: this job ends before it tests anything, and its failure is no result of the VM tests. $2"
+            exit 1
+          }
           for try in $(seq "${VM_TESTS_TRIES:-6}"); do
             [ "$try" = 1 ] || sleep "${VM_TESTS_PAUSE:-10}"
+            # The head and the state of the pull request, as consent reads
+            # them (#193): running only the failed jobs of a run does not
+            # run a consent that passed again. Three words, none empty.
+            pull=$(gh api "repos/$REPO/pulls/$NUMBER" \
+              --jq '"\(.head.sha // "none") \(.state // "unknown") \(.merged == true)"') || continue
+            read -r head state merged <<<"$pull"
+            [ "$head" = "$SHA" ] ||
+              stop "this commit is not the head of #$NUMBER any more" "The head has a run of its own."
+            case $state in
+              open) ;;
+              closed)
+                [ "$merged" != true ] || state=merged
+                stop "#$NUMBER is $state" "A pull request that is not open has no VM tests to run." ;;
+              *) continue ;;
+            esac
             has=$(gh api "repos/$REPO/issues/$NUMBER/labels?per_page=100" \
               --jq '[.[].name] | index("vm-tests") != null') || continue
             case $has in
@@ -672,13 +755,10 @@ jobs:
                 echo "vm-tests: #$NUMBER has the label vm-tests"
                 exit 0 ;;
               false)
-                echo "gone=true" >>"$GITHUB_OUTPUT"
-                echo "This job tested nothing: #$NUMBER does not have the label vm-tests any more." >>"$GITHUB_STEP_SUMMARY"
-                echo "::error title=No test result::#$NUMBER does not have the label vm-tests any more: this job ends before it tests anything, and its failure is no result of the VM tests. Setting the label again starts a run of its own."
-                exit 1 ;;
+                stop "#$NUMBER does not have the label vm-tests any more" "Setting the label again starts a run of its own." ;;
             esac
           done
-          echo "::warning::the label vm-tests of #$NUMBER could not be read: the tests run on the consent the job consent found."
+          echo "::warning::#$NUMBER or its label vm-tests could not be read: the tests run on the consent the job consent found."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

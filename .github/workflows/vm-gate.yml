@@ -22,7 +22,9 @@ name: vm-gate
 #
 # The label is the consent to running the pull request's own vm-tests.yml
 # and scripts and to trusting their result: someone with triage access sets
-# it, or Renovate on its own fedora base pull requests (renovate.json5). It
+# it, or Renovate on its own fedora base pull requests (renovate.json5),
+# when it opens them only: once this workflow has removed it, Renovate does
+# not set it again (below). It
 # names no commit, so a push withdraws it (#130): on `synchronize`, a label
 # that was there when the push arrived is removed, and vm-gate fails until
 # it is set again, when
@@ -80,9 +82,12 @@ name: vm-gate
 # of it; a label of the same second or younger is judged as on `labeled`.
 # So a push's run with the label needs the two records as well, and loses
 # the label when they cannot be read; it reads them six times before it
-# gives up, since it starts seconds after the push, and whether Renovate
-# sets a label again that its rebase lost is not established (#158), so
-# someone may have to set it by hand. Both times and both accounts are
+# gives up, since it starts seconds after the push. Renovate does not set
+# again a label that its rebase lost (#158): it keeps the labels of a pull
+# request in step with its configuration only until another account has
+# changed them, which the removal here is (docs.renovatebot.com,
+# configuration options, `labels`; not yet seen live), so someone sets it
+# by hand. Both times and both accounts are
 # GitHub's own records, none of them the commit's: the newest `labeled`
 # event of vm-tests and the newest `reopened` event in the pull request's
 # events (pull-requests: read), and the newest entry of the head branch in
@@ -373,12 +378,18 @@ jobs:
             # Only for the commit that is the head right now: a run that
             # waited while the head moved on reads a label that was set on
             # another commit, and pending here would accept this one.
-            # The repositories by their ids, the head's last: it is gone
-            # (empty) when the fork was deleted.
-            now=$(gh api "repos/$REPO/pulls/$NUMBER" --jq '[.head.sha, .base.repo.id, (.head.repo.id // "")] | @tsv')
-            IFS=$'\t' read -r head base_repo head_repo <<<"$now"
+            # And only while the pull request is open (#193): a label on a
+            # closed one starts nothing that vm-gate-finalize.yml would
+            # count, so pending would stay. A state that is missing is no
+            # answer. The repositories by their ids, the head's last: it is
+            # gone (empty) when the fork was deleted.
+            now=$(gh api "repos/$REPO/pulls/$NUMBER" \
+              --jq '[.head.sha, (.state // "unknown"), .base.repo.id, (.head.repo.id // "")] | @tsv')
+            IFS=$'\t' read -r head pr_state base_repo head_repo <<<"$now"
             if [ "$head" != "$SHA" ]; then
               status failure "no VM test result for this commit: it is not the head of the pull request any more"
+            elif [ "$pr_state" != open ]; then
+              status failure "no VM test result for this commit: the pull request is not open ($pr_state)"
             elif ! timely; then
               # The label was set after this head arrived, and too soon
               # after it for the one who set it to have seen this head
