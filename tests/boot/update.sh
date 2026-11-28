@@ -314,8 +314,98 @@ step_manual() {
             fail u4 "the release left by rollback was staged again"
         else
             record u4 PASS - "manual rollback restored the previous version and its data; release not retried (F1, F2, F4, D3)"
+            restore_xattr "$base" "$next"
         fi
     fi
+}
+
+# A measurement for #99 (item 5), recorded whichever way it goes: an extended
+# attribute that the restore destination has on the root of a volume, and the
+# backup has not, set between the backup and the restore. copy_volumes
+# (kamerplanter-update) replaces a volume that is no mount point as a whole,
+# and copies into one that is, as a volume bound from a data disk, with
+# cp -a SRC/. DST/, which keeps an attribute the destination has; the full
+# checksum of the restored copy covers the attributes of the volume root.
+# This suite has no data disk, so the mount point is a bind mount of the
+# volume onto itself. The restore is replayed on the previous version that
+# u4 left running: the guard is stopped, which stops every container (they
+# require it), the pending record of the manual rollback is written again,
+# and the guard started, as on the boot after a rollback. u4-xattr-dir
+# (valkey_data, no mount point) and u4-xattr-mount (arangodb_data, a mount
+# point) PASS with what the restore did: accepted (rollback done) or refused,
+# with the guard's message, and whether the attribute is still there; each
+# row is also a notice on the run. A row FAILs only when the measurement
+# could not be made, and u4-xattr-cleanup when what it changed could not be
+# undone. Raw output: u4-xattr.update-log.txt.
+XATTR=user.kamerplanter-test
+XATTR_LOG=/var/lib/kamerplanter/update/log.jsonl
+
+# xattr_replay FROM TO RAW: the guard's restore once more, for the manual
+# rollback from TO to FROM; prints the result and detail of the rollback
+# event it logged ("done: ..." when the restore was accepted, "refused: ..."
+# or "error: ..." when not), nothing when it logged none.
+xattr_replay() {
+    local lines
+    lines=$(guest "wc -l <$XATTR_LOG") || return 1
+    guest "systemctl stop kamerplanter-update-guard.service &&
+        printf '%s\n' '$1 $2 manual' >/var/lib/kamerplanter/update/pending &&
+        sync /var/lib/kamerplanter/update/pending" >>"$3" 2>&1 || return 1
+    guest systemctl start kamerplanter-update-guard.service >>"$3" 2>&1
+    guest "tail -n +$((lines + 1)) $XATTR_LOG" >>"$3" 2>&1
+    guest "tail -n +$((lines + 1)) $XATTR_LOG | jq -r 'select(.event == \"rollback\") | \"\(.result): \(.detail)\"' | tail -n1"
+}
+
+# xattr_case NAME DIR WHAT FROM TO RAW: sets the attribute on DIR, replays
+# the restore and records what it did. After a refusal it removes the
+# attribute and replays once more, so that the volumes hold the restored data
+# and the update state no pending record.
+xattr_case() {
+    local outcome kept text
+    guest "setfattr -n $XATTR -v 99 $2 && getfattr -d -m - $2" >>"$6" 2>&1 ||
+        { record "$1" FAIL - "the attribute could not be set on $2"; return 1; }
+    outcome=$(xattr_replay "$4" "$5" "$6") || { record "$1" FAIL - "the restore could not be replayed"; return 1; }
+    [ -n "$outcome" ] || { record "$1" FAIL - "the replayed guard logged no rollback event (see u4-xattr.update-log.txt)"; return 1; }
+    if guest "getfattr --only-values -n $XATTR $2" >/dev/null 2>&1; then kept=kept; else kept=gone; fi
+    text="measured (#99 item 5): $XATTR set on $2 ($3) between backup and restore; restore $outcome; attribute afterwards: $kept"
+    record "$1" PASS - "$text"
+    echo "::notice title=$1 (#99 item 5)::$text"
+    case $outcome in done:*) return 0 ;; esac
+    guest "setfattr -x $XATTR $2" >>"$6" 2>&1
+    outcome=$(xattr_replay "$4" "$5" "$6")
+    case $outcome in
+        done:*) return 0 ;;
+        *)
+            record u4-xattr-cleanup FAIL - "without the attribute on $2 the replayed restore did not pass either: ${outcome:-no rollback event}"
+            return 1
+            ;;
+    esac
+}
+
+restore_xattr() {
+    local vols=/var/lib/containers/storage/volumes raw=$OUT/u4-xattr.update-log.txt rc
+    if ! guest "grep -q '^SHA256_FULL=.' /var/lib/kamerplanter/update/backups/$1"; then
+        record u4-xattr SKIP - "the backup record of $1 holds no SHA256_FULL: the legacy checksum has no attributes"
+        return 0
+    fi
+    : >"$raw"
+    xattr_case u4-xattr-dir "$vols/valkey_data" "no mount point" "$1" "$2" "$raw" || return 1
+    if ! guest "mount --bind $vols/arangodb_data $vols/arangodb_data && mountpoint -q $vols/arangodb_data && findmnt $vols/arangodb_data" >>"$raw" 2>&1; then
+        record u4-xattr-mount FAIL - "$vols/arangodb_data could not be bound onto itself"
+        return 1
+    fi
+    xattr_case u4-xattr-mount "$vols/arangodb_data" "a mount point, as bound from a data disk" "$1" "$2" "$raw"
+    rc=$?
+    # The guard ran on its own; the containers start again with the target.
+    # An attribute a restore kept goes first; the reload drops the mount unit
+    # systemd made for the bind mount.
+    guest "setfattr -x $XATTR $vols/arangodb_data; setfattr -x $XATTR $vols/valkey_data" >/dev/null 2>&1
+    if ! guest "umount $vols/arangodb_data && systemctl daemon-reload && systemctl start kamerplanter.target" >>"$raw" 2>&1 ||
+        ! wait_up "$REBOOT_TIMEOUT" >/dev/null; then
+        fail u4-xattr-cleanup "the bind mount could not be undone, or the services did not come back"
+        return 1
+    fi
+    [ "$rc" != 0 ] || record u4-xattr-cleanup PASS - "attribute removed, bind mount undone, services back"
+    return "$rc"
 }
 
 # A release that writes to the data and never becomes healthy is rolled back
