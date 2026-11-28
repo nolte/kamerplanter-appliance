@@ -2570,7 +2570,7 @@ unit_credentials() {
             case $rc in
                 0) echo "the credential $cred set in $(shown "$f")" ;;
                 1) ;;
-                *) echo "$(shown "$f"), which could not be read for a credential $cred" ;;
+                *) echo "$(shown "$f") (it could not be read for a credential $cred)" ;;
             esac
         done < <(unit_files "$unit")
     done
@@ -2604,7 +2604,8 @@ disk_backups() {
 # or an update is not decided (its return would restore the backup on the
 # disk), while something other than the naming file names the disk
 # (retire_sources), and while one of those directories may not be deleted
-# (a symbolic link, on another file system). The disk itself is left as it
+# (no directory of its own: a symbolic link, a file, on another file
+# system). The disk itself is left as it
 # is, and so are the copies of a key for the backup disk it cannot delete,
 # which it names (key_copies). The data disk cannot be retired: its data is
 # not moved off.
@@ -2673,7 +2674,7 @@ cmd_retire() {
         if [ -n "$problem" ]; then problems+=("$problem"); fi
     done
     if [ ${#problems[@]} -gt 0 ]; then
-        echo "the copy on the system disk of a pre-update backup on the backup disk cannot be deleted: $(shown "$(IFS=';'; echo "${problems[*]}")"); a return to that version would restore it in place of the backup on the disk; remove it by hand first; nothing is changed" >&2
+        echo "the copy on the system disk of a pre-update backup on the backup disk cannot be deleted: $(shown "$(printf '%s; ' "${problems[@]}")")a return to that version may restore it in place of the backup on the disk; remove it by hand first; nothing is changed" >&2
         exit 1
     fi
     if [ ! -e "$record" ] && [ -z "$(get "$key")$(get "${key}_FORCE")" ] && [ ! -e "$key_store" ] &&
@@ -2709,7 +2710,7 @@ cmd_retire() {
                 echo "the copy $system_backup_base/$d on the system disk of the pre-update backup on the backup disk could not be deleted; the disk is unmounted, its container closed and its naming deleted, and it is still set up: run this again; nothing else is changed" >&2
                 exit 1
             }
-            sync "$system_backup_base"
+            sync "$system_backup_base" || true
             log_event backup-copy-deleted "$system_backup_base/$d, a copy on the system disk no record names once the record of the backup $d on the disk is deleted; a return to that version would have restored it"
         fi
         rm -f -- "${update_backups:?}/${d:?}"

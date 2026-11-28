@@ -1357,7 +1357,7 @@ expect "retire: the system disk's copy of a backup on the disk goes with its rec
     "$retired" "$(retire_with system-copy)"
 with_copies="DATA_DISK=/dev/disk/by-id/virtio-a,BACKUP_DISK=/dev/disk/by-id/virtio-b,BACKUP_DISK_FORCE=1|backup.env,data.env|d1,d2,$digest_a,$digest_b|backup.key,data.key"
 expect "retire: refused while that copy is a symbolic link; nothing changed, nothing deleted through it (#102)" \
-    "1|$with_copies|the copy on the system disk of a pre-update backup on the backup disk cannot be deleted: SB/update/backup/$digest_a is a symbolic link; a return to that version would restore it in place of the backup on the disk; remove it by hand first; nothing is changed|volumes/db" \
+    "1|$with_copies|the copy on the system disk of a pre-update backup on the backup disk cannot be deleted: SB/update/backup/$digest_a is a symbolic link; a return to that version may restore it in place of the backup on the disk; remove it by hand first; nothing is changed|volumes/db" \
     "$(retire_with system-copy-link)"
 expect "retire: a copy that cannot be deleted stops the run before its record goes, and is said (#102)" \
     "1|DATA_DISK=/dev/disk/by-id/virtio-a|backup.env,data.env|d2,$digest_a,$digest_b|backup.key,data.key|the copy SB/update/backup/$digest_a on the system disk of the pre-update backup on the backup disk could not be deleted; the disk is unmounted, its container closed and its naming deleted, and it is still set up: run this again; nothing else is changed|$digest_a,$digest_b,$digest_c" \
