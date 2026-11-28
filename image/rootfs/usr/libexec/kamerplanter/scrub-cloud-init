@@ -115,6 +115,10 @@
 # secrets that cannot be found, so deleting them is the choice that fails
 # closed (L15); what is lost is the diagnosis, not a secret.
 #
+# cloud-init's logs are made readable by root alone on every boot, also when
+# the scrub fails: cloud-init gives them 0640, cloud-init-output.log for the
+# group adm, and keeps a stricter mode once it is set (#155).
+#
 # A compressed log (gzip, xz, bzip2) is not rewritten but deleted when it
 # holds a value; one that cannot be read is deleted. Whether the image rotates
 # cloud-init's logs at all is measured by the boot test (run9-logrotate); the
@@ -714,6 +718,30 @@ write(path, st, (json.dumps(doc, indent=1, separators=(",", ": "), ensure_ascii=
 ' "$1" 2>/dev/null
 }
 
+# private FILE: takes the group's and others' bits off the mode of FILE, one of
+# cloud-init's logs, without following a link (#155). Exit status 0 when it
+# changed the mode, 3 when FILE had none of those bits, 4 when FILE is no
+# regular file or a symbolic link, 1 when it cannot be opened or changed.
+private() {
+    python3 -I -c '
+import errno, os, stat, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+except OSError as e:
+    sys.exit(4 if e.errno == errno.ELOOP else 1)
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        sys.exit(4)
+    mode = stat.S_IMODE(st.st_mode)
+    if not mode & 0o077:
+        sys.exit(3)
+    os.fchmod(fd, mode & ~0o077)
+except OSError:
+    sys.exit(1)
+' "$1" 2>/dev/null
+}
+
 # holds FILE [log]: whether FILE holds a pattern (NUL-separated on stdin). A
 # file that cannot be read counts as holding one, and so, with log, does a
 # compressed one that cannot be decompressed.
@@ -927,6 +955,27 @@ main() {
     local pats=() f d rc redacted=0 dropped=0 left=() unwritten=() unscrubbed=() seeded=() deleted copies='' undeleted=''
     local found=() links=() files=() elsewhere=() got=() named unreplaced
     local -A failed=() untold=() linked=()
+    # cloud-init's logs are readable by root alone, whether there is
+    # something to scrub or not, and also when the scrub fails: they keep the
+    # values then (#155). First, so that no failure below skips it; a log
+    # rewritten below keeps the mode it has by then. cloud-init makes
+    # cloud-init.log 0640 and its output log 0640 for the group adm, and
+    # keeps a stricter mode (the stricter of 0640 and the one it finds; tee -a
+    # keeps the mode), so this holds from the first boot's scrub on. A log
+    # whose mode cannot be changed is only warned about: it is scrubbed all
+    # the same. A search of the logs that fails here is not named here: where
+    # it matters, below, they are searched again.
+    if own_dir "$cloud_log" && list files logs; then
+        for f in "${files[@]}"; do
+            rc=0
+            private "$f" || rc=$?
+            case $rc in
+                0) echo "$f made readable by root alone" ;;
+                3 | 4) ;;
+                *) echo "warning: the mode of $f cannot be changed; it stays readable beyond root" >&2 ;;
+            esac
+        done
+    fi
     list found instance_copies || unsearched "${cloud_lib}instances"
     for f in "${found[@]}"; do
         if is_config "$f"; then copies=yes; fi
@@ -1012,8 +1061,12 @@ main() {
     # something to scrub: then the copies stay too. Otherwise the link is
     # only named.
     if [ "${#pats[@]}" -gt 0 ] || [ "${#unknown[@]}" -gt 0 ]; then
-        if [ -L "${cloud_log%/}" ]; then unscrubbed+=("${cloud_log%/} is a symbolic link; the provisioned secrets in it are not scrubbed"); fi
+        if [ -L "${cloud_log%/}" ]; then
+            linked[${cloud_log%/}]=1
+            unscrubbed+=("${cloud_log%/} is a symbolic link; the provisioned secrets in it are not scrubbed")
+        fi
         if [ ! -L "${cloud_lib%/}" ] && [ -L "${cloud_lib}data" ]; then
+            linked[${cloud_lib}data]=1
             unscrubbed+=("${cloud_lib}data is a symbolic link; the provisioned secrets in cloud-init's status and result behind it are not scrubbed")
         elif own_dir "$cloud_lib" && own_dir "${cloud_lib}data"; then
             # cloud-init writes these as files; its links to them are in
@@ -1029,8 +1082,12 @@ main() {
             unscrubbed+=("$d is on another file system than the directory it is in; the provisioned secrets in it are not scrubbed")
         done
     else
-        if [ -L "${cloud_log%/}" ]; then echo "${cloud_log%/} is a symbolic link; it is not entered, and there is nothing to scrub" >&2; fi
+        if [ -L "${cloud_log%/}" ]; then
+            linked[${cloud_log%/}]=1
+            echo "${cloud_log%/} is a symbolic link; it is not entered, and there is nothing to scrub" >&2
+        fi
         if [ ! -L "${cloud_lib%/}" ] && [ -L "${cloud_lib}data" ]; then
+            linked[${cloud_lib}data]=1
             echo "${cloud_lib}data is a symbolic link; it is not entered, and there is nothing to scrub" >&2
         elif own_dir "$cloud_lib" && own_dir "${cloud_lib}data"; then
             for f in "${status_names[@]}"; do
@@ -1163,10 +1220,12 @@ main() {
     # search after the swap did not enter it (foreign, scanned and logs search
     # a place without its trailing slash, and find follows no link); the
     # copies stay, and it is named, once, whether there was something to
-    # scrub or not (#198).
+    # scrub or not (#198). Not when it is named already: as a link below,
+    # as a place whose file system cannot be told (untold), or as one whose
+    # search failed (failed).
     for d in "${places[@]}"; do
         d=${d%/}
-        if [ -L "$d" ] && [ -z "${linked[$d]:-}" ]; then
+        if [ -L "$d" ] && [ -z "${linked[$d]:-}" ] && [ -z "${untold[$d]:-}" ] && [ -z "${failed[$d]:-}" ]; then
             unscrubbed+=("$d was swapped for a symbolic link while it was scrubbed; it is not followed, and the copies of the provisioning data are kept")
         fi
     done

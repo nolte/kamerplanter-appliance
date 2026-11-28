@@ -177,7 +177,7 @@ expect "kept as well: previous-instance-id, datasource, network config, vendor-d
 expect "the provisioning step's view of the next run is kept: instance-data.json still names the instance" iid-1 \
     "$(jq -r .v1.instance_id "$SB/run/cloud-init/instance-data.json")"
 log=$SB/var/log/cloud-init.log
-expect "the log keeps its lines and its mode, only the values are replaced" "3|640|yes|yes" \
+expect "the log keeps its lines and its owner, only the values are replaced, and its mode loses the group's bits (0640 to 0600, #155)" "3|600|yes|yes" \
     "$(wc -l <"$log")|$(mode "$log")|$(has "secret REDACTED and REDACTED in one line" "$(cat "$log")")|$(has "Writing to /var/lib/cloud/instances/iid-1/user-data.txt" "$(cat "$log")")"
 expect "a secret key under settings: is replaced, an ordinary setting is not" "yes|yes" \
     "$(has "LOG_PSEUDONYM_SALT=REDACTED" "$(cat "$log")")|$(has "FRONTEND_URL=$url" "$(cat "$log")")"
@@ -186,6 +186,8 @@ expect "a value JSON-escaped in a file of cloud-init is replaced, the file stays
     "$(jq -r '.v1.init.errors[0]' "$SB/var/lib/cloud/data/status.json")"
 expect "the scrub names what it rewrote and counts the deleted copies" "yes|yes" \
     "$(has "provisioned secrets replaced in $log" "$(out)")|$(has "copies of the provisioning data deleted: 6;" "$(out)")"
+expect "cloud-init's logs are made readable by root alone, the output log too, and the scrub says so" "600|600|yes|yes" \
+    "$(mode "$log")|$(mode "$SB/var/log/cloud-init-output.log")|$(has "$log made readable by root alone" "$(out)")|$(has "$SB/var/log/cloud-init-output.log made readable by root alone" "$(out)")"
 
 # --- the next boot with the source still attached: cloud-init stores it all
 # again, the scrub deletes it again; nothing else changes (L15) ---
@@ -195,6 +197,19 @@ expect "a reboot with the source attached: the copies are deleted again" "0|none
 # Run again on the same boot: nothing left to do.
 expect "a second run on the same boot: nothing to delete, nothing to replace" "0|yes" \
     "$(run_scrub)|$(has "deleted: 0; files with provisioned secrets replaced: 0" "$(out)")"
+
+# --- cloud-init's logs are readable by root alone, whatever the scrub finds (#155) ---
+# Without provisioning data nothing is scrubbed, and the logs lose the bits of
+# their group and of others all the same; a rotated one too. A second run
+# finds nothing to change and says nothing about it.
+new_appliance
+printf 'Cloud-init v. 26.2 running\nno provisioning data\n' >"$SB/var/log/cloud-init.log"
+cp "$SB/var/log/cloud-init.log" "$SB/var/log/cloud-init.log.1"
+chmod 0644 "$SB/var/log/cloud-init.log" "$SB/var/log/cloud-init.log.1"
+expect "no provisioning data: the scrub succeeds, the logs are made readable by root alone" "0|600|600" \
+    "$(run_scrub)|$(mode "$SB/var/log/cloud-init.log")|$(mode "$SB/var/log/cloud-init.log.1")"
+expect "no provisioning data, run again: nothing to change, nothing said about the modes" "0|no" \
+    "$(run_scrub)|$(has "made readable by root alone" "$(out)")"
 
 # --- copies of an earlier instance are deleted as well ---
 new_appliance
@@ -432,6 +447,10 @@ stub_jq '*ARGS.positional*'
 rc=$(PATH=$SB/stub:$PATH run_scrub)
 expect "jq fails on the cloud-config: the scrub fails, names the files, keeps the copies" "1|yes|yes|$all_kept|yes" \
     "$rc|$(has "$SB/run/cloud-init/combined-cloud-config.json: jq cannot take the provisioned secrets out of it" "$(out)")|$(has "$SB/var/lib/cloud/instances/iid-1/user-data.txt: jq cannot take the provisioned secrets out of it" "$(out)")|$(kept_copies)|$(has "copies of the provisioning data are kept until the next boot retries" "$(out)")"
+# The logs keep the values then, and are readable by root alone all the same
+# (#155).
+expect "jq fails on the cloud-config: the logs keep the values but are readable by root alone" "yes|600" \
+    "$(grep -qF -- "$jwt" "$SB/var/log/cloud-init.log" && echo yes)|$(mode "$SB/var/log/cloud-init.log")"
 # The combined cloud-config is not JSON: its values are not known.
 new_appliance
 booted iid-1
@@ -940,8 +959,8 @@ booted iid-1
 # shellcheck disable=SC2016 # expanded by the stub, not here
 stub_stat_fails '*/var/lib/cloud' 'd=${!#}; d=${d%/}; mv -- "$d" "$d.moved" && ln -s "$d.nowhere" "$d"'
 rc=$(PATH=$SB/stub:$PATH run_scrub)
-expect "/var/lib/cloud swapped for a link that leads nowhere when its file system is asked for: not gone, named once, the scrub fails" "1|1|1|yes" \
-    "$rc|$(grep -cF "cannot be told" "$SB/out")|$(grep -cF "the file system of $SB/var/lib/cloud cannot be told; whether everything in it was searched is not known" "$SB/out")|$(exists "$SB/var/lib/cloud.moved/instances/iid-1/user-data.txt")"
+expect "/var/lib/cloud swapped for a link that leads nowhere when its file system is asked for: not gone, named once (not again as swapped), the scrub fails" "1|1|1|yes|no" \
+    "$rc|$(grep -cF "cannot be told" "$SB/out")|$(grep -cF "the file system of $SB/var/lib/cloud cannot be told; whether everything in it was searched is not known" "$SB/out")|$(exists "$SB/var/lib/cloud.moved/instances/iid-1/user-data.txt")|$(has "was swapped for a symbolic link" "$(out)")"
 # A place swapped for a symbolic link to a directory that exists, after it
 # was looked at and when its files are searched: the search does not follow
 # it, so what lies behind keeps what it holds; the end of the scrub finds the

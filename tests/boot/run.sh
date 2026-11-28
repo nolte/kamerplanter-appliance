@@ -263,22 +263,17 @@ no_copies() {
 # keep a provisioned secret when the scrub cannot finish, the logs and the
 # copies of the user-data (user_data_copies and run_copies of the scrub), are
 # readable only by root (docs/*/references/provisioning.md, #155): owned by
-# root, nothing for others, and the group's bits only for a group that has no
-# member but root, by its member list or as the primary group of an account.
-# Prints "yes|LISTING" or "not root-only: FILE...|LISTING", where LISTING
-# names each entry as "PATH MODE OWNER:GROUP" and the members of each group
-# with bits on a log or copy. Reads no automounted path.
+# root, with no bits for the group or others. A group is not trusted to have
+# no member but root: Fedora's sync, shutdown, halt and operator have the
+# group root, the account adm the group adm. Prints "yes|LISTING" or
+# "not root-only: FILE...|LISTING", where LISTING names each entry as
+# "PATH MODE OWNER:GROUP". Reads no automounted path.
 file_modes() {
     guest bash -s <<'EOS'
 shopt -s nullglob
-others() {  # others GID: the accounts but root in the group GID
-    { getent group "$1" | cut -d: -f4 | tr , '\n'; getent passwd | awk -F: -v g="$1" '$4 == g { print $1 }'; } |
-        grep -vx -e root -e '' | sort -u | paste -sd ' ' -
-}
-bad=() listing=() groups=()
-declare -A seen=()
+bad=() listing=()
 for f in /var/log/cloud-init*.log* /var/lib/cloud/instances/*/* /run/cloud-init/*; do
-    read -r mode uid gid names < <(stat -c '%a %u %g %U:%G' -- "$f") || continue
+    read -r mode uid names < <(stat -c '%a %u %U:%G' -- "$f") || continue
     listing+=("$f $mode $names")
     case $f in
         /var/log/*) ;;
@@ -289,15 +284,10 @@ for f in /var/log/cloud-init*.log* /var/lib/cloud/instances/*/* /run/cloud-init/
     esac
     if [ -L "$f" ] || [ ! -f "$f" ]; then bad+=("$f (no regular file)"); continue; fi
     m=$((8#$mode))
-    if [ "$uid" != 0 ] || [ $((m & 8#7)) != 0 ]; then bad+=("$f"); continue; fi
-    if [ $((m & 8#70)) != 0 ]; then
-        o=$(others "$gid")
-        [ -n "${seen[$gid]:-}" ] || { seen[$gid]=1; groups+=("group ${names#*:}: ${o:-no member but root}"); }
-        [ -z "$o" ] || bad+=("$f")
-    fi
+    if [ "$uid" != 0 ] || [ $((m & 8#77)) != 0 ]; then bad+=("$f"); fi
 done
 if [ "${#bad[@]}" -eq 0 ]; then printf yes; else printf 'not root-only: %s' "${bad[*]}"; fi
-printf '|%s' "$(printf '%s; ' "${listing[@]}" "${groups[@]}")"
+printf '|%s' "$(printf '%s; ' "${listing[@]}")"
 EOS
 }
 
