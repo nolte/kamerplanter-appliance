@@ -229,6 +229,18 @@ expect "derived: a bare host name without an address is the frontend URL" \
     '0|http://kp:8080|["http://kp:8080","http://localhost:8080"]' \
     "$(TEST_HOST=kp TEST_NO_IP=1 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)"
 
+# The origin of a bare host name stays, with its limit in the journal (#159).
+bare_warning='warning: http://kp:8080 is in CORS_ORIGINS for the host name kp, which has no dot: clients resolve it through their network (DNS, LLMNR, NetBIOS), not through this device, so a page of whichever host is answered for kp is allowed; set CORS_ORIGINS to leave it out'
+configure_case
+expect "derived: a bare host name stays an origin, the journal names its limit once, the services start" \
+    '0|["http://10.0.2.15:8080","http://kp:8080","http://localhost:8080"]|yes|1' \
+    "$(TEST_HOST=kp TEST_V4=10.0.2.15 run_configure)|$(app CORS_ORIGINS)|$(has "$bare_warning" "$(cat "$SB/out")")|$(grep -c 'which has no dot' "$SB/out")"
+
+configure_case
+expect "derived: a host name with a dot gives no warning about a name without one" \
+    '0|no' \
+    "$(TEST_HOST=kp.example.org TEST_V4=10.0.2.15 run_configure)|$(has 'which has no dot' "$(cat "$SB/out")")"
+
 # The .local origin only when the device's own Avahi announces the name (#148).
 mdns_warning='warning: http://kp.local:8080 is not added to CORS_ORIGINS: no mDNS responder on this device announces kp.local; set CORS_ORIGINS when the web UI is opened by that name'
 avahi_call='--system --auto-start=no --timeout=5 call org.freedesktop.Avahi / org.freedesktop.Avahi.Server'
@@ -304,13 +316,59 @@ expect "derived: a host name with a dot gets no .local origin and no warning, ev
 configure_case
 user_file 'CORS_ORIGINS=["http://kp.local:8080"]'
 expect "derived: a CORS_ORIGINS set in a layer is kept for a bare host name, the responder is not asked, no warning" \
-    '0|["http://kp.local:8080"]|no|' \
-    "$(TEST_HOST=kp TEST_NO_IP=1 run_configure)|$(app CORS_ORIGINS)|$(has 'is not added to CORS_ORIGINS' "$(cat "$SB/out")")|$(calls)"
+    '0|["http://kp.local:8080"]|no|no|' \
+    "$(TEST_HOST=kp TEST_NO_IP=1 run_configure)|$(app CORS_ORIGINS)|$(has 'is not added to CORS_ORIGINS' "$(cat "$SB/out")")|$(has 'which has no dot' "$(cat "$SB/out")")|$(calls)"
 
 configure_case
 expect "derived: an announced name with quotes and commas never reaches app.env or the journal" \
     '0|["http://kp:8080","http://localhost:8080"]|yes|no|no' \
     "$(TEST_HOST=kp TEST_NO_IP=1 TEST_MDNS='kp.local","http://evil.example' run_configure)|$(app CORS_ORIGINS)|$(has "$mdns_warning" "$(cat "$SB/out")")|$(has evil "$(cat "$SB/run/kamerplanter/app.env")")|$(has evil "$(cat "$SB/out")")"
+
+# A static host name ending in .local is the FRONTEND_URL and an origin only
+# when the device's own Avahi announces exactly that name (#159).
+local_warning='warning: the host name kp.local is not used for FRONTEND_URL or CORS_ORIGINS: no mDNS responder on this device announces kp.local; set FRONTEND_URL and CORS_ORIGINS when the web UI is opened by that name'
+configure_case
+expect "derived: a host name ending in .local that this device's Avahi announces is the frontend URL and an origin, without a warning" \
+    "0|http://kp.local:8080|[\"http://kp.local:8080\",\"http://10.0.2.15:8080\",\"http://localhost:8080\"]|no|$avahi_call GetState,$avahi_call GetHostNameFqdn," \
+    "$(TEST_HOST=KP.Local TEST_V4=10.0.2.15 TEST_MDNS=kp.local run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has 'is not used for FRONTEND_URL' "$(cat "$SB/out")")|$(calls)"
+
+configure_case
+expect "derived: a host name ending in .local without an mDNS responder is neither frontend URL nor origin, the IPv4 address is, the journal says so once, the services start" \
+    '0|http://10.0.2.15:8080|["http://10.0.2.15:8080","http://localhost:8080"]|yes|1|no' \
+    "$(TEST_HOST=kp.local TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has "$local_warning" "$(cat "$SB/out")")|$(grep -c 'is not used for FRONTEND_URL' "$SB/out")|$(has 'Call failed' "$(cat "$SB/out")")"
+
+configure_case
+expect "derived: a host name ending in .local without a responder and without an address ends at localhost" \
+    '0|http://localhost:8080|["http://localhost:8080"]|yes' \
+    "$(TEST_HOST=kp.local TEST_NO_IP=1 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has "$local_warning" "$(cat "$SB/out")")"
+
+configure_case
+expect "derived: a host name ending in .local that the responder announces under another name (a conflict renamed it) is left out" \
+    '0|http://10.0.2.15:8080|["http://10.0.2.15:8080","http://localhost:8080"]|yes' \
+    "$(TEST_HOST=kp.local TEST_V4=10.0.2.15 TEST_MDNS=kp-2.local run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has "$local_warning" "$(cat "$SB/out")")"
+
+configure_case
+expect "derived: a host name of more labels ending in .local is left out when the responder announces another name" \
+    '0|http://10.0.2.15:8080|["http://10.0.2.15:8080","http://localhost:8080"]|yes' \
+    "$(TEST_HOST=kp.lab.local TEST_V4=10.0.2.15 TEST_MDNS=kp.local run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has 'warning: the host name kp.lab.local is not used for FRONTEND_URL or CORS_ORIGINS' "$(cat "$SB/out")")"
+
+configure_case
+user_file FRONTEND_URL=https://kp.example.org
+expect "derived: with FRONTEND_URL set, a host name ending in .local is still checked for the derived CORS_ORIGINS" \
+    '0|https://kp.example.org|["https://kp.example.org","http://10.0.2.15:8080","http://localhost:8080"]|yes' \
+    "$(TEST_HOST=kp.local TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has "$local_warning" "$(cat "$SB/out")")"
+
+configure_case
+user_file 'CORS_ORIGINS=["http://kp.local:8080"]'
+expect "derived: with CORS_ORIGINS set, a host name ending in .local is still checked for the derived FRONTEND_URL" \
+    '0|http://10.0.2.15:8080|["http://kp.local:8080"]|yes' \
+    "$(TEST_HOST=kp.local TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has "$local_warning" "$(cat "$SB/out")")"
+
+configure_case
+user_file 'CORS_ORIGINS=["http://kp.local:8080"]' FRONTEND_URL=http://kp.local:8080
+expect "derived: with both set in a layer, a host name ending in .local is not checked, the responder is not asked, no warning about it" \
+    '0|http://kp.local:8080|["http://kp.local:8080"]|no|' \
+    "$(TEST_HOST=kp.local TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has 'is not used for FRONTEND_URL' "$(cat "$SB/out")")|$(calls)"
 
 configure_case
 expect "derived: a host name ending in .localdomain is used like one without a dot, the IPv4 address is the frontend URL" \

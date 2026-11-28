@@ -684,10 +684,22 @@ done
 # journal says so and the origin is left out. That is what the device
 # announces at this run, no more: a name lost to a conflict later stays an
 # origin until the next run, and mDNS answers are not authenticated.
+# A static host name that itself ends in .local is held to the same rule
+# (#159): it is the FRONTEND_URL or an origin only when the responder of this
+# device announces exactly that name, asked once per run when FRONTEND_URL or
+# CORS_ORIGINS is derived; else it counts as no host name, the journal says
+# so, and the derivation goes on with the addresses.
+# The origin of a host name without a dot rests on whatever the client's
+# network answers for it (the DNS of a router fed by DHCP host names, LLMNR,
+# NetBIOS), not on this device: another host that gets the name answered for
+# itself serves a page at an origin the API allows. It stays an origin, as
+# installed devices have it; when CORS_ORIGINS is derived, the journal names
+# that limit at every run (#159).
 # A value of any layer is kept as it is. Nothing here fails the check:
 # without a usable host name or address the derivation ends at localhost, the
 # default of the releases before it, a set FRONTEND_URL whose origin cannot
-# be read only adds no origin, and a .local origin left out is a warning.
+# be read only adds no origin, and a .local origin or host name left out and
+# the origin of a name without a dot are warnings.
 web_origin() { printf 'http://%s:8080' "$1"; }
 # A DNS name: labels of letters, digits and inner hyphens, joined by dots.
 dns_label='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
@@ -695,6 +707,8 @@ dns_name="^$dns_label(\\.$dns_label)*\$"
 # Suffixes a distribution, a hypervisor or a cloud puts on a host name that no
 # client resolves: such a name is a CORS origin, but the FRONTEND_URL only
 # when the device has no IPv4 address, like a name without a dot.
+# A name ending in .local is not one of them: it is resolved by mDNS, and
+# derive_address_defaults uses it only when this device announces it.
 unresolved_suffixes=(localdomain novalocal localhost)
 # valid_ipv4 ADDR: four decimal octets of 0-255 without leading zeros.
 valid_ipv4() {
@@ -844,6 +858,12 @@ derive_address_defaults() {
     if [[ ! $host =~ $dns_name ]] || [ "$host" = localhost ] || [ "$host" = localhost.localdomain ]; then
         host=
     fi
+    if [[ $host == *.local ]] && { [ -z "${cfg[FRONTEND_URL]+set}" ] || [ -z "${cfg[CORS_ORIGINS]+set}" ]; }; then
+        if ! mdns_announces "$host"; then
+            echo "warning: the host name $host is not used for FRONTEND_URL or CORS_ORIGINS: no mDNS responder on this device announces $host; set FRONTEND_URL and CORS_ORIGINS when the web UI is opened by that name" >&2
+            host=
+        fi
+    fi
     named=
     if [[ $host == *.* ]]; then
         named=$host
@@ -921,6 +941,7 @@ derive_address_defaults() {
     if [ -n "$host" ]; then
         origins+=("$(web_origin "$host")")
         if [[ $host != *.* ]] && [ -z "${cfg[CORS_ORIGINS]+set}" ]; then
+            echo "warning: $(web_origin "$host") is in CORS_ORIGINS for the host name $host, which has no dot: clients resolve it through their network (DNS, LLMNR, NetBIOS), not through this device, so a page of whichever host is answered for $host is allowed; set CORS_ORIGINS to leave it out" >&2
             if mdns_announces "$host.local"; then
                 origins+=("$(web_origin "$host.local")")
             else
