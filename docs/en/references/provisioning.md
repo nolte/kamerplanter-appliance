@@ -118,7 +118,9 @@ Each entry under `settings:` becomes one `KEY=VALUE` line. A number or `true`/`f
 
 Instead of the map, or in addition to it, `write_files` can write `/var/lib/kamerplanter/provisioning/provisioning.env` in the format of [your own file](configuration.md). For a key that both set, the map wins. Neither ever writes `/etc/kamerplanter/kamerplanter.env`.
 
-`write_files` runs once per instance, on the first boot with a new `instance-id`. An entry with `defer: true` applies only from the next boot. A boot on which the source doesn't answer, such as a seed URL that is down, doesn't write your files again, and neither does the boot on which it answers again: cloud-init remembers which instances it has set up, so your edits to `provisioning.env` stay, and so does the hostname from the provisioning data.
+`write_files` runs once per instance, on the first boot with a new `instance-id`. An entry with `defer: true` applies only from the next boot. A boot on which the source doesn't answer, such as a seed URL that is down, doesn't write your files again, and neither does the boot on which it answers again: cloud-init remembers which instances it has set up, so your edits to `provisioning.env` stay.
+
+The host name works differently. A host name changed on the appliance, for example with `hostnamectl set-hostname`, stays as long as the source answers on every boot, and also through a boot on which it doesn't answer. But that boot, which falls back to the datasource `None`, records the changed name as the one cloud-init set last, and the next boot on which the source answers again finds the host name of the provisioning data differing from that record and sets it again: the local change is lost. To change the host name lastingly, change it in the provisioning data, under `hostname:` in the user-data or `local-hostname:` in the meta-data.
 
 ## Lifecycle of the settings
 

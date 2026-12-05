@@ -118,7 +118,9 @@ Jeder Eintrag unter `settings:` wird zu einer Zeile `KEY=VALUE`. Eine Zahl oder 
 
 Statt der Map oder zusätzlich kann `write_files` die Datei `/var/lib/kamerplanter/provisioning/provisioning.env` im Format [deiner eigenen Datei](configuration.md) schreiben. Für einen Schlüssel, den beide setzen, gewinnt die Map. Keine von beiden schreibt je `/etc/kamerplanter/kamerplanter.env`.
 
-`write_files` läuft einmal je Instanz, beim ersten Boot mit einer neuen `instance-id`. Ein Eintrag mit `defer: true` gilt erst ab dem nächsten Boot. Ein Boot, bei dem die Quelle nicht antwortet, etwa weil eine Seed-URL nicht erreichbar ist, schreibt deine Dateien nicht erneut, und auch der Boot, bei dem sie wieder antwortet, tut es nicht: cloud-init merkt sich, welche Instanzen es eingerichtet hat, sodass deine Änderungen an `provisioning.env` bleiben, ebenso der Hostname aus den Provisionierungsdaten.
+`write_files` läuft einmal je Instanz, beim ersten Boot mit einer neuen `instance-id`. Ein Eintrag mit `defer: true` gilt erst ab dem nächsten Boot. Ein Boot, bei dem die Quelle nicht antwortet, etwa weil eine Seed-URL nicht erreichbar ist, schreibt deine Dateien nicht erneut, und auch der Boot, bei dem sie wieder antwortet, tut es nicht: cloud-init merkt sich, welche Instanzen es eingerichtet hat, sodass deine Änderungen an `provisioning.env` bleiben.
+
+Beim Hostnamen ist es anders. Ein auf der Appliance geänderter Hostname, etwa mit `hostnamectl set-hostname`, bleibt, solange die Quelle bei jedem Boot antwortet, und auch über einen Boot, bei dem sie nicht antwortet. Dieser Boot, der auf die Datenquelle `None` zurückfällt, vermerkt aber den geänderten Namen als den, den cloud-init zuletzt gesetzt hat, und der nächste Boot, bei dem die Quelle wieder antwortet, findet den Hostnamen der Provisionierungsdaten von diesem Vermerk abweichend und setzt ihn erneut: Die lokale Änderung geht verloren. Um den Hostnamen dauerhaft zu ändern, ändere ihn in den Provisionierungsdaten, unter `hostname:` in der User-Data oder `local-hostname:` in der Meta-Data.
 
 ## Lebenszyklus der Einstellungen { #lifecycle-of-the-settings }
 

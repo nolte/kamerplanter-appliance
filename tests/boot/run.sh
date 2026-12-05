@@ -786,7 +786,7 @@ host_keys() {
 # instance_id: the instance cloud-init set up last; the scrub keeps it (L15).
 instance_id() { guest cat /var/lib/cloud/data/instance-id 2>/dev/null; }
 
-# hostname_rec NAME TEXT [EXPECTED]: records, as a measurement (#98), the
+# hostname_rec NAME TEXT [EXPECTED]: records (#98) the
 # host names the guest has (hostnamectl, the first line of /etc/hostname, the
 # kernel's) and cloud-init's record of the one it set last
 # (data/set-hostname, compacted by jq): PASS with what is seen, FAIL only
@@ -882,13 +882,13 @@ late_evidence() {
 # datasource None has nothing to write. The hostname
 # cloud-init checks on every boot that a source answers on and sets it only
 # when it differs from the one recorded in data/set-hostname. After the
-# first boot the hostname is changed locally (#98); the steps record what
-# the fallback and the return make of it, and of data/set-hostname, without
-# expecting an outcome. Read from the source of cloud-init 26.2: the
-# fallback, a new instance, records the running local name, as None has no
-# local-hostname; the return finds the provisioned one differing from that
-# record and sets it again. The VM and its overlay end with this run, so the
-# changed name reaches no other run.
+# first boot the hostname is changed locally (#98), and the steps expect
+# what vm-tests run 47567111670 measured: the fallback, a new instance,
+# keeps the local name kp-local and records it in data/set-hostname, as
+# None has no local-hostname; the return finds the provisioned kp-run12
+# differing from that record and sets it again, so the local change is
+# lost, as the documentation says. The VM and its overlay end with this
+# run, so the changed name reaches no other run.
 run_12() {
     local VM_SMBIOS=("type=1,serial=ds=nocloud;s=http://10.0.2.2:8098/") VM_SSH_KEY=off VM_MONITOR=10046
     local seed=$OUT/run12-seed overlay=$OUT/run12.qcow2 server keys fallback_keys secs edited written
@@ -959,7 +959,7 @@ EOF
         "seed URL down: the SSH host keys of the first boot stay"
     expect_rec run12-fallback-kept "$edited" "$(guest sha256sum "$prov" | cut -d' ' -f1)" \
         "seed URL down: provisioning.env stays as edited" || diagnose run12-fallback
-    hostname_rec run12-fallback-hostname "seed URL down: measured after the local change to kp-local, provisioned kp-run12"
+    hostname_rec run12-fallback-hostname "seed URL down: the local change to kp-local stays, provisioned kp-run12" kp-local
     if ! wait_up "$REBOOT_TIMEOUT" >/dev/null; then
         diagnose run12-fallback-up
         record run12-fallback-up FAIL - "seed URL down: web UI and API did not answer within ${REBOOT_TIMEOUT}s"
@@ -981,7 +981,7 @@ EOF
             "$(guest sha256sum "$prov" | cut -d' ' -f1)|$(guest stat -c %Y "$sem")" \
             "seed URL back: write_files did not run again, provisioning.env stays as edited" ||
             diagnose run12-back
-        hostname_rec run12-back-hostname "seed URL back: measured after the local change to kp-local, provisioned kp-run12"
+        hostname_rec run12-back-hostname "seed URL back: the provisioned kp-run12 is set again over the local kp-local" kp-run12
     else
         diagnose run12-back
         record run12-back FAIL - "seed URL back: no SSH after the reboot, or cloud-init did not finish"
