@@ -232,9 +232,9 @@ expect "derived: a bare host name without an address is the frontend URL" \
 # The origin of a bare host name stays, with its limit in the journal (#159).
 bare_warning='warning: http://kp:8080 is in CORS_ORIGINS for the host name kp, which has no dot: clients resolve it through their network (DNS, LLMNR, NetBIOS), not through this device, so a page of whichever host is answered for kp is allowed; set CORS_ORIGINS to leave it out'
 configure_case
-expect "derived: a bare host name stays an origin, the journal names its limit once, the services start" \
-    '0|["http://10.0.2.15:8080","http://kp:8080","http://localhost:8080"]|yes|1' \
-    "$(TEST_HOST=kp TEST_V4=10.0.2.15 run_configure)|$(app CORS_ORIGINS)|$(has "$bare_warning" "$(cat "$SB/out")")|$(grep -c 'which has no dot' "$SB/out")"
+expect "derived: a bare host name stays an origin, the journal names its limit once, not that of an unresolved suffix, the services start" \
+    '0|["http://10.0.2.15:8080","http://kp:8080","http://localhost:8080"]|yes|1|no' \
+    "$(TEST_HOST=kp TEST_V4=10.0.2.15 run_configure)|$(app CORS_ORIGINS)|$(has "$bare_warning" "$(cat "$SB/out")")|$(grep -c 'which has no dot' "$SB/out")|$(has 'which ends in .' "$(cat "$SB/out")")"
 
 configure_case
 expect "derived: a host name with a dot gives no warning about a name without one" \
@@ -370,20 +370,36 @@ expect "derived: with both set in a layer, a host name ending in .local is not c
     '0|http://kp.local:8080|["http://kp.local:8080"]|no|' \
     "$(TEST_HOST=kp.local TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has 'is not used for FRONTEND_URL' "$(cat "$SB/out")")|$(calls)"
 
+# A host name ending in a suffix that clients do not resolve to this device
+# stays an origin, with its limit in the journal like a bare one (#204).
+suffix_warning() {  # suffix_warning HOST SUFFIX: the journal line for HOST
+    printf 'warning: http://%s:8080 is in CORS_ORIGINS for the host name %s, which ends in .%s: clients resolve it through their own network or to themselves, not through this device, so a page of whichever host is answered for %s is allowed; set CORS_ORIGINS to leave it out' "$1" "$1" "$2" "$1"
+}
 configure_case
-expect "derived: a host name ending in .localdomain is used like one without a dot, the IPv4 address is the frontend URL" \
-    '0|http://10.0.2.15:8080|["http://10.0.2.15:8080","http://kamerplanter.localdomain:8080","http://localhost:8080"]' \
-    "$(TEST_HOST=kamerplanter.localdomain TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)"
+expect "derived: a host name ending in .localdomain is used like one without a dot, the IPv4 address is the frontend URL, the journal names its limit once" \
+    '0|http://10.0.2.15:8080|["http://10.0.2.15:8080","http://kamerplanter.localdomain:8080","http://localhost:8080"]|yes|1|no' \
+    "$(TEST_HOST=kamerplanter.localdomain TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has "$(suffix_warning kamerplanter.localdomain localdomain)" "$(cat "$SB/out")")|$(grep -c 'which ends in \.' "$SB/out")|$(has 'which has no dot' "$(cat "$SB/out")")"
 
 configure_case
-expect "derived: a host name ending in .novalocal without an address is the frontend URL" \
-    '0|http://host.novalocal:8080|["http://host.novalocal:8080","http://localhost:8080"]' \
-    "$(TEST_HOST=Host.NovaLocal TEST_NO_IP=1 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)"
+expect "derived: a host name ending in .novalocal without an address is the frontend URL, the journal names its limit" \
+    '0|http://host.novalocal:8080|["http://host.novalocal:8080","http://localhost:8080"]|yes|1' \
+    "$(TEST_HOST=Host.NovaLocal TEST_NO_IP=1 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has "$(suffix_warning host.novalocal novalocal)" "$(cat "$SB/out")")|$(grep -c 'which ends in \.' "$SB/out")"
 
 configure_case
-expect "derived: a host name ending in .localhost is used like one without a dot" \
-    '0|http://10.0.2.15:8080|["http://10.0.2.15:8080","http://kp.localhost:8080","http://localhost:8080"]' \
-    "$(TEST_HOST=kp.localhost TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)"
+expect "derived: a host name ending in .localhost is used like one without a dot, the journal names its limit" \
+    '0|http://10.0.2.15:8080|["http://10.0.2.15:8080","http://kp.localhost:8080","http://localhost:8080"]|yes|1' \
+    "$(TEST_HOST=kp.localhost TEST_V4=10.0.2.15 run_configure)|$(app FRONTEND_URL)|$(app CORS_ORIGINS)|$(has "$(suffix_warning kp.localhost localhost)" "$(cat "$SB/out")")|$(grep -c 'which ends in \.' "$SB/out")"
+
+configure_case
+user_file 'CORS_ORIGINS=["https://kp.example.org"]'
+expect "derived: a CORS_ORIGINS set in a layer is kept for a host name ending in .localdomain, no warning about it" \
+    '0|["https://kp.example.org"]|no' \
+    "$(TEST_HOST=kamerplanter.localdomain TEST_V4=10.0.2.15 run_configure)|$(app CORS_ORIGINS)|$(has 'which ends in .' "$(cat "$SB/out")")"
+
+configure_case
+expect "derived: a host name with a dot and no unresolved suffix gives no warning about one" \
+    '0|no' \
+    "$(TEST_HOST=kp.example.org TEST_V4=10.0.2.15 run_configure)|$(has 'which ends in .' "$(cat "$SB/out")")"
 
 configure_case
 expect "derived: the white space around the static host name is trimmed" \
