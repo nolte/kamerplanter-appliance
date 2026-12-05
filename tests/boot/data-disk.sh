@@ -310,7 +310,11 @@ step_none() {
 # (E11), checked from it, and the system disk's copy deleted.
 step_move() {
     vm_alive || { record d4 SKIP - "needs the running VM of d1"; return 1; }
-    guest "touch $VOLUME/WRITTEN_BEFORE_MOVE"
+    # An extended attribute and a hard link the copy has to keep: the move
+    # compares them (#79), and they are looked for on the disk below.
+    guest "touch $VOLUME/WRITTEN_BEFORE_MOVE &&
+        setfattr -n user.kamerplanter.move -v d4 $VOLUME/WRITTEN_BEFORE_MOVE &&
+        ln -f $VOLUME/WRITTEN_BEFORE_MOVE $VOLUME/LINKED_BEFORE_MOVE"
     local before
     before=$(guest 'sha256sum </etc/kamerplanter/secrets.env | cut -d" " -f1')
     blank_disk move
@@ -338,8 +342,14 @@ step_move() {
         fail d4 "the data on the disk is not the data of the system disk"
         return 1
     fi
+    local moved=$MNT/volumes/arangodb_data/_data
+    if [ "$(guest "getfattr --only-values -n user.kamerplanter.move $moved/WRITTEN_BEFORE_MOVE")" != d4 ] ||
+        ! guest "test $moved/WRITTEN_BEFORE_MOVE -ef $moved/LINKED_BEFORE_MOVE"; then
+        fail d4 "the copy on the disk lost the extended attribute or the hard link of the system disk's volume (#79)"
+        return 1
+    fi
     placed_checks d4 moved || return 1
-    record d4 PASS "$((SECONDS - start))s" "running appliance moved onto newly named $(by_id move) by a restart of the disk unit, healthy from it (verified), same secrets and volume data, binds and labels in place (E11)"
+    record d4 PASS "$((SECONDS - start))s" "running appliance moved onto newly named $(by_id move) by a restart of the disk unit, healthy from it (verified), same secrets and volume data, extended attributes and hard links compared and kept, binds and labels in place (E11)"
     # The copy on the system disk goes UPDATE_BACKUP_KEEP_DAYS after the
     # check, at the daily run of the fetch unit (cleanup); the check is moved
     # four days back instead of waiting (the 1 set above counts as the

@@ -630,51 +630,33 @@ top_entries() {
     [ ${#tops[@]} -eq 0 ] || printf '%s\0' "${tops[@]}" | sort -z
 }
 
-# tree_listing DIR FILE: writes to FILE the type, mode, owner and, for files
-# and links, size and target of everything below DIR: one record each, ended
-# by a NUL and sorted byte by byte. The copy of a move is compared by it
-# (same_tree). Two trees have the same FILE only when they hold the same
-# entries (#176):
-# - a record ends at its NUL, which no name and no link target holds, so one
-#   with a newline stays in its record;
-# - the records of the first search begin with "E ", those of the second
-#   with "T ", so none of one search equals one of the other (without that,
-#   a file named "UID:GID a" and one named "a -> " could trade a size for a
-#   mode);
-# - in an E record the path is all that follows the owner, the three fields
-#   before it holding no blank, so it names one entry with one type, mode
-#   and owner;
-# - in a T record of a file the target is empty and the path all before the
-#   final " -> "; of a link the size is the length of the target, which says
-#   where the path ends, and the E records say which paths there are.
-# Neither search runs in a pipe or a substitution: each one's exit status is
-# read, and so is that of the write and of the sort, whose temporary files
-# stay beside FILE. Fails when DIR cannot be searched through or FILE not be
-# written: a listing that is not whole is not compared. DIR/. is searched, so
-# a DIR that is a link to a directory is listed as the directory, and the
-# paths are those below DIR (%P).
-tree_listing() {
-    local raw=$2.unsorted
-    find "$1/." -mindepth 1 -printf 'E %y %m %U:%G %P\0' >"$raw" || return 1
-    find "$1/." -mindepth 1 \( -type f -o -type l \) -printf 'T %y %s %P -> %l\0' >>"$raw" || return 1
-    LC_ALL=C sort -z -T "${2%/*}" -o "$2" -- "$raw" || return 1
-}
-
-# same_tree A B: whether the directories A and B hold the same tree: their
-# listings (tree_listing), compared byte for byte. The listings hold the
-# names of the data, and a large volume has many: they are written to a
-# directory of their own that only root can enter, in the records on the
-# system disk (not in memory, and not on the disk that is being filled), and
-# it is removed whatever the result. One that a run left when it was killed
-# goes at the next comparison; the lock of the disk service is held, so no
-# other comparison runs. Not the same, never the same, when a tree cannot be
-# listed whole, or the directory or a listing cannot be written or removed;
-# two trees that hold nothing are the same once both were searched.
+# same_tree A B: whether the directories A and B hold the same tree, by
+# their checksums as a pre-update backup records them (backup_checksums full
+# in /usr/lib/kamerplanter/env.sh, D10): the type, mode, owner, path and link
+# target of everything below each, the content of every file, every extended
+# attribute (the SELinux label, the ACLs and any other), and which files are
+# hard links of one another (#79). A copy that cp -a made has the sums of
+# what it copied; one that dropped an attribute it could not carry, or split
+# hard links into copies, does not. The search below each is that of DIR/.,
+# so a link to a directory is compared as the directory, and the directory
+# itself is not part of it. The records the sums are made of hold the names
+# of the data, and a large volume has many: they are written to a directory
+# of their own that only root can enter (mktemp and sort follow TMPDIR), in
+# the records on the system disk (not in memory, and not on the disk that is
+# being filled), and it is removed whatever the result. One that a run left
+# when it was killed goes at the next comparison; the lock of the disk
+# service is held, so no other comparison runs. Not the same, never the
+# same, when a tree cannot be read whole (backup_checksums fails), or the
+# directory cannot be written or removed; two trees that hold nothing are the
+# same once both were searched.
 same_tree() {
-    local dir rc=0
+    local dir a b rc=1
     rm -rf -- "${records:?}"/.tree.* || return 1
     dir=$(mktemp -d "$records/.tree.XXXXXX") || return 1
-    tree_listing "$1" "$dir/a" && tree_listing "$2" "$dir/b" && cmp -s -- "$dir/a" "$dir/b" || rc=1
+    if a=$(TMPDIR=$dir backup_checksums full "$1" .) && b=$(TMPDIR=$dir backup_checksums full "$2" .) &&
+        [[ $a =~ ^[0-9a-f]{64}$ ]] && [ "$a" = "$b" ]; then
+        rc=0
+    fi
     rm -rf -- "$dir" || rc=1
     return "$rc"
 }
@@ -1969,20 +1951,23 @@ copy_place() {
 }
 
 # same_place DIRECTORY PATH: whether DIRECTORY on the disk holds what PATH
-# holds after copy_place: a volume the same tree (same_tree), etc and
-# pinned every regular file; and every file copied the same bytes. Fails as
-# well when PATH, or the copy of a volume, cannot be searched through: files
-# that were not listed were not compared (#149).
+# holds after copy_place: a volume the same tree (same_tree: its checksums,
+# which take in the bytes of every file, its extended attributes and its
+# hard links, #79); etc and pinned every regular file with the same bytes.
+# Those are copied with cp -p, which carries no extended attribute, and
+# relabelled once in place (relabel), so their attributes are not compared.
+# Fails as well when PATH, or the copy of a volume, cannot be searched
+# through: files that were not listed were not compared (#149).
 same_place() {
-    local dir=$1 path=$2 f depth=(-maxdepth 1) files=()
+    local dir=$1 path=$2 f files=()
     [ -d "$path" ] || return 0
     case $dir in
         volumes/*)
-            same_tree "$path" "$mnt/$dir" || return 1
-            depth=()
+            same_tree "$path" "$mnt/$dir"
+            return
             ;;
     esac
-    list files find "$path" -mindepth 1 "${depth[@]}" -type f -printf '%P\0' || return 1
+    list files find "$path" -mindepth 1 -maxdepth 1 -type f -printf '%P\0' || return 1
     for f in ${files[@]+"${files[@]}"}; do
         cmp -s -- "$path/$f" "$mnt/$dir/$f" || return 1
     done
