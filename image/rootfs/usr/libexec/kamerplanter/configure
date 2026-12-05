@@ -695,19 +695,24 @@ done
 # NetBIOS), not on this device: another host that gets the name answered for
 # itself serves a page at an origin the API allows. It stays an origin, as
 # installed devices have it; when CORS_ORIGINS is derived, the journal names
-# that limit at every run (#159).
+# that limit at every run (#159). A host name ending in one of
+# unresolved_suffixes rests on the client in the same way (its own network,
+# or for .localhost the client itself), and is held to the same rule: it
+# stays an origin, and the journal names that limit (#204).
 # A value of any layer is kept as it is. Nothing here fails the check:
 # without a usable host name or address the derivation ends at localhost, the
 # default of the releases before it, a set FRONTEND_URL whose origin cannot
 # be read only adds no origin, and a .local origin or host name left out and
-# the origin of a name without a dot are warnings.
+# the origin of a name without a dot or with an unresolved suffix are
+# warnings.
 web_origin() { printf 'http://%s:8080' "$1"; }
 # A DNS name: labels of letters, digits and inner hyphens, joined by dots.
 dns_label='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 dns_name="^$dns_label(\\.$dns_label)*\$"
 # Suffixes a distribution, a hypervisor or a cloud puts on a host name that no
-# client resolves: such a name is a CORS origin, but the FRONTEND_URL only
-# when the device has no IPv4 address, like a name without a dot.
+# client resolves: such a name is a CORS origin, with the warning of a name
+# without a dot (#204), but the FRONTEND_URL only when the device has no IPv4
+# address, like a name without a dot.
 # A name ending in .local is not one of them: it is resolved by mDNS, and
 # derive_address_defaults uses it only when this device announces it.
 unresolved_suffixes=(localdomain novalocal localhost)
@@ -847,7 +852,7 @@ mdns_announces() {
     [ "${fqdn,,}" = "s \"$1\"" ]
 }
 derive_address_defaults() {
-    local host named suffix dev addr rest origin set_url scheme url_host port origins=() unique=() v4=() v6=() frontend json=
+    local host named unresolved suffix dev addr rest origin set_url scheme url_host port origins=() unique=() v4=() v6=() frontend json=
     host=
     if [ -r /etc/hostname ]; then
         # The first line that is neither blank nor a comment, without the
@@ -866,10 +871,11 @@ derive_address_defaults() {
         fi
     fi
     named=
+    unresolved=
     if [[ $host == *.* ]]; then
         named=$host
         for suffix in "${unresolved_suffixes[@]}"; do
-            case $host in *."$suffix") named= ;; esac
+            case $host in *."$suffix") named="" unresolved=$suffix ;; esac
         done
     fi
     if command -v ip >/dev/null 2>&1; then
@@ -948,6 +954,9 @@ derive_address_defaults() {
             else
                 echo "warning: $(web_origin "$host.local") is not added to CORS_ORIGINS: no mDNS responder on this device announces $host.local; set CORS_ORIGINS when the web UI is opened by that name" >&2
             fi
+        fi
+        if [ -n "$unresolved" ] && [ -z "${cfg[CORS_ORIGINS]+set}" ]; then
+            echo "warning: $(web_origin "$host") is in CORS_ORIGINS for the host name $host, which ends in .$unresolved: clients resolve it through their own network or to themselves, not through this device, so a page of whichever host is answered for $host is allowed; set CORS_ORIGINS to leave it out" >&2
         fi
     fi
     for addr in "${v4[@]}" "${v6[@]}"; do origins+=("$(web_origin "$addr")"); done
