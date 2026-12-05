@@ -844,14 +844,18 @@ probe() {
 }
 
 # not_local DEVICE: prints why DEVICE, or a device it is built on, is not a
-# local disk; fails when it is one.
+# local disk; fails when it is one. A listing that fails or is empty is not
+# taken for a local disk (#200): read through a process substitution, its
+# failure went unseen.
 not_local() {
-    local kname tran why
+    local rows kname tran why
+    rows=$(lsblk -nrso KNAME,TRAN -- "$1" 2>/dev/null) && [ -n "$rows" ] ||
+        { echo "the devices $1 is built on cannot be listed"; return 0; }
     while read -r kname tran; do
         [ -n "$kname" ] || continue
         why=$(remote_kind "$kname" "${tran-}" "$(readlink -f "/sys/class/block/$kname")")
         if [ -n "$why" ]; then echo "$why"; return 0; fi
-    done < <(lsblk -nrso KNAME,TRAN -- "$1")
+    done <<<"$rows"
     return 1
 }
 
@@ -864,7 +868,9 @@ not_local() {
 # slaves cannot be read is printed as well: system_device compares these
 # names for the disk and for the running system, and a device both are built
 # on is one more name they share, so a name too many never hides a shared
-# disk.
+# disk. So is a name that lsblk -r escapes (\x20), which has no kernel name
+# (#200); the devices below it are rows of their own, so its whole disk is
+# printed too.
 roots() {
     local path k below
     while IFS= read -r path; do
@@ -917,16 +923,27 @@ system_device() {
 # be read show no mount and no swap, as before.) Mounts and swap are looked
 # at on every device first, so a held device that is mounted is reported by
 # its mount. The holders are read from sysfs by the kernel name, which kname
-# asks for row by row (see roots, #185). Called in a condition, where set -e
-# does not apply, so the listing and the search of the holders are checked.
+# asks for row by row (see roots, #185). A swap area is compared by its name
+# and by its kernel name: /proc/swaps names a mapped device /dev/dm-N, the
+# listing /dev/mapper/NAME (#200). A name that lsblk -r escapes (\x20) has no
+# kernel name here and counts as in use; such a row is a mapped or RAID
+# device, so the device below it, listed before it, is reported by that
+# holder first. Called in a condition, where set -e does not apply, so the
+# listing and the search of the holders are checked.
 in_use() {
-    local rows d k at holders=()
+    local rows d k at swapped holders=()
     rows=$(tree "$1" 2>/dev/null) && [ -n "$rows" ] ||
         { echo "the devices on $1 cannot be listed, so whether it is in use is not known"; return 0; }
+    swapped=$(awk 'NR > 1 {print $1}' "$swaps" 2>/dev/null | while IFS= read -r d; do kname "$d"; done || true)
     while IFS= read -r d; do
         at=$(findmnt -rno TARGET -S "$d" 2>/dev/null | head -n1 || true)
         if [ -n "$at" ]; then echo "$d is mounted at $at"; return 0; fi
-        if awk 'NR > 1 {print $1}' "$swaps" | grep -Fqx -- "$d"; then echo "$d is used as swap"; return 0; fi
+        k=$(kname "$d")
+        if awk 'NR > 1 {print $1}' "$swaps" | grep -Fqx -- "$d" ||
+            { [ -n "$k" ] && grep -Fqx -- "$k" <<<"$swapped"; }; then
+            echo "$d is used as swap"
+            return 0
+        fi
     done <<<"$rows"
     while IFS= read -r d; do
         k=$(kname "$d")

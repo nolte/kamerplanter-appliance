@@ -68,6 +68,18 @@ Was mit der benannten Platte geschieht:
 | trägt ein anderes Dateisystem oder eine Partitionstabelle | Wird abgelehnt; die Meldung nennt, was gefunden wurde. `disks name data PFAD force` (in der Benennungsdatei `DATA_DISK_FORCE=1` oder `BACKUP_DISK_FORCE=1`; Credential `kamerplanter.data-disk-force`, `kamerplanter.backup-disk-force`) formatiert sie trotzdem, einmal je Gerät: Ein anderer Pfad zur selben Platte formatiert sie nicht erneut. Das Gerät wird über seine WWN oder Seriennummer vermerkt; eine Platte, die keins von beidem meldet, über ihre Gerätenummer, die sich nach einem Neustart ändern kann |
 | trägt das laufende System, ist eingehängt oder in Gebrauch, oder ist keine lokale Platte | Wird immer abgelehnt, auch erzwungen |
 
+Eine Platte, auf der etwas aufgebaut ist, ist in Gebrauch: Die Meldung nennt, was sie hält, etwa `… is in use by dm-3`. Eine wiederverwendete Platte mit einer LVM-Volume-Group kann das von selbst bekommen, denn das Basissystem der Appliance enthält LVM, das eine Volume Group aktiviert, sobald ihre Platten da sind. Gib das Gerät, das sie hält, als root frei und entferne die alten Signaturen, dann benenne die Platte erneut; `wipefs --all` vernichtet, was die Platte hielt:
+
+```bash
+lsblk /dev/disk/by-id/ata-Example_SSD_ABC123              # was auf der Platte aufgebaut ist
+vgchange -an VOLUME_GROUP                                 # eine LVM-Volume-Group
+dmsetup remove NAME                                       # jedes andere Mapped Device (/dev/mapper/NAME)
+wipefs --all /dev/disk/by-id/ata-Example_SSD_ABC123-part1 # zuerst jede Partition
+wipefs --all /dev/disk/by-id/ata-Example_SSD_ABC123       # dann die Platte
+```
+
+Ohne die Signaturen aktiviert LVM die Volume Group beim nächsten Start nicht wieder. Ein RAID-Verbund (`md127`) wird mit `mdadm --stop /dev/md127` gestoppt, wo `mdadm` installiert ist; sonst lösche die Platte an einem anderen Rechner.
+
 Bevor sie löscht, verschlüsselt oder formatiert, sperrt die Appliance die Platte und prüft erneut, dass es noch die benannte Platte ist und sie hält, was sie hielt. Ein Kartenleser behält Namen, Gerätenummer und Seriennummer, wenn du seine Karte tauschst; zwei Karten darin unterscheidet die Appliance daher nur an dem, was sie halten: Tausche die Karte nicht, während der Datenträger eingerichtet wird. Ein erzwungenes Formatieren gilt einmal je Kartenleser, nicht je Karte.
 
 Eine Platte, die spät erscheint, etwa eine USB-Platte, bekommt 30 Sekunden. Einmal eingerichtet, wird die Platte samt ihrer UUID in `/var/lib/kamerplanter/disks/` auf der Systemplatte vermerkt. Bei jedem Start wird sie über ihr Label gefunden und nur unter dieser UUID angenommen. Ein zweites Gerät mit demselben Label, zum Beispiel ein geklonter Stick, hält die Dienste angehalten, bis du es entfernst.
