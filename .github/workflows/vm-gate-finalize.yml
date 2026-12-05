@@ -9,8 +9,28 @@ name: vm-gate-finalize
 #   failure  anything else (failed, cancelled, timed out, missing), with the
 #            first suite that did not pass in the description.
 # The target URL is the attempt of the vm-tests run that was read; its
-# summary lists every result. If this workflow fails itself (an API error),
-# vm-gate stays pending: re-run this workflow's run.
+# summary lists every result. If this workflow fails itself (an API error
+# before its write), vm-gate stays pending: re-run this workflow's run. A
+# pending also stays
+# when vm-gate.yml writes it after the vm-tests run has completed (#158,
+# accepted): the job consent waits about 10 minutes for vm-gate's word and
+# then fails, this workflow reads the skipped build and writes nothing,
+# and a pending that comes later is resolved by nobody. Remove the label
+# vm-tests and set it again.
+#
+# The label is read right before the write and once more right after it
+# (#158): a label removed by hand in between has made vm-gate.yml write its
+# failure, and this workflow would have covered it with its result, so it
+# writes back what vm-gate.yml says without the label (green on a head
+# that changes nothing covered, else the failure of a missing label). If
+# the label cannot be read after the write (three tries), it writes a
+# failure that its own next run replaces, and fails: re-run it. That
+# failure begins as a result of the VM tests, so vm-gate.yml and consent
+# count the commit as accepted, as for any result written here, also when
+# vm-gate.yml had withdrawn the label meanwhile (accepted, #158: it costs
+# runner time at most, and a pass needs the label read before the write).
+# A write that fails three times after the result leaves the result
+# standing, and the run fails: re-run it.
 #
 # No status is written, and vm-gate stays as it is, when:
 #   - the run was not one of a pull request (a push to develop, by hand);
@@ -56,8 +76,10 @@ name: vm-gate-finalize
 # code. Its jobs come from its vm-tests.yml, and the scripts they run
 # (build/, tests/boot/) are its own, so a pull request that rewrites either
 # still decides what the jobs test and whether they pass. The label
-# vm-tests, which someone with triage access sets (and Renovate on its own
-# fedora base pull requests, renovate.json5), is the consent to that, and no
+# vm-tests, which someone with triage access sets (and Renovate when it
+# opens its own fedora base pull requests, renovate.json5; it does not set
+# a label again that vm-gate.yml removed, #158, the header of vm-gate.yml),
+# is the consent to that, and no
 # review is required on develop. The label names no commit:
 # vm-gate.yml removes it on a push from a fork and on a push that changes
 # what the jobs run, and it sets pending only on a head the label covers
@@ -186,9 +208,53 @@ jobs:
           # overwrite.
           [ "$(gh api "repos/$REPO/issues/$number/labels?per_page=100" --jq '[.[].name] | index("vm-tests") != null')" = true ] ||
             leave "the label vm-tests was removed from #$number meanwhile"
-          gh api -X POST "repos/$REPO/statuses/$SHA" -f context=vm-gate \
-            -f state="$state" -f description="$description" -f target_url="$RUN_URL" >/dev/null
-          echo "vm-gate: $state ($description)"
+          # A write, three tries with a pause between them (the unit test
+          # sets the pause to 0).
+          post() {  # post STATE DESCRIPTION
+            local try
+            for try in 1 2 3; do
+              [ "$try" = 1 ] || sleep "${VM_GATE_PAUSE:-5}"
+              if gh api -X POST "repos/$REPO/statuses/$SHA" -f context=vm-gate \
+                -f state="$1" -f description="$2" -f target_url="$RUN_URL" >/dev/null; then
+                echo "vm-gate: $1 ($2)"
+                return 0
+              fi
+            done
+            return 1
+          }
+          post "$state" "$description"
+          # And once more after the write (#158): a label removed between
+          # the read above and the write has made vm-gate.yml post its
+          # decision first, and the write has just covered it. That decision
+          # is put back as vm-gate.yml words it for a head without the
+          # label: green on a head that changes nothing covered (it was
+          # green before this run), else the failure of a missing label, so
+          # that no later attempt of this workflow counts the commit. Only
+          # that is written here, never a result of the VM tests. No answer
+          # in three tries: a failure that this workflow's own next run
+          # replaces (it reads as a result of the VM tests), and this run
+          # fails.
+          after=unread
+          for try in 1 2 3; do
+            [ "$try" = 1 ] || sleep "${VM_GATE_PAUSE:-5}"
+            after=$(gh api "repos/$REPO/issues/$number/labels?per_page=100" --jq '[.[].name] | index("vm-tests") != null') &&
+              break
+            after=unread
+          done
+          case $after in
+            true) ;;
+            false)
+              if [ "$current" = "success"$'\t'"no change the VM tests cover" ]; then
+                post success "no change the VM tests cover"
+              else
+                post failure "changes the image, build or boot tests: add the label vm-tests"
+              fi
+              state=failure ;;
+            *)
+              post failure "the VM tests of this commit: the label vm-tests could not be read after the result, run vm-gate-finalize again"
+              echo "state=failure" >>"$GITHUB_OUTPUT"
+              exit 1 ;;
+          esac
           echo "state=$state" >>"$GITHUB_OUTPUT"
 
   # Only for a run of this repository's own branch: for a fork's run the

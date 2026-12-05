@@ -9,7 +9,8 @@
 # was not accepted, a label that is set too soon after someone else's push is
 # removed again, also by the push's own run when its event already holds the
 # label (#182), and vm-gate-finalize writes a result only on a commit that
-# vm-gate accepted and while the label is set. Both workflows run as develop
+# vm-gate accepted and while the label is set, and puts the failure of a
+# missing label back when the label was removed as it wrote (#158). Both workflows run as develop
 # has them, so a pull request never runs its own version of them: this test
 # is what runs a change to them before the merge. The job consent ends a run
 # of the VM tests whose label is gone or whose head vm-gate has not accepted
@@ -17,8 +18,9 @@
 # It also fails on a run whose commit is not the head of the pull request any
 # more, and the first step of the suite jobs of vm-tests.yml, which reads
 # the label again after the build, fails the job when the label is gone
-# (#180); vm-gate-finalize takes that failure for no result while the label
-# is gone.
+# (#180), or when the commit is not the head or the pull request not open
+# (#193); vm-gate-finalize takes that failure for no result while the label
+# is gone. vm-gate refuses a label on a pull request that is not open.
 #
 # The stub keeps the pull request in files: its labels and events, the
 # vm-gate statuses of each commit, the activity of the head repository, and
@@ -132,6 +134,7 @@ pages() {
 case "$method $path" in
     "GET issues/7/labels")
         [ ! -e "$STATE/labels-gone" ] || exit 1
+        if [ -e "$STATE/labels-fail-once" ]; then rm "$STATE/labels-fail-once"; exit 1; fi
         jq -R -s 'split("\n") | map(select(. != "") | {name: .})' "$STATE/labels" | pages ;;
     "DELETE issues/7/labels/vm-tests")
         echo "remove-label" >>"$STATE/log"
@@ -188,6 +191,17 @@ case "$method $path" in
     "POST statuses/"*)
         sha=${path#statuses/}
         [ ${#description} -le 140 ] || { echo "gh stub: description over 140 characters" >&2; exit 1; }
+        # Someone removes the label by hand right as the status is written,
+        # or the labels cannot be read from then on (#158); once each.
+        if [ -e "$STATE/post-unlabels" ]; then
+            rm "$STATE/post-unlabels"
+            grep -vx vm-tests "$STATE/labels" >"$STATE/labels.new" || true
+            mv "$STATE/labels.new" "$STATE/labels"
+        fi
+        if [ -e "$STATE/post-hides-labels" ]; then rm "$STATE/post-hides-labels"; touch "$STATE/labels-gone"; fi
+        if [ -e "$STATE/post-fails-labels-once" ]; then rm "$STATE/post-fails-labels-once"; touch "$STATE/labels-fail-once"; fi
+        # A write that fails once.
+        if [ -e "$STATE/post-fails-once" ]; then rm "$STATE/post-fails-once"; exit 1; fi
         # A status of another context is written, but it is not vm-gate's.
         if [ "$context" = vm-gate ]; then
             printf '%s\t%s\n' "$state" "$description" >>"$STATE/status-$sha"
@@ -453,6 +467,28 @@ compare base new image/Containerfile=a1
 echo newer >"$work/state/head"
 gate labeled LABEL=vm-tests LABEL_AT_EVENT=true
 expect "the label's event on a commit that is not the head any more: no pending" "$moved" "$(last new)"
+
+# A label on a pull request that is not open (#193): nothing that
+# vm-gate-finalize.yml counts can follow, so no pending.
+for state in closed ''; do
+    reset vm-tests
+    compare base new image/Containerfile=a1
+    echo "$state" >"$work/state/pull-state"
+    gate labeled LABEL=vm-tests LABEL_AT_EVENT=true
+    expect "the label's event on a pull request whose state is '${state:-missing}': no pending" \
+        "failure no VM test result for this commit: the pull request is not open (${state:-unknown})" "$(log | sed 's/^status new //')"
+done
+# The script without the look at the state must come out differently, or the
+# case above would pass on something else.
+reset vm-tests
+compare base new image/Containerfile=a1
+echo closed >"$work/state/pull-state"
+# shellcheck disable=SC2016  # the script's own variables, not this one's
+sed 's|\[ "$pr_state" != open \]|[ "$pr_state" != "$pr_state" ]|' "$work/vm-gate.sh" >"$work/changed.sh"
+gate_script=$work/changed.sh
+gate labeled LABEL=vm-tests LABEL_AT_EVENT=true
+expect "the script without the look at the state: pending on a closed pull request" "$pending" "$(last new)"
+gate_script=$work/vm-gate.sh
 
 reset
 compare base new tests/boot/run.sh=t2
@@ -1221,7 +1257,7 @@ finalize() {
     : >"$work/output"
     env PATH="$work/bin:$PATH" STATE="$work/state" GH_TOKEN=none GITHUB_OUTPUT="$work/output" \
         REPO=example/appliance RUN_ID=1 ATTEMPT=1 SHA=new HEAD_REPO=example/appliance \
-        HEAD_BRANCH=fix/x CONCLUSION=success RUN_URL=https://example.invalid/run \
+        HEAD_BRANCH=fix/x CONCLUSION=success RUN_URL=https://example.invalid/run VM_GATE_PAUSE=0 \
         bash "$work/vm-gate-finalize.sh" >"$work/out" 2>&1 </dev/null
     code=$?
 }
@@ -1288,6 +1324,63 @@ finalize
 expect "pending, the label removed after the lookup: nothing written" "" "$(log)"
 expect "the label removed after the lookup: the run says why" \
     "vm-gate: unchanged (the label vm-tests was removed from #7 meanwhile)" "$(cat "$work/out")"
+
+# The label once more after the write (#158): a label removed by hand
+# between the read and the write has made vm-gate.yml write its failure,
+# which the result has covered. It is put back, never a pass.
+tested vm-tests
+had new pending "waiting"
+finalize
+expect "the label still set after the write: one status, the result" "status new $passed" "$(log)"
+tested vm-tests
+had new pending "waiting"
+touch "$work/state/post-unlabels"
+finalize
+expect "the label removed as the result was written: the failure of a missing label is written after it" \
+    "status new $passed|status new $missing" "$(log)"
+expect "the label removed as the result was written: no state for automerge to merge on" "state=failure" "$(cat "$work/output")"
+expect "the label removed as the result was written: the run itself passes" 0 "$code"
+# A failed suite is overwritten as well: the commit has no result while the
+# label is gone, as vm-gate.yml has it.
+tested vm-tests
+had new pending "waiting"
+jq '.jobs[1].conclusion = "failure"' "$work/state/jobs" >"$work/state/jobs.new" && mv "$work/state/jobs.new" "$work/state/jobs"
+touch "$work/state/post-unlabels"
+finalize
+expect "a failed suite, the label removed as the result was written: the failure of a missing label" "$missing" "$(last new)"
+# One read or one write that fails is tried again.
+tested vm-tests
+had new pending "waiting"
+touch "$work/state/post-fails-labels-once"
+finalize
+expect "the labels cannot be read once after the write: read again, the result stands" \
+    "0 status new $passed state=success" "$code $(log) $(cat "$work/output")"
+tested vm-tests
+had new pending "waiting"
+touch "$work/state/post-fails-once"
+finalize
+expect "a write that fails once: written again" "0 status new $passed state=success" "$code $(log) $(cat "$work/output")"
+# A head that changes nothing covered was green before the result, as
+# vm-gate.yml has it without the label: that comes back.
+tested vm-tests
+had new success "no change the VM tests cover"
+touch "$work/state/post-unlabels"
+finalize
+expect "green on a head that changes nothing covered, the label removed as the result was written: green again" \
+    "status new $passed|status new success no change the VM tests cover" "$(log)"
+expect "green again: no state for automerge to merge on" "state=failure" "$(cat "$work/output")"
+# No answer after the write: a failure that the next run of this workflow
+# replaces, and the run fails.
+reread='failure the VM tests of this commit: the label vm-tests could not be read after the result, run vm-gate-finalize again'
+tested vm-tests
+had new pending "waiting"
+touch "$work/state/post-hides-labels"
+finalize
+expect "the labels cannot be read after the write: a failure, and the run fails" "1 $reread" "$code $(last new)"
+expect "the labels cannot be read after the write: no state for automerge to merge on" "state=failure" "$(cat "$work/output")"
+rm "$work/state/labels-gone"
+finalize
+expect "the run of this workflow again, the label set: the result replaces that failure" "0 $passed" "$code $(last new)"
 
 echo "# vm-gate-finalize.yml: every page of the statuses, and job names as data (#167)"
 tested vm-tests
@@ -1660,8 +1753,8 @@ had_at new 13:00:08 pending "waiting"
 : >"$work/state/pull-state"
 consent labeled
 expect "an answer without a state: the tests do not run" "1 " "$(ran)"
-expect "an answer without a state: the run says so" \
-    "::error::vm-gate has not accepted this commit for the VM tests (the state of #7 could not be read): the VM tests do not run. Remove the label vm-tests and set it again, or run the failed jobs again once vm-gate has accepted the commit." \
+expect "an answer without a state: the run says so, and does not send the reader to the label (#193)" \
+    "::error::the state of #7 could not be read (neither open nor closed): the VM tests do not run. Run the failed jobs again." \
     "$(tail -n1 "$work/out")"
 
 # --- vm-tests.yml, the first step of the suite jobs ---
@@ -1674,7 +1767,7 @@ suite() {
     rm -f "$work/summary"
     env PATH="$work/bin:$PATH" STATE="$work/state" GH_TOKEN=none GITHUB_OUTPUT="$work/output" \
         GITHUB_STEP_SUMMARY="$work/summary" \
-        REPO=example/appliance EVENT=pull_request NUMBER=7 VM_TESTS_PAUSE=0 VM_TESTS_TRIES=3 "$@" \
+        REPO=example/appliance EVENT=pull_request NUMBER=7 SHA=new VM_TESTS_PAUSE=0 VM_TESTS_TRIES=3 "$@" \
         bash "$label_script" >"$work/out" 2>&1 </dev/null
     code=$?
 }
@@ -1720,13 +1813,65 @@ reset vm-tests
 touch "$work/state/labels-gone"
 suite
 expect "the labels cannot be read: the job goes on, with a warning" \
-    "0  ::warning::the label vm-tests of #7 could not be read: the tests run on the consent the job consent found." \
+    "0  ::warning::#7 or its label vm-tests could not be read: the tests run on the consent the job consent found." \
     "$code $(cat "$work/output") $(tail -n1 "$work/out")"
 reset
 touch "$work/state/labels-gone"
 suite
 expect "the labels cannot be read and the label is gone: the job goes on (the finalizer reads the label itself)" \
     "0 " "$code $(cat "$work/output")"
+
+echo "# vm-tests.yml: a suite job tests only the open head (#193)"
+# "Re-run failed jobs" does not run a consent that passed again: the suite
+# jobs read the head and the state themselves, before the label.
+reset vm-tests
+echo newer >"$work/state/head"
+suite
+expect "not the head any more, the label set: the job fails and says that this is no test result" \
+    "1 gone=true ::error title=No test result::this commit is not the head of #7 any more: this job ends before it tests anything, and its failure is no result of the VM tests. The head has a run of its own." \
+    "$code $(cat "$work/output") $(tail -n1 "$work/out")"
+expect "not the head any more: the job's summary says that it tested nothing" \
+    "This job tested nothing: this commit is not the head of #7 any more." "$(cat "$work/summary")"
+for state in closed merged; do
+    reset vm-tests
+    echo closed >"$work/state/pull-state"
+    [ "$state" != merged ] || touch "$work/state/pull-merged"
+    suite
+    expect "a pull request that is $state, the label set: the job fails, it does not end green" \
+        "1 gone=true ::error title=No test result::#7 is $state: this job ends before it tests anything, and its failure is no result of the VM tests. A pull request that is not open has no VM tests to run." \
+        "$code $(cat "$work/output") $(tail -n1 "$work/out")"
+done
+# The script without the look at the head must come out differently, or the
+# case above would pass on something else.
+reset vm-tests
+echo newer >"$work/state/head"
+# shellcheck disable=SC2016  # the script's own variables, not this one's
+sed 's|\[ "$head" = "$SHA" \]|[ "$head" = "$head" ]|' "$work/vm-tests-label.sh" >"$work/changed.sh"
+label_script=$work/changed.sh
+suite
+expect "the script without the look at the head: the job goes on" "0 " "$code $(cat "$work/output")"
+label_script=$work/vm-tests-label.sh
+reset vm-tests
+echo closed >"$work/state/pull-state"
+# shellcheck disable=SC2016  # the script's own variables, not this one's
+sed 's|^\( *\)closed)$|\1closed-never)|' "$work/vm-tests-label.sh" >"$work/changed.sh"
+label_script=$work/changed.sh
+suite
+expect "the script without the look at the state: a closed pull request is no answer, the job goes on" \
+    "0 " "$code $(cat "$work/output")"
+label_script=$work/vm-tests-label.sh
+# What cannot be read is no reason to stop: the build is spent, and the
+# finalizer reads for itself.
+reset vm-tests
+: >"$work/state/pull-state"
+suite
+expect "an answer without a state: the job goes on, with a warning" \
+    "0  ::warning::#7 or its label vm-tests could not be read: the tests run on the consent the job consent found." \
+    "$code $(cat "$work/output") $(tail -n1 "$work/out")"
+reset vm-tests
+touch "$work/state/pull-gone"
+suite
+expect "the pull request cannot be read: the job goes on" "0 " "$code $(cat "$work/output")"
 
 # A run on a push to develop or by hand has no pull request and no label:
 # the step's condition leaves it out, and the script asks nothing either
