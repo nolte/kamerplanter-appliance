@@ -17,6 +17,8 @@ image=$root/image/rootfs
 . "$image/usr/lib/kamerplanter/env.sh"
 # shellcheck source=tests/unit/lib/sandbox.sh
 . "$root/tests/unit/lib/sandbox.sh"
+# shellcheck source=tests/unit/lib/search.sh
+. "$root/tests/unit/lib/search.sh"
 set +e
 
 work=$(mktemp -d)
@@ -761,7 +763,7 @@ step_case
 mkdir -p "$SB/var/lib/kamerplanter/provisioning/settings.env"
 cloud_init nocloud '{"kamerplanter": {"settings": {"FRONTEND_URL": "https://map.example.org"}}}'
 expect "step: a directory in the layer's place fails the step, nothing is moved into it, no temporary file stays" "1|settings.env|yes|no" \
-    "$(run_step)|$(find "$SB/var/lib/kamerplanter/provisioning" -mindepth 1 -printf '%P\n' | paste -sd,)|$(has 'could not be written' "$(cat "$SB/out")")|$(has 'renewed from the provisioning data' "$(cat "$SB/out")")"
+    "$(run_step)|$(searched "$SB/var/lib/kamerplanter/provisioning" -mindepth 1 -printf '%P\n' | paste -sd,)|$(has 'could not be written' "$(cat "$SB/out")")|$(has 'renewed from the provisioning data' "$(cat "$SB/out")")"
 # The scrub deletes cloud-init's copies in /run also after a failed step. A
 # restart of the units in the same boot must not pass for a boot without
 # provisioning data: the failed run left its mark, and the step fails until

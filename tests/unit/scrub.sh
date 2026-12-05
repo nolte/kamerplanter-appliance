@@ -18,6 +18,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 image=$root/image/rootfs
 # shellcheck source=tests/unit/lib/sandbox.sh
 . "$root/tests/unit/lib/sandbox.sh"
+# shellcheck source=tests/unit/lib/search.sh
+. "$root/tests/unit/lib/search.sh"
 set +e
 
 work=$(mktemp -d)
@@ -170,7 +172,7 @@ expect "the combined cloud-config and the sensitive instance data are deleted" "
     "$(exists "$SB/run/cloud-init/combined-cloud-config.json")|$(exists "$SB/run/cloud-init/instance-data-sensitive.json")"
 expect "cloud-init's record of the instance is kept: data/instance-id, the instance link, the semaphores" \
     "iid-1|$i|config_ssh config_users_groups config_write_files consume_data" \
-    "$(cat "$SB/var/lib/cloud/data/instance-id")|$(readlink "$SB/var/lib/cloud/instance")|$(find "$i/sem" -mindepth 1 -maxdepth 1 -printf "%f\n" | sort | paste -sd " ")"
+    "$(cat "$SB/var/lib/cloud/data/instance-id")|$(readlink "$SB/var/lib/cloud/instance")|$(searched "$i/sem" -mindepth 1 -maxdepth 1 -printf "%f\n" | sort | paste -sd " ")"
 expect "the semaphores are untouched" "config_ssh|config_write_files|consume_data" \
     "$(cat "$i/sem/config_ssh")|$(cat "$i/sem/config_write_files")|$(cat "$i/sem/consume_data")"
 expect "kept as well: previous-instance-id, datasource, network config, vendor-data, boot-finished, .instance-id, instance-data.json" \
@@ -223,11 +225,13 @@ expect "copies kept for an earlier instance are deleted too" "0|no|yes" \
 # --- a boot without provisioning data: nothing happens (L4) ---
 new_appliance
 echo "untouched" >"$SB/var/log/messages"
-before=$(cd "$SB" && find . -path ./out -prune -o -print | sort | md5sum)
+# A listing that fails is no sum: before and after are each replaced by a
+# line of their own then, so that two failed listings do not agree.
+before=$(cd "$SB" && searched . -path ./out -prune -o -print | sort | md5sum) || before="<the tree before could not be listed>"
 expect "a boot without a source: the scrub succeeds and finds nothing" "0|yes" \
     "$(run_scrub)|$(has "deleted: 0; files with provisioned secrets replaced: 0" "$(out)")"
 expect "a boot without a source: no file is created, changed or removed" "$before" \
-    "$(cd "$SB" && find . -path ./out -prune -o -print | sort | md5sum)"
+    "$(cd "$SB" && searched . -path ./out -prune -o -print | sort | md5sum || echo "<the tree after could not be listed>")"
 # Neither /run/cloud-init nor /var/lib/cloud exist at all.
 rm -rf "$SB/var/lib/cloud" "$SB/run"
 expect "no cloud-init directories at all: the scrub succeeds" 0 "$(run_scrub)"
@@ -1498,9 +1502,15 @@ expect "host namespace: no unit is privileged, joins a host namespace, adds such
 # mounts.conf, and a service drop-in or a unit of the same name in /etc
 # replaces what the generator writes; the image ships none of these (#83).
 # tests/image/metadata-guard.sh checks the built image, with what the base
-# image brings.
+# image brings. A directory the tree of the image does not hold holds none of
+# them and is not searched; a search in one it holds that fails fails the
+# case.
+shipped_conf=() shipped_units=() shipped_etc_units=()
+for shipped_dir in "$image/usr/share/containers" "$image/etc/containers"; do if [ -e "$shipped_dir" ]; then shipped_conf+=("$shipped_dir"); fi; done
+for shipped_dir in "$image/usr/lib/systemd/system" "$image/etc/systemd"; do if [ -e "$shipped_dir" ]; then shipped_units+=("$shipped_dir"); fi; done
+if [ -e "$image/etc/systemd" ]; then shipped_etc_units=("$image/etc/systemd"); fi
 expect "host namespace: the image ships no containers.conf or mounts.conf, no service drop-in and no service in /etc, which outranks the generated units" "none|none" \
-    "$(find "$image/usr/share/containers" "$image/etc/containers" -maxdepth 1 \( -name 'containers*.conf' -o -name 'containers*.conf.d' -o -name 'containers*.conf.modules' -o -name mounts.conf \) 2>/dev/null | LC_ALL=C sort | listed)|$( { find "$image/usr/lib/systemd/system" "$image/etc/systemd" \( -name '*.service.d' -o -name service.d \) 2>/dev/null; find "$image/etc/systemd" -name '*.service' 2>/dev/null; } | LC_ALL=C sort | listed)"
+    "$( { [ ${#shipped_conf[@]} -eq 0 ] || searched "${shipped_conf[@]}" -maxdepth 1 \( -name 'containers*.conf' -o -name 'containers*.conf.d' -o -name 'containers*.conf.modules' -o -name mounts.conf \); } | LC_ALL=C sort | listed)|$( { [ ${#shipped_units[@]} -eq 0 ] || searched "${shipped_units[@]}" \( -name '*.service.d' -o -name service.d \); [ ${#shipped_etc_units[@]} -eq 0 ] || searched "${shipped_etc_units[@]}" -name '*.service'; } | LC_ALL=C sort | listed)"
 # The same rule on planted units, one way in each, and one with harmless keys,
 # so that the rule can fail and does not refuse everything.
 planted=$work/planted-quadlets

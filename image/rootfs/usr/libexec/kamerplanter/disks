@@ -524,21 +524,36 @@ layout_problem() {
 # (spec/distribution-requirements/ E11, "Moving" above). Fails, with the
 # directory on stderr, when one of them is there and could not be read: it is
 # not known to be empty then, and a data disk set up as if it were would hide
-# what it holds underneath the binds (#169).
+# what it holds underneath the binds (#169). Whether the secrets file or a
+# directory is there at all is asked through present below, for the same
+# reason: [ -e ] and [ -d ] are false also behind a directory that cannot be
+# searched (#194).
 system_data() {
     local root=${1%/} place dir path sub what rc
     for place in "${data_disk_places[@]}"; do
         read -r dir path <<<"$place"
         case $dir in
             etc)
-                if [ -e "$root$path/secrets.env" ]; then echo "$path/secrets.env"; fi
+                rc=0
+                present "$root$path/secrets.env" || rc=$?
+                case $rc in
+                    0) echo "$path/secrets.env" ;;
+                    1) ;;
+                    *) echo "whether $root$path/secrets.env is there could not be told (a directory above it cannot be searched)" >&2; return 1 ;;
+                esac
                 continue
                 ;;
             pinned) sub=$root$path what="pins in $path" ;;
             volumes/*) sub=$root$path/_data what="data in $path" ;;
             *) continue ;;
         esac
-        [ -d "$sub" ] || continue
+        rc=0
+        present "$sub" || rc=$?
+        case $rc in
+            0) [ -d "$sub" ] || continue ;;
+            1) continue ;;
+            *) echo "whether $sub is there could not be told (a directory above it cannot be searched)" >&2; return 1 ;;
+        esac
         rc=0
         filled "$sub" || rc=$?
         case $rc in
@@ -547,6 +562,39 @@ system_data() {
             *) echo "$sub could not be read" >&2; return 1 ;;
         esac
     done
+}
+
+# present PATH: whether PATH is there, a link followed as [ -e ] follows it:
+# 0 when it is, 1 when it is not, 2 when that cannot be told. [ -e ] and
+# [ -d ] are false also when a directory above PATH cannot be searched (no
+# x, an LSM denial, an I/O error), and a place that holds data would pass
+# for an absent one (#194). So PATH counts as absent only when the directory
+# it lies in can be searched (its "." is reached), is absent itself, or is no
+# directory; a directory that is there but cannot be searched gives 2. Not
+# told apart: a failure on the last component alone, behind a directory that
+# can be searched (an LSM rule on that one name, an I/O error on its entry),
+# which reads as absent.
+# Used in system_data only, where a wrong "absent" lets a data disk be set
+# up over data it then hides. The other tests of a file or a directory with
+# [ -e ], [ -d ] or [ -f ] in the image's scripts are accepted as they are
+# (operator decision on #194, 2026-11-28): the units run them as root, which
+# searches every directory, so a wrong "absent" there needs an LSM denial or
+# an I/O error.
+present() {
+    local dir rc=0
+    [ ! -e "$1" ] || return 0
+    case $1 in
+        */*) dir=${1%/*} ;;
+        *) dir=. ;;
+    esac
+    [ -n "$dir" ] || dir=/
+    [ ! -d "$dir/." ] || return 1
+    present "$dir" || rc=$?
+    case $rc in
+        0) if [ -d "$dir" ]; then return 2; fi; return 1 ;;
+        1) return 1 ;;
+        *) return 2 ;;
+    esac
 }
 
 # filled DIR: whether DIR holds anything: 0 when it does, 1 when it is empty,

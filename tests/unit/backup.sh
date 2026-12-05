@@ -14,6 +14,8 @@ set -uo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
 . "$root/image/rootfs/usr/lib/kamerplanter/env.sh"
+# shellcheck source=tests/unit/lib/search.sh
+. "$root/tests/unit/lib/search.sh"
 set +e
 
 failures=0
@@ -558,7 +560,7 @@ restored() {
 for record in both legacy none; do
     restore_sandbox "$record"
     expect "guard: a backup recorded with $record is restored" "0|restored|" "$(tool guard)|$(restored)|$(cat "$st/pending" 2>/dev/null)"
-    expect "guard: nothing of the restore is left in the update state ($record)" "" "$(find "$st" -maxdepth 1 -name 'restore.*')"
+    expect "guard: nothing of the restore is left in the update state ($record)" "" "$(searched "$st" -maxdepth 1 -name 'restore.*')"
 done
 restore_sandbox both
 setfattr -n user.kamerplanter -v x "$st/backup/$NEW/valkey_data/_data/dump.rdb"
@@ -607,7 +609,7 @@ mkdir -p "$SB/run/issue.d"
 echo sentinel >"$SB/run/issue.d/50-kamerplanter.issue.tmp"
 expect "issue: a file of the former temporary name is left alone, no temporary file is left" \
     "0|yes|sentinel|50-kamerplanter.issue,50-kamerplanter.issue.tmp" \
-    "$(tool issue)|$(grep -q 'Kamerplanter appliance 1.2' "$SB/run/issue.d/50-kamerplanter.issue" 2>/dev/null && echo yes)|$(cat "$SB/run/issue.d/50-kamerplanter.issue.tmp")|$(find "$SB/run/issue.d" -mindepth 1 -printf "%f\n" | sort | paste -sd,)"
+    "$(tool issue)|$(grep -q 'Kamerplanter appliance 1.2' "$SB/run/issue.d/50-kamerplanter.issue" 2>/dev/null && echo yes)|$(cat "$SB/run/issue.d/50-kamerplanter.issue.tmp")|$(searched "$SB/run/issue.d" -mindepth 1 -printf "%f\n" | sort | paste -sd,)"
 new_sandbox backup-locations
 issuers=()
 for i in 1 2 3 4 5 6; do
@@ -616,7 +618,7 @@ for i in 1 2 3 4 5 6; do
 done
 for p in "${issuers[@]}"; do wait "$p"; done
 expect "issue: runs at the same time all succeed and leave one message" "0,0,0,0,0,0|50-kamerplanter.issue" \
-    "$(cat "$SB"/issue-rc.* | paste -sd,)|$(find "$SB/run/issue.d" -mindepth 1 -printf "%f\n" | sort | paste -sd,)"
+    "$(cat "$SB"/issue-rc.* | paste -sd,)|$(searched "$SB/run/issue.d" -mindepth 1 -printf "%f\n" | sort | paste -sd,)"
 expect "source: no script of the image writes through a fixed temporary name" "" \
     "$(grep -rnE '\.tmp\b' "$root/image/rootfs")"
 

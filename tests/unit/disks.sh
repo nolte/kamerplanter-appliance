@@ -13,6 +13,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/image/rootfs/usr/lib/kamerplanter/env.sh"
 # shellcheck source=image/rootfs/usr/libexec/kamerplanter/disks
 . "$root/image/rootfs/usr/libexec/kamerplanter/disks"
+# shellcheck source=tests/unit/lib/search.sh
+. "$root/tests/unit/lib/search.sh"
 set +e
 
 failures=0
@@ -258,8 +260,8 @@ held "everything listed" $'/etc/kamerplanter/secrets.env\npins in /var/lib/kamer
     "mkdir -p etc/kamerplanter var/lib/kamerplanter/pinned $vol/valkey_data/_data && touch etc/kamerplanter/secrets.env var/lib/kamerplanter/pinned/X $vol/valkey_data/_data/dump.rdb"
 
 # A directory that cannot be read is not an empty one (#169): filled tells
-# the three apart, where [ -n "$(find ...)" ] took a failed search for an
-# empty directory. A missing directory fails find the same way as one that
+# the three apart, where a test whether the output of find in a command
+# substitution is empty took a failed search for an empty directory. A missing directory fails find the same way as one that
 # cannot be read, so these run as root too; the cases with a directory
 # without permissions run as another user only (root reads every directory).
 fd=$(mktemp -d "$work/filled.XXXXXX")
@@ -298,6 +300,42 @@ if [ "$(id -u)" != 0 ]; then
     }
     locked_held "pins that cannot be read are not taken for none" "mkdir -p var/lib/kamerplanter/pinned && touch var/lib/kamerplanter/pinned/FERNET_KEY" var/lib/kamerplanter/pinned
     locked_held "database data that cannot be read is not taken for none" "mkdir -p $vol/arangodb_data/_data && touch $vol/arangodb_data/_data/ENGINE" "$vol/arangodb_data/_data"
+fi
+
+# present tells "absent" from "cannot be told" (#194): [ -e ] and [ -d ] are
+# false also behind a directory that cannot be searched. The cases with a
+# parent without search permission (x) run as another user only (root
+# searches every directory).
+pd=$(mktemp -d "$work/present.XXXXXX")
+mkdir "$pd/dir"; touch "$pd/dir/f" "$pd/file"; ln -s gone "$pd/dangling"
+present_rc() { present "$1"; echo "$?"; }
+expect "present: a file that is there" 0 "$(present_rc "$pd/dir/f")"
+expect "present: a directory that is there" 0 "$(present_rc "$pd/dir")"
+expect "present: absent in a directory that can be searched" 1 "$(present_rc "$pd/dir/none")"
+expect "present: absent below a directory that is absent" 1 "$(present_rc "$pd/none/deeper/f")"
+expect "present: absent below a file" 1 "$(present_rc "$pd/file/f")"
+expect "present: a link to nothing is absent, as for [ -e ]" 1 "$(present_rc "$pd/dangling")"
+if [ "$(id -u)" != 0 ]; then
+    chmod 0600 "$pd/dir"
+    expect "present: behind a parent without search permission it cannot be told" "2|2" \
+        "$(present_rc "$pd/dir/f")|$(present_rc "$pd/dir/none")"
+    expect "present: below that, it cannot be told either" 2 "$(present_rc "$pd/dir/sub/f")"
+    chmod 0700 "$pd/dir"
+    unsearchable_held() {  # unsearchable_held NAME SETUP DIR WHAT: system_data of a fresh root after SETUP, DIR without x
+        local d out rc
+        d=$(mktemp -d "$work/root.XXXXXX")
+        (cd "$d" && eval "$2")
+        chmod 0600 "$d/$3"
+        out=$(system_data "$d" 2>"$d.err"); rc=$?
+        chmod 0700 "$d/$3"
+        expect "$1" "|1|whether $d/$4 is there could not be told (a directory above it cannot be searched)" "$out|$rc|$(tail -n1 "$d.err")"
+    }
+    unsearchable_held "secrets behind a parent without search permission are not taken for none" \
+        "mkdir -p etc/kamerplanter && touch etc/kamerplanter/secrets.env" etc/kamerplanter etc/kamerplanter/secrets.env
+    unsearchable_held "pins behind a parent without search permission are not taken for none" \
+        "mkdir -p var/lib/kamerplanter/pinned && touch var/lib/kamerplanter/pinned/FERNET_KEY" var/lib/kamerplanter var/lib/kamerplanter/pinned
+    unsearchable_held "database data behind a parent without search permission is not taken for none" \
+        "mkdir -p $vol/arangodb_data/_data && touch $vol/arangodb_data/_data/ENGINE" "$vol/arangodb_data" "$vol/arangodb_data/_data"
 fi
 # in_use and roots read sysfs by the kernel name (#185). The lsblk stub
 # answers as lsblk does: paths for a listing with paths (-nrpo NAME, -nrspo
@@ -507,7 +545,7 @@ expect "console message: report doubles the backslashes and masks the control ch
         agetty() { :; }
         report 'kp\e{red}x\\y'$'\033''z' 'hint\e{red}a\\b'$'\033''c'
         echo "$?"
-    )|$(paste -sd'|' "$report_dir/40-kamerplanter-data-disk.issue")|$(stat -c %a "$report_dir/40-kamerplanter-data-disk.issue")|$(find "$report_dir" -mindepth 1 -printf "%f\n" | sort | paste -sd,)"
+    )|$(paste -sd'|' "$report_dir/40-kamerplanter-data-disk.issue")|$(stat -c %a "$report_dir/40-kamerplanter-data-disk.issue")|$(searched "$report_dir" -mindepth 1 -printf "%f\n" | sort | paste -sd,)"
 rm "$nrec/naming.env" "$nrec/user.env"
 expect "naming: nothing named" "|0||" "$(names)"
 
@@ -973,12 +1011,12 @@ expect "same tree: a dropped default ACL differs" differs "$(xcopy; setfacl -k "
 expect "same tree: hard links split into copies differ" differs \
     "$(xcopy; rm "$x2/_data/f-link"; cp -p --preserve=xattr "$x2/_data/f" "$x2/_data/f-link"; tree "$x1" "$x2")"
 expect "same tree: copies joined into a hard link differ" differs "$(xcopy; ln -f "$x2/_data/s1" "$x2/_data/s2"; tree "$x1" "$x2")"
-expect "same tree: nothing stays behind, whatever the result" "" "$(find "$work/tree-records" -mindepth 1 -printf '%P\n')"
+expect "same tree: nothing stays behind, whatever the result" "" "$(searched "$work/tree-records" -mindepth 1 -printf '%P\n')"
 expect "same tree: records that cannot be written are not the same" differs \
     "$(records=$work/no-such-records; if same_tree "$e1" "$e2" 2>/dev/null; then echo same; else echo differs; fi)"
 mkdir -p "$work/tree-records/.tree.stale"; touch "$work/tree-records/.tree.stale/a"
 expect "same tree: what a run left when it was killed goes at the next comparison" "same|" \
-    "$(tree "$e1" "$e2")|$(find "$work/tree-records" -mindepth 1 -printf '%P\n')"
+    "$(tree "$e1" "$e2")|$(searched "$work/tree-records" -mindepth 1 -printf '%P\n')"
 # What copy_place does not move from etc or pinned is named whole, on one
 # line, the name shown (#176).
 notice=$(
@@ -1061,7 +1099,7 @@ fi
 indir=$(mktemp -d "$work/indir.XXXXXX")
 mkdir "$indir/f"
 expect "replace: a directory in the file's place fails, nothing is moved into it, no temporary file stays" "failed|f" \
-    "$(if echo new | replace "$indir/f" 2>/dev/null; then echo replaced; else echo failed; fi)|$(find "$indir" -mindepth 1 -printf '%P\n' | paste -sd,)"
+    "$(if echo new | replace "$indir/f" 2>/dev/null; then echo replaced; else echo failed; fi)|$(searched "$indir" -mindepth 1 -printf '%P\n' | paste -sd,)"
 # Its caller ends the command: a move whose record cannot be written is not
 # begun (the disk would be bound, empty, over the data, the record never
 # saying copying).
@@ -1076,7 +1114,7 @@ move_unrecorded() {  # move_unrecorded: move_begin with a directory in the place
         move_begin u 2>/dev/null
         printf 'went on'
     )
-    printf '|%s|%s' "$?" "$(find "$work"/unrecorded.*/records/move.env -mindepth 1 -printf '%P\n' | paste -sd,)"
+    printf '|%s|%s' "$?" "$(searched "$work"/unrecorded.*/records/move.env -mindepth 1 -printf '%P\n' | paste -sd,)"
     rm -rf "$work"/unrecorded.*
 }
 expect "move: a record that cannot be written (a directory in its place) ends the start before the move begins" \
@@ -1348,9 +1386,9 @@ retire_with() {  # retire_with CASE [ROLE]: exit status|naming file|records|upda
         rc=$?
         out=${out//$sb/SB}
         printf '%s|%s|%s|%s|%s|%s' "$rc" "$(grep -v '^#' "$naming_file" | paste -sd,)" \
-            "$(find "$records" -maxdepth 1 -name '*.env' ! -name naming.env -printf '%f\n' | sort | paste -sd,)" \
-            "$(find "$update_backups" -mindepth 1 -printf '%f\n' | sort | paste -sd,)" \
-            "$(find "$keys" -mindepth 1 -printf '%f\n' | sort | paste -sd,)" "${out##*$'\n'}"
+            "$(searched "$records" -maxdepth 1 -name '*.env' ! -name naming.env -printf '%f\n' | sort | paste -sd,)" \
+            "$(searched "$update_backups" -mindepth 1 -printf '%f\n' | sort | paste -sd,)" \
+            "$(searched "$keys" -mindepth 1 -printf '%f\n' | sort | paste -sd,)" "${out##*$'\n'}"
         if declare -F case_shows >/dev/null; then printf '|%s' "$(case_shows | paste -sd,)"; fi
     )
 }

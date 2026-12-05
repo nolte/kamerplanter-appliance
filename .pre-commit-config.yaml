@@ -75,14 +75,16 @@ repos:
       # script).
       # Refused although it searches nothing: the word in a message that is
       # not quoted. Outside the image, tests/image/metadata-guard.sh is
-      # checked, which runs in the image and counts the shipped units; the
-      # other scripts (tests/boot/results.sh assigns alone, tests/unit: #194)
-      # are not.
+      # checked, which runs in the image and counts the shipped units, and
+      # tests/unit/ (#194), where a failed search in an assertion would count
+      # fewer entries instead of failing the case: the tests read a search
+      # through searched or search_count (tests/unit/lib/search.sh). The
+      # other scripts (tests/boot/results.sh assigns alone) are not.
       - id: no-find-in-command-substitution
-        name: No find in a command substitution in the image's scripts or tests/image/metadata-guard.sh
+        name: No find in a command substitution in the image's scripts, tests/image/metadata-guard.sh or tests/unit/
         language: pygrep
         entry: '\$\((?:[^)"'']|"[^"]*"|''[^'']*'')*\bfind\s'
-        files: '^(image/rootfs/usr/(libexec/kamerplanter/.*|lib/kamerplanter/.*\.sh|bin/kamerplanter-.*|lib/systemd/system-generators/kamerplanter-.*)|tests/image/metadata-guard\.sh)$'
+        files: '^(image/rootfs/usr/(libexec/kamerplanter/.*|lib/kamerplanter/.*\.sh|bin/kamerplanter-.*|lib/systemd/system-generators/kamerplanter-.*)|tests/image/metadata-guard\.sh|tests/unit/.*\.sh)$'
         types: [file]
 
       # A file name may hold a newline: a search that prints names one per

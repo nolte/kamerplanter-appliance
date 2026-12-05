@@ -34,6 +34,8 @@ set -uo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
 . "$root/image/rootfs/usr/lib/kamerplanter/env.sh"
+# shellcheck source=tests/unit/lib/search.sh
+. "$root/tests/unit/lib/search.sh"
 
 command -v getfattr >/dev/null || { echo "FAIL  getfattr is missing (attr): backup_checksums full needs it"; exit 1; }
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/checksum-timing.XXXXXX") || exit 1
@@ -136,7 +138,7 @@ measure() {
     timed t_attrs /dev/null attributes || { echo "FAIL  getfattr alone on $files files"; return 1; }
     last_full=$t_full last_all=$((t_full + t_legacy + t_content + t_meta + t_attrs))
     rest=$((t_full - t_legacy - t_meta - t_attrs))
-    paths=$(find "$tree" -mindepth 1 -printf x | wc -c)
+    paths=$(search_count "$tree" -mindepth 1) || { echo "FAIL  the paths of $tree could not be counted: $paths"; return 1; }
     mib=$(du -s --apparent-size --block-size=1M -- "$tree" | cut -f1)
     printf 'timing  %s files, %s paths (%s directories, %s hard links, %s symbolic links), %s attributes, %s MiB\n' \
         "$files" "$paths" "$dirs" "$hardlinked" "$symlinks" "$attrs" "$mib"

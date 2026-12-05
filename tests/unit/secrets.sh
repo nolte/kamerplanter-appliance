@@ -19,6 +19,8 @@ image=$root/image/rootfs
 . "$image/usr/lib/kamerplanter/env.sh"
 # shellcheck source=tests/unit/lib/sandbox.sh
 . "$root/tests/unit/lib/sandbox.sh"
+# shellcheck source=tests/unit/lib/search.sh
+. "$root/tests/unit/lib/search.sh"
 set +e
 
 work=$(mktemp -d)
@@ -588,7 +590,7 @@ rc=$(run_configure)
 keys+=("$(pin_key)")
 expect "migration: a keyed pin that is a directory: the legacy pin is kept, nothing is moved into it, the services start" \
     "0|yes|yes|||yes" \
-    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$(has "warning: the pin of FERNET_KEY could not be migrated; $(pins_dir)/FERNET_KEY is kept and checked as before" "$(out)")|$(ls -A "$(pins_dir)/FERNET_KEY.hmac")|$(find "$(pins_dir)" -maxdepth 1 -name '.FERNET_KEY.hmac.*')|$(exists "$SB/run/kamerplanter/app.env")"
+    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$(has "warning: the pin of FERNET_KEY could not be migrated; $(pins_dir)/FERNET_KEY is kept and checked as before" "$(out)")|$(ls -A "$(pins_dir)/FERNET_KEY.hmac")|$(searched "$(pins_dir)" -maxdepth 1 -name '.FERNET_KEY.hmac.*')|$(exists "$SB/run/kamerplanter/app.env")"
 reboot
 expect "migration: a keyed pin that is a directory: the next run starts the services as well" "0|yes" \
     "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY")"
@@ -630,7 +632,7 @@ mkdir -p "$SB/run/elsewhere"
 ln -s "$SB/run/elsewhere" "$SB/$staging"
 cloud_init nocloud iid-u "{\"kamerplanter\": {\"secrets\": {\"JWT_SECRET_KEY\": \"$map_jwt\"}}}"
 expect "step: a staging place that is a symbolic link is not followed" "0|0|yes" \
-    "$(run_step)|$(find "$SB/run/elsewhere" -type f | wc -l)|$(has 'is not a directory; no provisioned secret is staged' "$(out)")"
+    "$(run_step)|$(search_count "$SB/run/elsewhere" -type f)|$(has 'is not a directory; no provisioned secret is staged' "$(out)")"
 new_appliance
 cloud_init nocloud iid-s "{\"kamerplanter\": {\"secrets\": {\"JWT_SECRET_KEY\": \"$map_jwt\"}}}"
 run_step >/dev/null
