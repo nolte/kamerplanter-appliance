@@ -990,6 +990,104 @@ EOF
     stop_vm
 }
 
+# A measurement, not a check (#86): a reboot while the first boot still pulls
+# and starts the services, which vm-tests run 44891190451 saw wait about 25
+# minutes for the stop of kamerplanter-arangodb. Before the reboot it keeps
+# the stop and job limits of the kamerplanter-* services and of the targets
+# of a reboot, and the state of the start; then it waits up to
+# SHUTDOWN_BOUND seconds for the next boot to answer over SSH, saving the
+# VGA console on the way, and keeps the journal of the shutdown. Its rows
+# are PASS with what is seen, FAIL only when nothing could be measured. The
+# VM and its overlay end with this run.
+SHUTDOWN_BOUND=${SHUTDOWN_BOUND:-2100}
+run_13() {
+    local VM_MONITOR=10047 overlay=$OUT/run13.qcow2 secs state='' waited=0 id now='' at last start dir shot shots=''
+    dir=$(pwd)/$OUT
+    new_overlay "$overlay"
+    start_vm run13 bios virtio-scsi virtio on "$overlay" || { record run13 FAIL - "qemu did not start"; return; }
+    if ! secs=$(wait_ssh "$REBOOT_TIMEOUT"); then
+        diagnose run13
+        record run13 FAIL - "first boot: no SSH within ${REBOOT_TIMEOUT}s, nothing to measure"
+        kill_vm; return
+    fi
+    # The reboot comes once kamerplanter-arangodb has begun to start (its
+    # pull or its health wait), or after five minutes whatever its state.
+    until [ "$state" = activating ] || [ "$state" = active ] || ((waited >= 300)); do
+        sleep 2; waited=$((waited + 2))
+        state=$(guest systemctl show -p ActiveState --value kamerplanter-arangodb.service 2>/dev/null)
+    done
+    sleep 10
+    {
+        echo "== limits and state of the kamerplanter-* services"
+        guest "systemctl show -p Id,ActiveState,SubState,Job,TimeoutStartUSec,TimeoutStopUSec,TimeoutAbortUSec,JobTimeoutUSec,JobRunningTimeoutUSec,JobTimeoutAction,KillMode,NotifyAccess 'kamerplanter-*.service'"
+        echo "== limits of the reboot's targets and the manager's defaults"
+        guest "systemctl show -p Id,JobTimeoutUSec,JobRunningTimeoutUSec,JobTimeoutAction reboot.target final.target shutdown.target systemd-reboot.service; systemctl show -p DefaultTimeoutStopUSec,DefaultTimeoutAbortUSec,DefaultDeviceTimeoutUSec"
+        echo "== kamerplanter-arangodb.service"; guest "systemctl cat kamerplanter-arangodb.service"
+        echo "== jobs"; guest "systemctl list-jobs --no-pager"
+        echo "== containers and images"; guest "podman ps -a; podman images"
+        echo "== processes of kamerplanter-arangodb"; guest "systemd-cgls --no-pager -u kamerplanter-arangodb.service"
+        echo "== this boot so far: kamerplanter-arangodb"
+        guest "journalctl -b --no-pager -o short-precise -u kamerplanter-arangodb.service | tail -n 60"
+    } >"$OUT/run13-before.diagnose.txt" 2>&1
+    if ! id=$(guest cat /proc/sys/kernel/random/boot_id) || [ -z "$id" ] || ! at=$(guest date +%s) ||
+        ! last=$(guest "systemctl show -p TimeoutStopUSec,JobTimeoutUSec,JobRunningTimeoutUSec kamerplanter-arangodb.service; systemctl show -p JobTimeoutUSec,JobTimeoutAction reboot.target")
+    then
+        record run13 FAIL - "first boot: the boot id, the clock or the limits could not be read, nothing to measure"
+        kill_vm; return
+    fi
+    record run13 PASS "$((secs + waited + 10))s" "first boot: rebooted with kamerplanter-arangodb ${state:-unknown} ($((waited + 10))s after SSH answered); jobs, containers and processes in run13-before.diagnose.txt"
+    record run13-limits PASS - "kamerplanter-arangodb and reboot.target: ${last//$'\n'/, }; all kamerplanter-* services in run13-before.diagnose.txt"
+    guest systemctl reboot >/dev/null 2>&1
+    # The ssh in each poll is bounded: an answer that hangs in the shutdown
+    # must not hold the wait past its bound.
+    start=$SECONDS
+    while ((SECONDS - start < SHUTDOWN_BOUND)); do
+        sleep 5
+        now=$(timeout 20 ssh -i "$KEY" -p 10022 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o LogLevel=ERROR -o ConnectTimeout=5 root@127.0.0.1 cat /proc/sys/kernel/random/boot_id 2>/dev/null) &&
+            [ -n "$now" ] && [ "$now" != "$id" ] && break
+        now=''
+        vm_alive || break
+        # The console of the shutdown, while it lasts: after 3 and 15 minutes.
+        for shot in 3 15; do
+            if ((SECONDS - start >= shot * 60)) && [[ " $shots " != *" $shot "* ]]; then
+                shots+=" $shot"
+                monitor "screendump $dir/run13-shutdown-${shot}min.screen.ppm" || true
+            fi
+        done
+    done
+    secs=$((SECONDS - start))
+    if [ -z "$now" ]; then
+        if ! vm_alive; then
+            record run13-shutdown FAIL - "QEMU ended ${secs}s after the reboot, nothing to measure"
+            return
+        fi
+        if monitor "screendump $dir/run13-shutdown-late.screen.ppm"; then
+            record run13-shutdown PASS "${secs}s" "no new boot answered within ${SHUTDOWN_BOUND}s of the reboot, VM killed; the console in run13-shutdown-*.screen.ppm (see run13-shutdown-late.screen.ppm)"
+        else
+            record run13-shutdown FAIL - "no new boot answered within ${SHUTDOWN_BOUND}s and the console could not be saved, nothing to measure"
+        fi
+        kill_vm; return
+    fi
+    # The previous boot's last journal entry, against the guest's clock at
+    # the reboot: how long the shutdown took, up to journald's own stop.
+    last=$(guest "journalctl -b -1 -n 1 -o short-unix --no-pager -q" | awk '{ print int($1) }')
+    record run13-shutdown PASS "${secs}s" "a new boot answered ${secs}s after the reboot; the previous boot's journal ends $([ -n "$last" ] && echo "$((last - at))s after the reboot" || echo "at a time that could not be read")"
+    diagnose run13
+    {
+        echo "== previous boot: kamerplanter-arangodb"
+        guest "journalctl -b -1 --no-pager -o short-precise -u kamerplanter-arangodb.service | tail -n 200"
+        echo "== previous boot: the shutdown, stops, podman and timeouts"
+        guest "journalctl -b -1 --no-pager -o short-precise | grep -Ei 'arangodb|podman|conmon|timed out|timeout|sigkill|killing|reboot|stopping|stopped' | tail -n 300"
+    } >>"$OUT/run13.diagnose.txt" 2>&1
+    if guest "journalctl -b -1 -n 1 --no-pager -q" >/dev/null 2>&1; then
+        record run13-journal PASS - "previous boot: $(guest "journalctl -b -1 --no-pager -o cat -u kamerplanter-arangodb.service | grep -ciE 'timed out|timeout|sigkill|killing'") lines of kamerplanter-arangodb on a timeout or a kill; its stop and podman's in run13.diagnose.txt"
+    else
+        record run13-journal FAIL - "the journal of the previous boot could not be read, see run13.diagnose.txt"
+    fi
+    stop_vm
+}
+
 run_2() { first_boot run2 uefi virtio-scsi virtio; stop_vm; }
 run_3() { first_boot run3 bios lsi e1000; stop_vm; }
 run_4() { first_boot run4 bios virtio-blk virtio; stop_vm; }
@@ -1002,7 +1100,7 @@ run_4() { first_boot run4 bios virtio-blk virtio; stop_vm; }
 kill_vm 2>/dev/null
 : >"$RESULTS"
 runs=("$@")
-[ ${#runs[@]} -gt 0 ] || runs=(1 7 8 5 6 2 3 4 9 10 11 12)
+[ ${#runs[@]} -gt 0 ] || runs=(1 7 8 5 6 2 3 4 9 10 11 12 13)
 for run in "${runs[@]}"; do "run_$run"; done
 kill_vm 2>/dev/null
 # Everything but the private key becomes readable for the invoking user; the
