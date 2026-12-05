@@ -302,10 +302,12 @@ fi
 # in_use and roots read sysfs by the kernel name (#185). The lsblk stub
 # answers as lsblk does: paths for a listing with paths (-nrpo NAME, -nrspo
 # NAME), where the kernel name would be a path as well, and the bare kernel
-# name for one device asked without paths (-nrdo KNAME, what kname asks).
+# name for one device asked without paths (-nrdo KNAME, what kname asks); the
+# chain that not_local reads (-nrso KNAME,TRAN) is given as ROWS as well.
 # sysfs is a directory here: a disk, a partition on it, a mapped device built
 # on the partition, and another disk; /dev/kp-none is listed but not there,
-# and /dev/kp-gone has no kernel name any more.
+# and /dev/kp-gone has no kernel name any more, nor has a name that lsblk -r
+# escapes (\x20), which names no device.
 blk=$(mktemp -d "$work/sys-block.XXXXXX")
 mkdir -p "$blk/kp-disk/holders" "$blk/kp-disk/slaves" "$blk/kp-disk1/holders" \
     "$blk/kp-dm/holders" "$blk/kp-dm/slaves" "$blk/kp-other/holders" "$blk/kp-other/slaves"
@@ -320,8 +322,8 @@ with_devices() {  # with_devices FUNCTION ROWS [MOUNTED]: FUNCTION of /dev/kp-di
         lsblk() {
             local kp_dev=${*: -1}
             case $1 in
-                -nrdo) [ "$kp_dev" != /dev/kp-gone ] || return 32; echo "${kp_dev##*/}" ;;
-                -nrpo | -nrspo) [ -n "$kp_rows" ] || return 32; printf '%s\n' "$kp_rows" ;;
+                -nrdo) case $kp_dev in /dev/kp-gone | *\\*) return 32 ;; esac; echo "${kp_dev##*/}" ;;
+                -nrpo | -nrspo | -nrso) [ -n "$kp_rows" ] || return 32; printf '%s\n' "$kp_rows" ;;
                 *) return 1 ;;
             esac
         }
@@ -344,6 +346,18 @@ expect "in_use: once the mapped device is closed, the partition is not in use" "
 echo "/dev/kp-disk1 partition 1024 0 -2" >>"$blk/swaps"
 expect "in_use: a partition used as swap is in use" "/dev/kp-disk1 is used as swap|0" "$(with_devices in_use "$on_disk")"
 echo "Filename Type Size Used Priority" >"$blk/swaps"
+# /proc/swaps names a mapped device by its kernel name, lsblk by its mapper
+# name (#200): the swap area is reported, not only the holder below it.
+touch "$blk/kp-disk1/holders/kp-dm"
+echo "/dev/kp-dm partition 1024 0 -2" >>"$blk/swaps"
+expect "in_use: a mapped device used as swap under its kernel name is in use as swap" "/dev/mapper/kp-dm is used as swap|0" \
+    "$(with_devices in_use "$on_disk"$'\n/dev/mapper/kp-dm')"
+echo "Filename Type Size Used Priority" >"$blk/swaps"
+# A name lsblk -r escapes has no kernel name; the partition below it, listed
+# first, is reported by its holder (#200).
+expect "in_use: below a device whose name lsblk escapes, its holder is reported first" "/dev/kp-disk1 is in use by kp-dm|0" \
+    "$(with_devices in_use "$on_disk"$'\n/dev/mapper/kp\\x20dm')"
+rm "$blk/kp-disk1/holders/kp-dm"
 expect "in_use: holders that cannot be read count as in use" \
     "whether anything holds /dev/kp-none cannot be read ($blk/kp-none/holders)|0" \
     "$(with_devices in_use "$on_disk"$'\n/dev/kp-none')"
@@ -358,6 +372,15 @@ expect "roots: a device whose slaves cannot be read is printed as well" $'/dev/k
     "$(with_devices roots "$below"$'\n/dev/kp-none')"
 expect "roots: a device without a kernel name is printed as well" $'/dev/kp-disk\n/dev/kp-gone|0' \
     "$(with_devices roots "$below"$'\n/dev/kp-gone')"
+expect "roots: a device whose name lsblk escapes is printed with its whole disk" $'/dev/kp-disk\n/dev/mapper/kp\\x20dm|0' \
+    "$(with_devices roots $'/dev/mapper/kp\\x20dm\n/dev/kp-disk1\n/dev/kp-disk')"
+# not_local reads its listing before it decides (#200): one that fails is not
+# a local disk.
+expect "not_local: a local disk and its partition" "|1" "$(with_devices not_local $'kp-disk1 \nkp-disk usb')"
+expect "not_local: a device built on a network block device" "nbd0 is a network block device|0" \
+    "$(with_devices not_local $'kp-dm \nnbd0 ')"
+expect "not_local: devices that cannot be listed are not taken for a local disk" \
+    "the devices /dev/kp-disk is built on cannot be listed|0" "$(with_devices not_local "")"
 expect "system_device: a device built on the disk of the running system belongs to it" \
     "it is on /dev/kp-disk, the disk holding the running system|0" "$(with_devices system_device "$below")"
 expect "system_device: another whole disk does not" "|1" "$(with_devices system_device /dev/kp-other)"
