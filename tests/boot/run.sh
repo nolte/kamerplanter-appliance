@@ -786,6 +786,27 @@ host_keys() {
 # instance_id: the instance cloud-init set up last; the scrub keeps it (L15).
 instance_id() { guest cat /var/lib/cloud/data/instance-id 2>/dev/null; }
 
+# hostname_rec NAME TEXT [EXPECTED]: records, as a measurement (#98), the
+# host names the guest has (hostnamectl, the first line of /etc/hostname, the
+# kernel's) and cloud-init's record of the one it set last
+# (data/set-hostname, compacted by jq): PASS with what is seen, FAIL only
+# when one of them cannot be read or, with EXPECTED, hostnamectl names
+# another.
+hostname_rec() {
+    local name static kernel rec seen
+    if ! name=$(guest hostnamectl hostname) || ! static=$(guest head -n1 /etc/hostname) ||
+        ! kernel=$(guest uname -n) || ! rec=$(guest jq -c . /var/lib/cloud/data/set-hostname); then
+        record "$1" FAIL - "$2: the host names or data/set-hostname could not be read"
+        return 1
+    fi
+    seen="hostnamectl $name, /etc/hostname $static, uname -n $kernel, data/set-hostname $rec"
+    if [ -n "${3-}" ] && [ "$name" != "$3" ]; then
+        record "$1" FAIL - "$2: expected hostnamectl $3; seen $seen"
+        return 1
+    fi
+    record "$1" PASS - "$2; seen $seen"
+}
+
 # scrubbed: waits up to ten minutes until the scrub of cloud-init's copies has
 # run on this boot; it deletes the cached datasource, obj.pkl, too, so the
 # next boot reads the source again.
@@ -853,15 +874,21 @@ late_evidence() {
 # finds no source, so cloud-init falls back to the datasource None, whose
 # instance id differs, and sets up a new instance; once the URL answers
 # again, it returns to the first instance. The SSH host keys of the first
-# boot stay through both. So do the provisioned hostname and a
-# provisioning.env that write_files wrote on the first boot and that was
-# then edited in place (#67): cloud-init records per instance which
-# once-per-instance steps ran, in /var/lib/cloud/instances/<id>/sem/, which
-# the scrub keeps, so on the return it does not run write_files again, and on
-# the fallback the datasource None has nothing to write. The hostname it
-# checks on every boot that a source answers on and sets it only when it
-# differs from the one recorded in data/set-hostname; the steps show it is
-# the provisioned one, not that it was left untouched.
+# boot stay through both. So does a provisioning.env that write_files wrote
+# on the first boot and that was then edited in place (#67): cloud-init
+# records per instance which once-per-instance steps ran, in
+# /var/lib/cloud/instances/<id>/sem/, which the scrub keeps, so on the
+# return it does not run write_files again, and on the fallback the
+# datasource None has nothing to write. The hostname
+# cloud-init checks on every boot that a source answers on and sets it only
+# when it differs from the one recorded in data/set-hostname. After the
+# first boot the hostname is changed locally (#98); the steps record what
+# the fallback and the return make of it, and of data/set-hostname, without
+# expecting an outcome. Read from the source of cloud-init 26.2: the
+# fallback, a new instance, records the running local name, as None has no
+# local-hostname; the return finds the provisioned one differing from that
+# record and sets it again. The VM and its overlay end with this run, so the
+# changed name reaches no other run.
 run_12() {
     local VM_SMBIOS=("type=1,serial=ds=nocloud;s=http://10.0.2.2:8098/") VM_SSH_KEY=off VM_MONITOR=10046
     local seed=$OUT/run12-seed overlay=$OUT/run12.qcow2 server keys fallback_keys secs edited written
@@ -913,6 +940,10 @@ EOF
         record run12-edited FAIL - "seed URL: provisioning.env or the record of write_files could not be read after the edit"
         diagnose run12; kill "$server"; stop_vm; return
     fi
+    # A failure here leaves the steps below measuring what they can: the
+    # rows of the keys and of provisioning.env do not depend on it.
+    guest hostnamectl set-hostname kp-local
+    hostname_rec run12-local "seed URL: hostname changed locally to kp-local (#98)" kp-local
 
     kill "$server"; wait "$server" 2>/dev/null
     if ! secs=$(reboot_to_ssh) || ! scrubbed; then
@@ -926,9 +957,9 @@ EOF
     fallback_keys=$(host_keys)
     expect_rec run12-fallback-keys "$keys" "$fallback_keys" \
         "seed URL down: the SSH host keys of the first boot stay"
-    expect_rec run12-fallback-kept "$edited|kp-run12" \
-        "$(guest sha256sum "$prov" | cut -d' ' -f1)|$(guest hostnamectl hostname)" \
-        "seed URL down: provisioning.env stays as edited, the hostname as provisioned" || diagnose run12-fallback
+    expect_rec run12-fallback-kept "$edited" "$(guest sha256sum "$prov" | cut -d' ' -f1)" \
+        "seed URL down: provisioning.env stays as edited" || diagnose run12-fallback
+    hostname_rec run12-fallback-hostname "seed URL down: measured after the local change to kp-local, provisioned kp-run12"
     if ! wait_up "$REBOOT_TIMEOUT" >/dev/null; then
         diagnose run12-fallback-up
         record run12-fallback-up FAIL - "seed URL down: web UI and API did not answer within ${REBOOT_TIMEOUT}s"
@@ -946,10 +977,11 @@ EOF
         # with run12-fallback-keys it says that the first boot's keys stay.
         expect_rec run12-back-keys "${fallback_keys:-none read}" "$(host_keys)" \
             "seed URL back: the return boot keeps the SSH host keys the boot before it had"
-        expect_rec run12-back-kept "$edited|$written|kp-run12" \
-            "$(guest sha256sum "$prov" | cut -d' ' -f1)|$(guest stat -c %Y "$sem")|$(guest hostnamectl hostname)" \
-            "seed URL back: write_files did not run again, provisioning.env stays as edited, the hostname as provisioned" ||
+        expect_rec run12-back-kept "$edited|$written" \
+            "$(guest sha256sum "$prov" | cut -d' ' -f1)|$(guest stat -c %Y "$sem")" \
+            "seed URL back: write_files did not run again, provisioning.env stays as edited" ||
             diagnose run12-back
+        hostname_rec run12-back-hostname "seed URL back: measured after the local change to kp-local, provisioned kp-run12"
     else
         diagnose run12-back
         record run12-back FAIL - "seed URL back: no SSH after the reboot, or cloud-init did not finish"
