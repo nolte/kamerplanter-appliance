@@ -1150,15 +1150,21 @@ expect "move: what an earlier move left is removed whole, also a name with a new
 # Retiring the backup disk: refused with nothing changed while an update is
 # not decided or something other than the naming file names the disk; else
 # the naming of the backup disk, the update tool's records of the backups on
-# it, its record and its key go, and the data disk's naming and records stay.
-retire_with() {  # retire_with CASE [ROLE]: exit status|naming file|records|update records|keys|last line of the output
+# it, the system disk's copies of those backups, its record and its key go,
+# and the data disk's naming and records stay.
+# Names of backups (backup_name_ok): only these have a copy on the system disk
+# that a rollback restores; d1 and d2 below are records under other names.
+digest_a=sha256:$(printf 'a%.0s' {1..64})
+digest_b=sha256:$(printf 'b%.0s' {1..64})
+digest_c=sha256:$(printf 'c%.0s' {1..64})
+retire_with() {  # retire_with CASE [ROLE]: exit status|naming file|records|update records|keys|last line of the output[|what the case shows]
     (
         sb=$(mktemp -d "$work/retire.XXXXXX")
         records=$sb/disks naming_file=$sb/disks/naming.env user=$sb/user.env keys=$sb/disks/keys lock=$sb/lock
-        update_state=$sb/update update_backups=$sb/update/backups
+        update_state=$sb/update update_backups=$sb/update/backups system_backup_base=$sb/update/backup
         credstores=("$sb/credstore") credstores_encrypted=("$sb/credstore.encrypted") retire_credstores=()
-        system_credentials=$sb/system-credentials
-        mkdir -p "$records/keys" "$update_backups" "$sb/credstore" "$sb/system-credentials"
+        system_credentials=$sb/system-credentials unit_dirs=("$sb/units")
+        mkdir -p "$records/keys" "$update_backups" "$sb/credstore" "$sb/system-credentials" "$sb/units"
         printf 'DATA_DISK=/dev/disk/by-id/virtio-a\nBACKUP_DISK=/dev/disk/by-id/virtio-b\nBACKUP_DISK_FORCE=1\n' >"$naming_file"
         touch "$records/data.env" "$records/backup.env" "$records/keys/backup.key" "$records/keys/data.key"
         printf 'LOCATION=backup-disk\n' >"$update_backups/d1"
@@ -1174,7 +1180,37 @@ retire_with() {  # retire_with CASE [ROLE]: exit status|naming file|records|upda
         # Idle: the guard stays active once done, the health check is inactive.
         systemctl() { case $4 in kamerplanter-update-health.service) echo inactive ;; *) echo active ;; esac; }
         eval "real_role_vars() $(declare -f role_vars | tail -n +2)"
-        role_vars() { real_role_vars "$@" && mapper=$sb/no-mapper; }
+        role_vars() { real_role_vars "$@" && mapper=$sb/mapper; }
+        # The system disk's copies: of the backup on the backup disk (a), of
+        # the backup on the data disk (b), and one no record names (c). With
+        # link, the copy of a is a symbolic link to a directory elsewhere.
+        # What a case shows (case_shows) ends the line of retire_with.
+        system_copies() {
+            printf 'LOCATION=backup-disk\n' >"$update_backups/$digest_a"
+            printf 'LOCATION=data-disk\n' >"$update_backups/$digest_b"
+            mkdir -p "$system_backup_base/$digest_b" "$system_backup_base/$digest_c"
+            if [ "${1-}" = link ]; then
+                mkdir -p "$sb/elsewhere/volumes"
+                touch "$sb/elsewhere/volumes/db"
+                ln -s "$sb/elsewhere" "$system_backup_base/$digest_a"
+            else
+                mkdir -p "$system_backup_base/$digest_a/volumes"
+                touch "$system_backup_base/$digest_a/volumes/db"
+            fi
+            case_shows() { find "$system_backup_base" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort; }
+        }
+        # The encrypted disk: its container is open until cryptsetup closes it.
+        encrypted_disk() {
+            printf 'ENCRYPTION=luks2\n' >"$records/backup.env"
+            touch "$sb/mapper-open"
+            mapper_open() { [ -e "$sb/mapper-open" ]; }
+            findmnt() { :; }
+            cryptsetup() { echo "$*" >>"$sb/cryptsetup"; [ "$*" != "close kamerplanter-backup" ] || rm -f "$sb/mapper-open"; }
+            case_shows() {
+                if [ -e "$sb/cryptsetup" ]; then cat "$sb/cryptsetup"; fi
+                if mapper_open; then echo open; else echo closed; fi
+            }
+        }
         case $1 in
             pending) echo 'a b checking' >"$update_state/pending" ;;
             blank-pending) printf ' \n' >"$update_state/pending" ;;
@@ -1198,6 +1234,71 @@ retire_with() {  # retire_with CASE [ROLE]: exit status|naming file|records|upda
                 mountpoint() { [ ! -e "$sb/unmounted" ]; }
                 umount() { touch "$sb/unmounted"; }
                 ;;
+            system-copy) system_copies ;;
+            # A copy that is a link is never deleted through it: the run is
+            # refused before anything changes; what it points to stays.
+            system-copy-link)
+                system_copies link
+                case_shows() { find "$sb/elsewhere" -type f -printf '%P\n'; }
+                ;;
+            # The deletion fails: the run stops before that record goes, and says so.
+            system-copy-fails)
+                system_copies
+                # shellcheck disable=SC2329 # called by cmd_retire
+                backup_delete() { return 1; }
+                ;;
+            # Interrupted after the copy of a went, and after the record of d1
+            # went: run again, the retire completes as in one run.
+            interrupted-copy | interrupted-record)
+                system_copies
+                if [ "$1" = interrupted-copy ]; then stop_at='backup-copy-deleted'; else stop_at='backup-forgotten'; fi
+                if (
+                    log_event() { if [ "$1" = "$stop_at" ]; then exit 9; fi; }
+                    cmd_retire backup
+                ) >/dev/null 2>&1; then
+                    case_shows() { echo not interrupted; }
+                fi
+                ;;
+            encrypted) encrypted_disk ;;
+            encrypted-mounted) encrypted_disk; findmnt() { echo /var/mnt/elsewhere; } ;;
+            encrypted-close-fails) encrypted_disk; cryptsetup() { return 1; } ;;
+            key-copies)
+                retire_credstores=("$sb/local-credstore")
+                mkdir -p "$sb/local-credstore"
+                for f in "$keys/kamerplanter.backup-disk-key" "$sb/credstore/kamerplanter.backup-disk-key" \
+                    "$sb/local-credstore/kamerplanter.backup-disk-key" "$sb/system-credentials/kamerplanter.backup-disk-key"; do
+                    printf 'the next key, never shown\n' >"$f"
+                done
+                # How many of the four are left, and whether any output shows a key.
+                case_shows() {
+                    cat "$keys/kamerplanter.backup-disk-key" "$sb/credstore/kamerplanter.backup-disk-key" \
+                        "$sb/local-credstore/kamerplanter.backup-disk-key" "$sb/system-credentials/kamerplanter.backup-disk-key" | wc -l
+                    if grep -qF "never shown" <<<"$out"; then echo shown; fi
+                }
+                ;;
+            dropin)
+                mkdir -p "$sb/units/kamerplanter-backup-disk.service.d"
+                printf '[Service]\nSetCredential=kamerplanter.backup-disk:/dev/disk/by-id/virtio-b\n' \
+                    >"$sb/units/kamerplanter-backup-disk.service.d/naming.conf"
+                ;;
+            # A drop-in both disk units read, quoted and spaced.
+            dropin-prefix)
+                mkdir -p "$sb/units/kamerplanter-.service.d"
+                printf '[Service]\nLoadCredential = "kamerplanter.backup-disk:/etc/kp-backup-name"\n' \
+                    >"$sb/units/kamerplanter-.service.d/naming.conf"
+                ;;
+            # The data disk unit's own file in a unit directory, which imports
+            # the backup disk's naming as well.
+            dropin-data-unit)
+                printf '[Service]\nLoadCredentialEncrypted=kamerplanter.backup-disk\n' >"$sb/units/kamerplanter-data-disk.service"
+                ;;
+            # Another credential, the naming one in a comment, and an import
+            # (from the stores checked above) name nothing here.
+            dropin-other)
+                mkdir -p "$sb/units/kamerplanter-backup-disk.service.d"
+                printf '[Service]\nSetCredential=kamerplanter.backup-disk-key:x\n#SetCredential=kamerplanter.backup-disk:/dev/disk/by-id/virtio-b\nImportCredential=kamerplanter.backup-disk\n' \
+                    >"$sb/units/kamerplanter-backup-disk.service.d/other.conf"
+                ;;
         esac
         out=$(cmd_retire "${2:-backup}" 2>&1)
         rc=$?
@@ -1206,6 +1307,7 @@ retire_with() {  # retire_with CASE [ROLE]: exit status|naming file|records|upda
             "$(find "$records" -maxdepth 1 -name '*.env' ! -name naming.env -printf '%f\n' | sort | paste -sd,)" \
             "$(find "$update_backups" -mindepth 1 -printf '%f\n' | sort | paste -sd,)" \
             "$(find "$keys" -mindepth 1 -printf '%f\n' | sort | paste -sd,)" "${out##*$'\n'}"
+        if declare -F case_shows >/dev/null; then printf '|%s' "$(case_shows | paste -sd,)"; fi
     )
 }
 expect "retire: the backup disk's naming, backup records, record and key go; the data disk's stay" \
@@ -1249,6 +1351,45 @@ expect "retire: refused while the user file on the system disk names the disk, n
     "1|DATA_DISK=/dev/disk/by-id/virtio-a,BACKUP_DISK=/dev/disk/by-id/virtio-b,BACKUP_DISK_FORCE=1|backup.env|d1,d2|backup.key,data.key|the backup disk is still named by the setting BACKUP_DISK in SB/user.env, which would set it up again at the next start; remove that naming first; nothing is changed" \
     "$(retire_with user-file)"
 expect "retire: the data disk is never retired" "2" "$(retire_with ok data | cut -d'|' -f1)"
+done_line="the next pre-update backup goes to the next location that may take it (see: kamerplanter-update status)"
+retired="0|DATA_DISK=/dev/disk/by-id/virtio-a|data.env|d2,$digest_b|data.key|$done_line|$digest_b,$digest_c"
+expect "retire: the system disk's copy of a backup on the disk goes with its record; the data disk's backup and a copy no record names stay (#102)" \
+    "$retired" "$(retire_with system-copy)"
+with_copies="DATA_DISK=/dev/disk/by-id/virtio-a,BACKUP_DISK=/dev/disk/by-id/virtio-b,BACKUP_DISK_FORCE=1|backup.env,data.env|d1,d2,$digest_a,$digest_b|backup.key,data.key"
+expect "retire: refused while that copy is a symbolic link; nothing changed, nothing deleted through it (#102)" \
+    "1|$with_copies|the copy on the system disk of a pre-update backup on the backup disk cannot be deleted: SB/update/backup/$digest_a is a symbolic link; a return to that version may restore it in place of the backup on the disk; remove it by hand first; nothing is changed|volumes/db" \
+    "$(retire_with system-copy-link)"
+expect "retire: a copy that cannot be deleted stops the run before its record goes, and is said (#102)" \
+    "1|DATA_DISK=/dev/disk/by-id/virtio-a|backup.env,data.env|d2,$digest_a,$digest_b|backup.key,data.key|the copy SB/update/backup/$digest_a on the system disk of the pre-update backup on the backup disk could not be deleted; the disk is unmounted, its container closed and its naming deleted, and it is still set up: run this again; nothing else is changed|$digest_a,$digest_b,$digest_c" \
+    "$(retire_with system-copy-fails)"
+expect "retire: interrupted after a copy went, before its record: run again, it completes (#102)" \
+    "$retired" "$(retire_with interrupted-copy)"
+expect "retire: interrupted after a backup record went: run again, it completes (#102)" \
+    "$retired" "$(retire_with interrupted-record)"
+expect "retire: an encrypted disk's container is closed and its stored key deleted (#102)" \
+    "0|DATA_DISK=/dev/disk/by-id/virtio-a|data.env|d2|data.key|$done_line|close kamerplanter-backup,closed" \
+    "$(retire_with encrypted)"
+expect "retire: an encrypted disk whose container is still mounted elsewhere: stopped, naming, records and key kept (#102)" \
+    "1|$unchanged|SB/mapper is still mounted at /var/mnt/elsewhere; nothing else is changed|open" \
+    "$(retire_with encrypted-mounted)"
+expect "retire: an encrypted disk whose container cannot be closed: stopped, naming, records and key kept (#102)" \
+    "1|$unchanged|SB/mapper could not be closed; the disk is unmounted, and until this is run again or the appliance is rebooted the update tool treats the backup disk as missing; nothing else is changed|open" \
+    "$(retire_with encrypted-close-fails)"
+expect "retire: the copies of a key it cannot delete are named, by path only, and left (#102)" \
+    "0|DATA_DISK=/dev/disk/by-id/virtio-a|data.env|d2|data.key,kamerplanter.backup-disk-key|copies of a key for the backup disk are left in SB/disks/keys/kamerplanter.backup-disk-key, SB/credstore/kamerplanter.backup-disk-key, SB/local-credstore/kamerplanter.backup-disk-key, SB/system-credentials/kamerplanter.backup-disk-key: a blank backup disk named next is encrypted with the key found there, so delete each one that is not the key meant for it; a credential in SB/system-credentials comes from the firmware or the hypervisor and goes only once it is no longer passed|4" \
+    "$(retire_with key-copies)"
+expect "retire: refused while a drop-in sets the naming credential, nothing changed (#102)" \
+    "1|$unchanged|the backup disk is still named by the credential kamerplanter.backup-disk set in SB/units/kamerplanter-backup-disk.service.d/naming.conf, which would set it up again at the next start; remove that naming first; nothing is changed" \
+    "$(retire_with dropin)"
+expect "retire: refused while a prefix drop-in both disk units read loads it, named once (#102)" \
+    "1|$unchanged|the backup disk is still named by the credential kamerplanter.backup-disk set in SB/units/kamerplanter-.service.d/naming.conf, which would set it up again at the next start; remove that naming first; nothing is changed" \
+    "$(retire_with dropin-prefix)"
+expect "retire: refused while the data disk unit's own file loads it, nothing changed (#102)" \
+    "1|$unchanged|the backup disk is still named by the credential kamerplanter.backup-disk set in SB/units/kamerplanter-data-disk.service, which would set it up again at the next start; remove that naming first; nothing is changed" \
+    "$(retire_with dropin-data-unit)"
+expect "retire: another credential, a comment and an import in a drop-in do not refuse it (#102)" \
+    "0|DATA_DISK=/dev/disk/by-id/virtio-a|data.env|d2|data.key|$done_line" \
+    "$(retire_with dropin-other)"
 
 # The configuration check checks the disk naming of the user file only where
 # the disk service reads it: not on the data disk.
