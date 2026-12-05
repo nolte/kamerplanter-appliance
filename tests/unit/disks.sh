@@ -912,9 +912,9 @@ expect "top entries: everything else, sorted" "[etc][release]" "$(touch "$t/rele
 expect "top entries: a name with a newline is one name, and lost+found stays left out (#176)" $'[a\nlost+found][etc][release]' \
     "$(mkdir "$t/"$'a\nlost+found'; tops "$t")"
 rmdir "$t/"$'a\nlost+found'
-# same_tree writes its two listings below the records of the disk service
-# and removes them: here below $work/tree-records, which must be empty after
-# every comparison.
+# same_tree compares the checksums of backup_checksums full (#79), whose
+# records it writes below the records of the disk service and removes: here
+# below $work/tree-records, which must be empty after every comparison.
 tree() {  # tree A B: whether same_tree holds for A and B
     (
         records=$work/tree-records
@@ -925,23 +925,23 @@ tree() {  # tree A B: whether same_tree holds for A and B
 a=$(mktemp -d "$work/tree.XXXXXX"); b=$(mktemp -d "$work/tree.XXXXXX")
 mkdir -p "$a/_data/sub"; printf 'x' >"$a/_data/sub/f"; ln -s target "$a/_data/l"; chmod 0750 "$a/_data"
 cp -a "$a/." "$b/"
-expect "tree listing: a copy lists the same" same "$(tree "$a" "$b")"
+expect "same tree: a copy is the same" same "$(tree "$a" "$b")"
 chmod 0700 "$b/_data"
-expect "tree listing: another mode differs" differs "$(tree "$a" "$b")"
+expect "same tree: another mode differs" differs "$(tree "$a" "$b")"
 chmod 0750 "$b/_data"; printf 'xy' >"$b/_data/sub/f"
-expect "tree listing: another size differs" differs "$(tree "$a" "$b")"
+expect "same tree: other content of another size differs" differs "$(tree "$a" "$b")"
 printf 'x' >"$b/_data/sub/f"; rm "$b/_data/l"; ln -s elsewhere "$b/_data/l"
-expect "tree listing: another link target differs" differs "$(tree "$a" "$b")"
+expect "same tree: another link target differs" differs "$(tree "$a" "$b")"
 # Listed one line each and sorted, these two link targets gave the same
 # lines ("l 5 ./_data/l -> x", "p", "q"); a record ended by a NUL keeps each
 # target whole (#176).
 rm "$a/_data/l" "$b/_data/l"; ln -s $'x\np\nq' "$a/_data/l"; ln -s $'x\nq\np' "$b/_data/l"
-expect "tree listing: link targets with the same lines in another order differ (#176)" differs "$(tree "$a" "$b")"
+expect "same tree: link targets with the same lines in another order differ (#176)" differs "$(tree "$a" "$b")"
 rm "$b/_data/l"; ln -s $'x\np\nq' "$b/_data/l"; mkdir "$a/_data/"$'d\ne'; mkdir "$b/_data/"$'d\ne'
-expect "tree listing: a copy with newlines in a name and a link target lists the same" same "$(tree "$a" "$b")"
-expect "tree listing: a directory that is missing is not the same" differs "$(tree "$a" "$work/no-such-tree")"
+expect "same tree: a copy with newlines in a name and a link target is the same" same "$(tree "$a" "$b")"
+expect "same tree: a directory that is missing is not the same" differs "$(tree "$a" "$work/no-such-tree")"
 e1=$(mktemp -d "$work/tree.XXXXXX"); e2=$(mktemp -d "$work/tree.XXXXXX")
-expect "tree listing: two empty directories are the same" same "$(tree "$e1" "$e2")"
+expect "same tree: two empty directories are the same" same "$(tree "$e1" "$e2")"
 # A record of the search for types, modes and owners must not pass for one of
 # the search for sizes and targets: without the letter each record begins
 # with, "f 600 UID:GID a -> " is the mode of the file "a -> " in one tree and
@@ -951,12 +951,33 @@ p1=$(mktemp -d "$work/tree.XXXXXX"); p2=$(mktemp -d "$work/tree.XXXXXX")
 own="$(id -u):$(id -g)"
 head -c 600 /dev/zero >"$p1/$own a"; : >"$p1/a -> "; chmod 0640 "$p1/$own a"; chmod 0644 "$p1/a -> "
 head -c 644 /dev/zero >"$p2/$own a"; : >"$p2/a -> "; chmod 0640 "$p2/$own a"; chmod 0600 "$p2/a -> "
-expect "tree listing: a size in one tree that reads like a mode in the other differs" differs "$(tree "$p1" "$p2")"
-expect "tree listing: no listing stays behind, whatever the result" "" "$(find "$work/tree-records" -mindepth 1 -printf '%P\n')"
-expect "tree listing: listings that cannot be written are not the same" differs \
+expect "same tree: a size in one tree that reads like a mode in the other differs" differs "$(tree "$p1" "$p2")"
+# What cp -a carries besides bytes, modes and owners: extended attributes,
+# ACLs and hard links. A copy that lost one, or gained one, is not the same
+# (#79).
+x1=$(mktemp -d "$work/tree.XXXXXX"); x2=$(mktemp -d "$work/tree.XXXXXX")
+mkdir -p "$x1/_data/sub"; printf 'db' >"$x1/_data/f"; ln "$x1/_data/f" "$x1/_data/f-link"
+printf 'same' >"$x1/_data/s1"; printf 'same' >"$x1/_data/s2"
+setfattr -n user.kamerplanter -v x "$x1/_data/f"
+setfattr -n user.kamerplanter -v d "$x1/_data/sub"
+setfacl -m u:0:r "$x1/_data/f"
+setfacl -d -m u:0:rx "$x1/_data/sub"
+xcopy() { rm -rf -- "$x2" && cp -a "$x1" "$x2"; }
+expect "same tree: a cp -a copy with attributes, ACLs and hard links is the same" same "$(xcopy; tree "$x1" "$x2")"
+expect "same tree: a dropped attribute of a file differs" differs "$(xcopy; setfattr -x user.kamerplanter "$x2/_data/f"; tree "$x1" "$x2")"
+expect "same tree: a dropped attribute of a directory differs" differs "$(xcopy; setfattr -x user.kamerplanter "$x2/_data/sub"; tree "$x1" "$x2")"
+expect "same tree: another attribute value differs" differs "$(xcopy; setfattr -n user.kamerplanter -v y "$x2/_data/f"; tree "$x1" "$x2")"
+expect "same tree: an attribute the copy gained differs" differs "$(xcopy; setfattr -n user.extra -v z "$x2/_data/f-link"; tree "$x1" "$x2")"
+expect "same tree: a dropped ACL differs" differs "$(xcopy; setfacl -b "$x2/_data/f"; tree "$x1" "$x2")"
+expect "same tree: a dropped default ACL differs" differs "$(xcopy; setfacl -k "$x2/_data/sub"; tree "$x1" "$x2")"
+expect "same tree: hard links split into copies differ" differs \
+    "$(xcopy; rm "$x2/_data/f-link"; cp -p --preserve=xattr "$x2/_data/f" "$x2/_data/f-link"; tree "$x1" "$x2")"
+expect "same tree: copies joined into a hard link differ" differs "$(xcopy; ln -f "$x2/_data/s1" "$x2/_data/s2"; tree "$x1" "$x2")"
+expect "same tree: nothing stays behind, whatever the result" "" "$(find "$work/tree-records" -mindepth 1 -printf '%P\n')"
+expect "same tree: records that cannot be written are not the same" differs \
     "$(records=$work/no-such-records; if same_tree "$e1" "$e2" 2>/dev/null; then echo same; else echo differs; fi)"
 mkdir -p "$work/tree-records/.tree.stale"; touch "$work/tree-records/.tree.stale/a"
-expect "tree listing: a listing left by a run that was killed goes at the next comparison" "same|" \
+expect "same tree: what a run left when it was killed goes at the next comparison" "same|" \
     "$(tree "$e1" "$e2")|$(find "$work/tree-records" -mindepth 1 -printf '%P\n')"
 # What copy_place does not move from etc or pinned is named whole, on one
 # line, the name shown (#176).
