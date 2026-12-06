@@ -428,6 +428,62 @@ expect "system_device: a device built on the disk of the running system belongs 
 expect "system_device: another whole disk does not" "|1" "$(with_devices system_device /dev/kp-other)"
 expect "system_device: a disk whose devices cannot be listed counts as the system" \
     "the disk it lies on cannot be determined|0" "$(with_devices system_device "")"
+expect "roots: devices that cannot be listed are not taken for no disk" "|1" "$(with_devices roots "")"
+# system_disks reads the listing below each source of the running system
+# before it compares (#224): read through a process substitution, a listing
+# that failed dropped that system disk, and a device on it was not taken for
+# the system. The running system: / on the partition /dev/kp-disk1, /var on
+# the partition /dev/kp-other1 of another disk; with kp_fail=SOURCE the
+# listing below SOURCE fails.
+mkdir -p "$blk/kp-other1/holders" "$blk/kp-other1/slaves"
+touch "$blk/kp-other1/partition"
+with_system() {  # with_system FUNCTION [DEVICE]: FUNCTION of DEVICE, with the running system on /dev/kp-disk1 and /dev/kp-other1
+    (
+        # shellcheck disable=SC2034 # read by the function under test
+        sys_block=$blk swaps=$blk/swaps
+        # Every source is a block device; every other test runs as usual
+        # (defined through eval: shellcheck cannot parse a function named [).
+        eval '[() { case "$1 ${2-}" in "-b /dev/kp-"*) return 0 ;; esac; builtin [ "$@"; }'
+        # shellcheck disable=SC2329 # called by the function under test
+        findmnt() {
+            case ${*: -1} in
+                /) echo /dev/kp-disk1 ;;
+                /var) echo /dev/kp-other1 ;;
+                *) return 1 ;;
+            esac
+        }
+        # shellcheck disable=SC2329 # called by the function under test
+        lsblk() {
+            local kp_dev=${*: -1}
+            case $1 in
+                -nrdo) echo "${kp_dev##*/}" ;;
+                -nrspo)
+                    [ "$kp_dev" != "${kp_fail-}" ] || return 32
+                    case $kp_dev in
+                        /dev/kp-disk1) printf '/dev/kp-disk1\n/dev/kp-disk\n' ;;
+                        /dev/kp-other1) printf '/dev/kp-other1\n/dev/kp-other\n' ;;
+                        *) echo "$kp_dev" ;;
+                    esac
+                    ;;
+                *) return 1 ;;
+            esac
+        }
+        out=$("$@" 2>/dev/null); rc=$?
+        printf '%s|%s' "$out" "$rc"
+    )
+}
+expect "system_disks: the whole disks below every system file system" $'/dev/kp-disk\n/dev/kp-other|0' "$(with_system system_disks)"
+expect "system_disks: a source whose devices cannot be listed is named, and the disks are not known" \
+    "/dev/kp-other1|1" "$(kp_fail=/dev/kp-other1 with_system system_disks)"
+expect "system_device: a disk of the running system belongs to it" \
+    "it is on /dev/kp-other, the disk holding the running system|0" "$(with_system system_device /dev/kp-other)"
+expect "system_device: a disk that holds no system file system does not" "|1" "$(with_system system_device /dev/kp-third)"
+expect "system_device: a disk of the running system whose listing failed counts as the system" \
+    "the devices below /dev/kp-other1 cannot be listed, so the disks holding the running system are not known|0" \
+    "$(kp_fail=/dev/kp-other1 with_system system_device /dev/kp-other)"
+expect "system_device: so does any other disk, while a system disk is not known" \
+    "the devices below /dev/kp-other1 cannot be listed, so the disks holding the running system are not known|0" \
+    "$(kp_fail=/dev/kp-other1 with_system system_device /dev/kp-third)"
 
 # Key files (E14): metadata only; owned by root and readable by root only.
 keydir=$(mktemp -d "$work/keys.XXXXXX")
@@ -713,7 +769,13 @@ set_up_order() {  # set_up_order ACTION [keyed|forced-dir]: the steps set_up tak
         device_node() { printf 5:100; }
         identity_of() { printf serial:A; }
         not_local() { return 1; }
-        system_device() { return 1; }
+        # kp_system_fail: the devices below /dev/vda3, a file system of the
+        # running system, cannot be listed; system_device runs as it ships.
+        if [ -n "${kp_system_fail-}" ]; then
+            system_disks() { echo /dev/vda3; return 1; }
+        else
+            system_device() { return 1; }
+        fi
         mapping_on() { return 1; }
         tree() {
             local kp_n
@@ -787,6 +849,66 @@ expect "set_up: a listing that fails only for the forced wipe stops it before th
 expect "set_up: a listing that fails only for in_use under the lock stops the format (unchanged)" \
     "settle,in_use,signatures,lock,same_disk named,in_use,die: /dev/disk/by-id/virtio-a (/dev/sdb) is not formatted: the devices on /dev/sdb cannot be listed" \
     "$(kp_tree_fail=3 set_up_order wipe)"
+# system_device counts a disk as the system while the devices below a system
+# file system cannot be listed (#224): set_up stops before it looks at what
+# the disk holds.
+expect "set_up: a system file system whose devices cannot be listed stops set_up before anything is looked at" \
+    "settle,die: /dev/disk/by-id/virtio-a (/dev/sdb) is not used as data disk: the devices below /dev/vda3 cannot be listed, so the disks holding the running system are not known" \
+    "$(kp_system_fail=1 set_up_order wipe)"
+
+# A disk set up already is found by label and UUID and checked on every
+# start (find_and_mount). While the devices below a system file system
+# cannot be listed it is not mounted, and the services stay stopped (die),
+# as when the disk of the running system cannot be determined at all (#224):
+# before, that system disk dropped out unseen, the disk was compared with
+# the other system disks only, and mounted.
+mount_found() {  # mount_found [SOURCE]: what find_and_mount does with the data disk /dev/vdb, the running system on /dev/vda3 (/) and /dev/vdc1 (/var), the listing below SOURCE failing
+    (
+        mb=$(mktemp -d "$work/mount.XXXXXX")
+        records=$mb/records keys=$mb/keys
+        role_vars data
+        mkdir -p "$records" "$mb/sys/vda3" "$mb/sys/vda/slaves" "$mb/sys/vdb/slaves" "$mb/sys/vdc1" "$mb/sys/vdc/slaves"
+        touch "$mb/sys/vda3/partition" "$mb/sys/vdc1/partition"
+        printf 'UUID=%s\nTYPE=ext4\n' "$uuid" >"$record"
+        # shellcheck disable=SC2034 # read by the function under test
+        sys_block=$mb/sys swaps=$mb/swaps name='' supplied=() wait_seconds=0
+        echo "Filename Type Size Used Priority" >"$swaps"
+        kp_fail=${1-}
+        udevadm() { :; }
+        blkid() { printf 'DEVNAME=/dev/vdb\nLABEL=kp-data\nUUID=%s\nTYPE=ext4\n' "$uuid"; }
+        eval '[() { case "$1 ${2-}" in "-b /dev/vd"*) return 0 ;; esac; builtin [ "$@"; }'
+        findmnt() {
+            case ${*: -1} in
+                /) echo /dev/vda3 ;;
+                /var) echo /dev/vdc1 ;;
+            esac
+        }
+        lsblk() {
+            local kp_dev=${*: -1}
+            case $1 in
+                -nrdo) echo "${kp_dev##*/}" ;;
+                -nrspo)
+                    [ "$kp_dev" != "$kp_fail" ] || return 32
+                    case $kp_dev in
+                        /dev/vda3) printf '/dev/vda3\n/dev/vda\n' ;;
+                        /dev/vdc1) printf '/dev/vdc1\n/dev/vdc\n' ;;
+                        *) echo "$kp_dev" ;;
+                    esac
+                    ;;
+                *) return 1 ;;
+            esac
+        }
+        not_local() { return 1; }
+        probe() { fs_type=ext4 fs_label=kp-data fs_uuid=$uuid; }
+        mount_disk() { echo "mount $1"; }
+        die() { echo "die: $1"; exit 1; }
+        find_and_mount 2>/dev/null
+    )
+}
+expect "find_and_mount: a set-up data disk beside the system disk is mounted" "mount /dev/vdb" "$(mount_found)"
+expect "find_and_mount: a system file system whose devices cannot be listed stops the mount" \
+    "die: the kp-data disk /dev/vdb is not used: the devices below /dev/vdc1 cannot be listed, so the disks holding the running system are not known" \
+    "$(mount_found /dev/vdc1)"
 
 # --- no key on the kernel command line (W5) ---
 cmd=$work/cmdline
