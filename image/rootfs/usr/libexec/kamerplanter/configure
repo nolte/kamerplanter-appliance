@@ -77,31 +77,49 @@ fail() { errors+=("$1"); }
 . /usr/lib/kamerplanter/env.sh
 
 # --- The pins ---
-# A pin is the HMAC-SHA256 (RFC 2104) of the value, in $pins/KEY.hmac, keyed
-# with a random key of this device in $pin_key, so that a pin does not give
-# away its value, not even a short one, to whoever tries values against it.
-# The key lies with the pins, so it moves onto a data disk and is adopted
-# with them (data_disk_places in /usr/lib/kamerplanter/env.sh); it is
-# generated once, before any service starts, and never printed, nor passed
-# on a command line: only builtins and sha256sum on its input see it.
-# Releases before recorded the unsalted SHA-256 in $pins/KEY. Such a legacy
-# pin is still checked; once the value matches it, the keyed pin is written
-# beside it, without stopping anything. A release before reads only
-# $pins/KEY, so the legacy pin is deleted only while no update is being
-# checked ($update_pending, kept by /usr/bin/kamerplanter-update): the
-# release an automatic rollback returns to still finds it and keeps
-# refusing to generate or change the value. After a later rollback to such
-# a release, it checks no migrated value and pins it again in the old form
-# when its service starts; the next run here checks both and migrates again.
+# A pin is derived from the value with scrypt (RFC 7914), in $pins/KEY.kdf,
+# as one line "scrypt LOG2N R P DIGEST": the cost it was derived with
+# (N = 2^LOG2N, the block size R, the parallelism P) and the 32-byte result
+# in hex. The password is the value; the salt is the random key of this
+# device in $pin_key followed by the name KEY. So a pin gives away nothing to
+# whoever has the pins without the key, and whoever has the key as well (it
+# lies with the pins, #105) pays one derivation of 32 MiB and a few tenths
+# of a second per value tried, instead of one hash. The key moves onto a
+# data disk and is adopted with the pins (data_disk_places in
+# /usr/lib/kamerplanter/env.sh); it is generated once, before any service
+# starts, and never printed, nor passed on a command line: only builtins,
+# and sha256sum and python3 on their input, see it, as they see the value.
+# A pin is checked with the cost recorded in it, so the cost written
+# ($pin_kdf_cost) can change in a later release; a recorded cost outside the
+# bounds of pin_kdf_bounded is a pin that does not match.
+# The forms of releases before are still checked (pin_forms): the unsalted
+# SHA-256 in $pins/KEY, and the HMAC-SHA256 (RFC 2104) keyed with the same
+# key in $pins/KEY.hmac (#103). The oldest form present decides: it is what
+# a release before checks, and pins anew when a value is changed there after
+# a rollback; a newer pin beside it that differs is older than it and is
+# written anew. Once the value matches, the scrypt pin is written beside it,
+# without stopping anything. A release before reads only its own forms, so
+# the older pins are deleted only while no update is being checked
+# ($update_pending, kept by /usr/bin/kamerplanter-update): the release an
+# automatic rollback returns to still finds them and keeps refusing to
+# generate or change the value. After a later rollback to such a release,
+# it checks no migrated value and pins it again in its form when its service
+# starts; the next run here checks every form and migrates again.
 pin_key=$pins/.key
 pin_key_lock=/run/kamerplanter-pins.lock
 update_pending=/var/lib/kamerplanter/update/pending
 pin_key_hex=
+# The cost of a new pin: LOG2N R P. 2^15 * 8 * 128 bytes = 32 MiB of memory;
+# about 0.15 s on a laptop, a few tenths of a second on a small device. The
+# check of the configuration derives one pin per pinned value at each run.
+pin_kdf_cost="15 8 1"
+# pin_forms: the suffixes of the forms of a pin, oldest first.
+pin_forms=('' .hmac .kdf)
 # update_checked: whether an update is being checked, read as
 # kamerplanter-update reads $update_pending (pending_record in
 # /usr/lib/kamerplanter/env.sh): a record whose first word names the release
 # left. An empty file, which a write cut short leaves, or one of whitespace
-# only is none. A record that cannot be read counts as one, so a legacy pin
+# only is none. A record that cannot be read counts as one, so an older pin
 # is kept rather than deleted too early.
 update_checked() {
     local status=0
@@ -116,7 +134,8 @@ pin_key_read() {
     [[ $k =~ ^[0-9a-f]{64}$ ]] || return 1
     pin_key_hex=$k
 }
-keyed_pins() { compgen -G "$pins/*.hmac" >/dev/null; }
+# keyed_pins: whether a pin that needs the key is recorded.
+keyed_pins() { compgen -G "$pins/*.kdf" >/dev/null || compgen -G "$pins/*.hmac" >/dev/null; }
 # pin_key_make: generates the key unless there is one. A keyed pin without
 # its key is never given a new one: it could not match any more. Called in
 # a condition, so every step is checked.
@@ -160,8 +179,8 @@ pin_key_create() {
     fi
     pin_key_read
 }
-pin_key_missing="the key of the pins, $pin_key, is missing or damaged although keyed pins are recorded in $pins: restore it from your backup, or, when the values in $config_secrets are those Kamerplanter started with, delete the files $pins/*.hmac and restart"
-# hmac VALUE: the keyed pin of VALUE, 64 hex digits.
+pin_key_missing="the key of the pins, $pin_key, is missing or damaged although keyed pins are recorded in $pins: restore it from your backup, or, when the values in $config_secrets are those Kamerplanter started with, delete the files $pins/*.kdf and $pins/*.hmac and restart"
+# hmac VALUE: the HMAC-SHA256 pin of VALUE, 64 hex digits.
 hmac() {
     local i b ipad='' opad='' inner bin='' x
     [ -n "$pin_key_hex" ] || return 1
@@ -182,61 +201,128 @@ hmac() {
     [[ $x =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '%s\n' "$x"
 }
+# pin_kdf_bounded LOG2N R P: whether a cost is one a pin may record: at most
+# 64 MiB of memory and 8 times the work of $pin_kdf_cost, so that a pin
+# that was tampered with cannot exhaust a small device.
+pin_kdf_bounded() {
+    [[ $1 =~ ^[1-9][0-9]?$ && $2 =~ ^[1-9][0-9]?$ && $3 =~ ^[1-9][0-9]?$ ]] || return 1
+    (($1 >= 10 && $1 <= 20 && ($2 << $1) <= (1 << 19) && (($2 * $3) << $1) <= (1 << 21)))
+}
+# The derivation, by Python's hashlib (OpenSSL's scrypt), which the image
+# ships for cloud-init (image/Containerfile checks it at build time). It
+# reads the key in hex and a line break, then the value up to the end, from
+# its input, and prints the digest in hex; its arguments are the cost and
+# the name KEY. maxmem is what that cost needs, which OpenSSL's default of
+# 32 MiB would refuse.
+pin_kdf_py='
+import hashlib, sys
+logn, r, p = (int(a) for a in sys.argv[1:4])
+key, sep, value = sys.stdin.buffer.read().partition(b"\n")
+if not sep or len(key) != 64:
+    sys.exit("no key on the input")
+n = 1 << logn
+digest = hashlib.scrypt(value, salt=bytes.fromhex(key.decode("ascii")) + sys.argv[4].encode("ascii"),
+                        n=n, r=r, p=p, maxmem=128 * r * (n + 2) + 128 * r * p + (1 << 20), dklen=32)
+print(digest.hex())
+'
+# kdf LOG2N R P KEY VALUE: the scrypt digest of VALUE as the pin of KEY with
+# that cost, 64 hex digits; fails when it cannot be derived.
+kdf() {
+    local d
+    [ -n "$pin_key_hex" ] || return 1
+    pin_kdf_bounded "$1" "$2" "$3" || return 1
+    d=$(printf '%s\n%s' "$pin_key_hex" "$5" | python3 -I -c "$pin_kdf_py" "$1" "$2" "$3" "$4") || return 1
+    [[ $d =~ ^[0-9a-f]{64}$ ]] || return 1
+    printf '%s\n' "$d"
+}
 # pin_present FILE: whether the pin FILE is recorded, also as a link that
 # leads nowhere: such a pin cannot be read, so it is one that does not
 # match, never a missing one under which a value may be generated or pinned
 # anew.
 pin_present() { [ -e "$1" ] || [ -L "$1" ]; }
-# pin_dangling KEY: whether the pin of KEY that decides the check (the
-# legacy one where it is recorded, as in pin_matches, else the keyed one) is
-# a link that leads nowhere.
+# pin_decider KEY: sets decider to the suffix of the oldest form of the pin
+# of KEY that is recorded, the one that decides the check; fails when none
+# is.
+decider=
+pin_decider() {
+    local s
+    for s in "${pin_forms[@]}"; do
+        if pin_present "$pins/$1$s"; then
+            decider=$s
+            return 0
+        fi
+    done
+    return 1
+}
+# pin_dangling KEY: whether the pin of KEY that decides the check is a link
+# that leads nowhere.
 pin_dangling() {
-    local f=$pins/$1
-    pin_present "$f" || f=$pins/$1.hmac
-    [ -L "$f" ] && [ ! -e "$f" ]
+    pin_decider "$1" || return 1
+    [ -L "$pins/$1$decider" ] && [ ! -e "$pins/$1$decider" ]
 }
-# pinned_now KEY: whether a pin of KEY is recorded, keyed or legacy.
-pinned_now() { pin_present "$pins/$1.hmac" || pin_present "$pins/$1"; }
-# pin_files KEY: the pin files of KEY to delete to release it, for a message.
+# pinned_now KEY: whether a pin of KEY is recorded, in any form.
+pinned_now() { pin_decider "$1"; }
+# pin_list FILE...: "FILE", "FILE and FILE", or "FILE, FILE and FILE", for
+# a message.
+pin_list() {
+    while [ $# -gt 2 ]; do
+        printf '%s, ' "$1"
+        shift
+    done
+    if [ $# = 2 ]; then printf '%s and %s' "$1" "$2"; else printf '%s' "${1-}"; fi
+}
+# pin_files KEY [SUFFIX...]: the recorded pin files of KEY, newest first, for
+# a message: those of the forms SUFFIX, by default of every form (the files
+# to delete to release KEY).
 pin_files() {
-    if pin_present "$pins/$1" && pin_present "$pins/$1.hmac"; then
-        printf '%s and %s' "$pins/$1.hmac" "$pins/$1"
-    elif pin_present "$pins/$1"; then
-        printf '%s' "$pins/$1"
-    else
-        printf '%s' "$pins/$1.hmac"
-    fi
+    local s i files=() forms=("${@:2}")
+    [ $# -gt 1 ] || forms=("${pin_forms[@]}")
+    for ((i = ${#forms[@]} - 1; i >= 0; i--)); do
+        s=${forms[i]}
+        if pin_present "$pins/$1$s"; then files+=("$pins/$1$s"); fi
+    done
+    [ ${#files[@]} -gt 0 ] || files=("$pins/$1.kdf")
+    pin_list "${files[@]}"
 }
-# pin_matches KEY VALUE: whether VALUE is the one pinned for KEY. A legacy
-# pin, where there is one, decides: it is what a release before checks, and
-# pins anew when a value is changed there after a rollback; a keyed pin
-# beside it that differs is then older than it and is written anew
-# (keyed_matches, below). Without a legacy pin the keyed one decides.
+# form_matches KEY SUFFIX VALUE: whether the pin of KEY in the form SUFFIX is
+# that of VALUE. Status 2 when a pin derived with scrypt is recorded with a
+# cost in bounds but cannot be derived (python3's message is in the journal).
+form_matches() {
+    local h line cost
+    [ -f "$pins/$1$2" ] || return 1
+    line=$(<"$pins/$1$2") || return 1
+    case $2 in
+        '')
+            h=$(printf '%s' "$3" | sha256sum) || return 1
+            [ "$line" = "${h%% *}" ] ;;
+        .hmac)
+            h=$(hmac "$3") || return 1
+            [ "$line" = "$h" ] ;;
+        .kdf)
+            [[ $line =~ ^scrypt\ ([0-9]{1,2})\ ([0-9]{1,2})\ ([0-9]{1,2})\ ([0-9a-f]{64})$ ]] || return 1
+            cost=("${BASH_REMATCH[@]:1:3}")
+            h=${BASH_REMATCH[4]}
+            pin_kdf_bounded "${cost[@]}" || return 1
+            line=$(kdf "${cost[@]}" "$1" "$3") || return 2
+            [ "$line" = "$h" ] ;;
+        *) return 1 ;;
+    esac
+}
+# pin_matches KEY VALUE: whether VALUE is the one pinned for KEY, by the
+# pin that decides (pin_decider); status 2 as in form_matches. Without any
+# pin, it is.
 pin_matches() {
-    local h
-    if pin_present "$pins/$1"; then
-        [ -f "$pins/$1" ] || return 1
-        h=$(printf '%s' "$2" | sha256sum) || return 1
-        [ "$(<"$pins/$1")" = "${h%% *}" ] || return 1
-        return 0
-    fi
-    pin_present "$pins/$1.hmac" || return 0
-    keyed_matches "$1" "$2"
+    pin_decider "$1" || return 0
+    form_matches "$1" "$decider" "$2"
 }
-# keyed_matches KEY VALUE: whether the keyed pin of KEY is that of VALUE.
-keyed_matches() {
-    local h
-    [ -f "$pins/$1.hmac" ] || return 1
-    h=$(hmac "$2") || return 1
-    [ "$(<"$pins/$1.hmac")" = "$h" ]
-}
-# pin_record KEY VALUE: records the keyed pin of VALUE for KEY. Called in a
-# condition, so every step is checked.
+# pin_record KEY VALUE: records the pin of VALUE for KEY, derived with scrypt
+# at $pin_kdf_cost. Called in a condition, so every step is checked.
 pin_record() {
-    local h
+    local h cost
+    read -r -a cost <<<"$pin_kdf_cost"
     pin_key_make || return 1
-    h=$(hmac "$2") || return 1
-    printf '%s\n' "$h" | replace "$pins/$1.hmac"
+    h=$(kdf "${cost[@]}" "$1" "$2") || return 1
+    printf 'scrypt %s %s %s %s\n' "${cost[@]}" "$h" | replace "$pins/$1.kdf"
 }
 secrets=$config_secrets
 user=$config_user
@@ -410,7 +496,7 @@ if [ "${1-}" = pin ]; then
         fi
         if ! pin_record "$key" "$(get "$key")"; then
             if pin_key_read || ! keyed_pins; then
-                echo "not pinning $key: $pins/$key.hmac could not be written" >&2
+                echo "not pinning $key: $pins/$key.kdf could not be written" >&2
             else
                 echo "not pinning $key: $pin_key_missing" >&2
             fi
@@ -611,12 +697,16 @@ if user_file_trusted; then
 fi
 check_secret ARANGODB_PASSWORD
 
-legacy=()
+older=()
 for key in "${!pinned[@]}"; do
     pinned_now "$key" || continue
     [ -n "${cfg[$key]+set}" ] || continue
-    if pin_matches "$key" "$(get "$key")"; then
-        ! pin_present "$pins/$key" || legacy+=("$key")
+    status=0
+    pin_matches "$key" "$(get "$key")" || status=$?
+    if [ "$status" = 0 ]; then
+        [ "$decider" = .kdf ] || older+=("$key")
+    elif [ "$status" = 2 ]; then
+        fail_key "$key" "the pin of $key, $pins/$key.kdf, could not be derived to check the value of $key (python3's message is above): the services stay stopped until it can"
     elif pin_dangling "$key"; then
         fail_key "$key" "the pin of $key is a link that leads nowhere, so the value Kamerplanter started with cannot be checked: restore the pin from your backup, or, when the value of $key is the one Kamerplanter started with, remove $(pin_files "$key") and restart"
     else
@@ -627,34 +717,42 @@ done
 [ ${#errors[@]} -eq 0 ] || report_invalid
 
 # The key of the pins exists before any service starts, so the services
-# never generate it, and a legacy pin that matched gets its keyed one; it is
+# never generate it, and a value whose pin that decided is of an older form
+# (unkeyed or HMAC) gets its pin derived with scrypt; the older pins are
 # deleted once no update is being checked (see "The pins" above). Neither
-# stops the services when it cannot be written: a legacy pin stays valid
-# and is migrated on a later run.
+# stops the services when it cannot be written: an older pin stays valid
+# and is migrated on a later run. Each step leaves pins that the next run
+# checks as they are: the scrypt pin is replaced whole (replace), and the
+# older pins go only after it matches, so a run cut short at any point
+# migrates on the next one.
 pin_key_make || echo "warning: the key of the pins could not be written to $pin_key; the services pin their values when they start" >&2
-for key in "${legacy[@]}"; do
-    if ! keyed_matches "$key" "$(get "$key")"; then
+for key in "${older[@]}"; do
+    pin_decider "$key"
+    kept=$(pin_files "$key" '' .hmac)
+    status=0
+    form_matches "$key" .kdf "$(get "$key")" || status=$?
+    if [ "$status" != 0 ]; then
         stale=no
-        if [ -L "$pins/$key.hmac" ] && [ ! -e "$pins/$key.hmac" ]; then
+        if [ -L "$pins/$key.kdf" ] && [ ! -e "$pins/$key.kdf" ]; then
             stale=dangling
-        elif pin_present "$pins/$key.hmac"; then
+        elif pin_present "$pins/$key.kdf"; then
             stale=yes
         fi
         if ! pin_record "$key" "$(get "$key")"; then
-            echo "warning: the pin of $key could not be migrated; $pins/$key is kept and checked as before" >&2
+            echo "warning: the pin of $key could not be migrated; kept and checked as before: $kept" >&2
             continue
         fi
         case $stale in
-        yes) echo "the keyed pin of $key was older than $pins/$key, which a release before pinned after a rollback; $pins/$key.hmac is written anew" ;;
-        dangling) echo "the keyed pin of $key was a link that leads nowhere; $pins/$key, which decides, matches, so $pins/$key.hmac is written anew" ;;
+        yes) echo "the pin of $key derived with scrypt was older than $pins/$key$decider, which a release before pinned after a rollback; $pins/$key.kdf is written anew" ;;
+        dangling) echo "the pin of $key derived with scrypt was a link that leads nowhere; $pins/$key$decider, which decides, matches, so $pins/$key.kdf is written anew" ;;
         esac
     fi
     if update_checked; then
-        echo "the pin of $key is keyed in $pins/$key.hmac; $pins/$key is kept until the update being checked is decided, for the release a rollback returns to"
-    elif rm -f -- "$pins/$key"; then
-        echo "the pin of $key is now keyed: $pins/$key.hmac replaces $pins/$key"
+        echo "the pin of $key is derived with scrypt in $pins/$key.kdf; kept until the update being checked is decided, for the release a rollback returns to: $kept"
+    elif rm -f -- "$pins/$key" "$pins/$key.hmac"; then
+        echo "the pin of $key is now derived with scrypt: $pins/$key.kdf replaces $kept"
     else
-        echo "warning: $pins/$key could not be deleted; it is checked as before" >&2
+        echo "warning: the pin of $key is derived with scrypt in $pins/$key.kdf, but could not be deleted and is checked as before: $kept" >&2
     fi
 done
 

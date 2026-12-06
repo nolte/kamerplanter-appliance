@@ -44,6 +44,12 @@ RUN dnf -y install cloud-init attr \
 
 COPY rootfs/ /
 
+# configure derives the pins of the values that must not change with scrypt
+# through Python's hashlib (#105); python3 comes with cloud-init above. The
+# build fails unless it derives at the cost configure writes (pin_kdf_cost
+# there: 2^15, 8, 1, with the memory limit it passes).
+RUN python3 -I -c 'import hashlib; n = 1 << 15; r = 8; p = 1; assert len(hashlib.scrypt(b"value", salt=b"key", n=n, r=r, p=p, maxmem=128 * r * (n + 2) + 128 * r * p + (1 << 20), dklen=32)) == 32'
+
 # The public half of the shared key that signs released system images.
 # Updates are verified against it (spec/update-and-rollback/ B3); a build
 # without it would install appliances that accept no update at all. Its

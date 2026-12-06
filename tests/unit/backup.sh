@@ -529,7 +529,7 @@ expect "rollback: data disk set up, target without data-disk: refused" "1||" \
 expect "rollback: the refusal says why" yes "$(grep -q 'does not know data disks' "$SB/out" && echo yes)"
 rm -rf "$SB/sysroot"
 expect "rollback: data disk set up, target tree not found: refused" "1|" "$(tool rollback)|$(lines "$SB/calls")"
-new_sandbox "$(printf 'backup-locations\ndata-disk\nkeyed-pins')"
+new_sandbox "$(printf 'backup-locations\ndata-disk\nkeyed-pins\nkdf-pins')"
 mkdir -p "$st/backup/$OLD"
 touch "$SB/var/lib/kamerplanter/disks/data.env"
 expect "rollback: target with data-disk: returned to" "0|bootc rollback --apply|$OLD $NEW manual" \
@@ -611,6 +611,46 @@ if [ "$(id -u)" != 0 ]; then
     chmod 0700 "$pins"
     expect "keyed pins: pins that cannot be read: refused" "1|yes" "$rc|$(said "cannot be read")"
 fi
+
+# A manual rollback to a release with keyed pins but before pins derived
+# with scrypt (#105), which checks only the unkeyed and HMAC pins, is refused
+# once both of a value are gone, unless forced; a release with kdf-pins reads
+# them all.
+expect "features: this image lists kdf-pins" yes "$(feat "$root/image/rootfs" kdf-pins)"
+keyed=$(printf 'backup-locations\nkeyed-pins')
+pins_sandbox "$keyed" FERNET_KEY.kdf ERASURE_TOMBSTONE_SALT.kdf ARANGODB_PASSWORD.kdf
+expect "kdf pins: target with keyed pins only, older pins gone: refused, nothing switched" "1||" \
+    "$(tool rollback)|$(lines "$SB/calls")|$(cat "$st/pending" 2>/dev/null)"
+expect "kdf pins: the refusal names the version, the pins, and --force" "yes|yes|yes" \
+    "$(said "the previous version 1.1 (000000000000) predates pins derived with scrypt")|$(said "the unkeyed and HMAC pins of ARANGODB_PASSWORD ERASURE_TOMBSTONE_SALT FERNET_KEY are gone")|$(said "kamerplanter-update rollback --force")"
+: >"$SB/out"
+expect "kdf pins: the status warns" "0|yes" \
+    "$(tool status --json)|$(jq -r '.rollbackRisk' "$SB/out" | grep -q 'predates pins derived with scrypt' && echo yes || echo no)"
+expect "kdf pins: --force returns all the same, and the record says so" "0|bootc rollback --apply|$OLD $NEW manual|yes" \
+    "$(tool rollback --force)|$(lines "$SB/calls")|$(cat "$st/pending")|$(grep -q '"event":"rollback","result":"reboot","detail":"manual return to [0-9a-f]*; forced past: the previous version [^"]*predates pins derived with scrypt' "$st/log.jsonl" && echo yes || echo no)"
+pins_sandbox "$keyed" FERNET_KEY.kdf FERNET_KEY.hmac ARANGODB_PASSWORD.kdf ARANGODB_PASSWORD
+expect "kdf pins: target with keyed pins only, an HMAC or unkeyed pin beside each: returned to" "0|bootc rollback --apply" \
+    "$(tool rollback)|$(lines "$SB/calls")"
+: >"$SB/out"
+expect "kdf pins: an older pin beside each: no warning" "0|null" "$(tool status --json)|$(jq -c .rollbackRisk "$SB/out")"
+pins_sandbox "$keyed" FERNET_KEY.kdf FERNET_KEY.hmac ARANGODB_PASSWORD.kdf
+expect "kdf pins: one value with neither older pin: refused, and it alone is named" "1|yes" \
+    "$(tool rollback)|$(said "the unkeyed and HMAC pins of ARANGODB_PASSWORD are gone")"
+pins_sandbox "$keyed" FERNET_KEY.kdf
+ln -s "$SB/nowhere" "$pins/FERNET_KEY.hmac"
+expect "kdf pins: an HMAC pin that leads nowhere is gone" "1|yes" \
+    "$(tool rollback)|$(said "the unkeyed and HMAC pins of FERNET_KEY are gone")"
+pins_sandbox backup-locations FERNET_KEY.kdf FERNET_KEY.hmac
+expect "kdf pins: target before keyed pins: an HMAC pin does not count, refused" "1|yes|yes" \
+    "$(tool rollback)|$(said "predates keyed pins")|$(said "the unkeyed pins of FERNET_KEY are gone")"
+pins_sandbox "$(printf 'backup-locations\nkeyed-pins\nkdf-pins')" FERNET_KEY.kdf ERASURE_TOMBSTONE_SALT.kdf
+expect "kdf pins: target that knows them: returned to" "0|bootc rollback --apply" "$(tool rollback)|$(lines "$SB/calls")"
+: >"$SB/out"
+expect "kdf pins: target that knows them: no warning" "0|null" "$(tool status --json)|$(jq -c .rollbackRisk "$SB/out")"
+pins_sandbox "$keyed" FERNET_KEY.kdf
+rm -rf "$SB/sysroot"
+expect "kdf pins: target tree not found: held to the unkeyed pins, refused" "1|yes|yes" \
+    "$(tool rollback)|$(said "cannot be checked for keyed pins")|$(said "the unkeyed pins of FERNET_KEY are gone")"
 
 # The automatic return after a failed update is never refused; a move onto a
 # data disk the target does not know is returned to the system copy first.

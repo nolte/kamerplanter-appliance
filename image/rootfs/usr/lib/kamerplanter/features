@@ -24,3 +24,11 @@ data-disk
 #   form of the pins that this release would not read needs a feature of its
 #   own, asked for in the same way.
 keyed-pins
+#
+# kdf-pins: configure checks the pins derived with scrypt
+#   (/var/lib/kamerplanter/pinned/KEY.kdf, with the cost recorded in each,
+#   #105) as well as the HMAC and unkeyed ones, so a value missing from
+#   secrets.env is not generated anew while any of them is recorded. A manual
+#   rollback to a release with keyed-pins but without it is refused, unless
+#   forced, once neither the HMAC nor the unkeyed pin of a value is there.
+kdf-pins
