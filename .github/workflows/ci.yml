@@ -66,9 +66,10 @@ jobs:
       # What the image's scripts use besides bash: PyYAML (scrub-cloud-init
       # reads cloud-init's copies with it, as cloud-init does), and the
       # compressors the scrub tests build rotated logs with; getfattr and
-      # setfacl (attr, acl) for the checksum of the pre-update backup.
+      # setfacl (attr, acl) for the checksum of the pre-update backup; age
+      # (age, age-keygen) for the recovery passphrase (tests/unit/recovery.sh).
       - name: Install the tools the tests use
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-yaml xz-utils bzip2 jq attr acl
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-yaml xz-utils bzip2 jq attr acl age
 
       - name: Run every unit test
         run: |
