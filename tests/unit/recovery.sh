@@ -61,7 +61,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 # Every age, age-keygen and python3 the code under test runs is one of these:
-# each notes its arguments and its environment in env.log, then runs the
+# each notes its arguments in calls.log and its environment in env.log, then runs the
 # real one. With BREAK_ROUND_TRIP set, age -r encrypts to another, fresh key,
 # so that the round trip fails (U3).
 mkdir -p "$work/bin"
