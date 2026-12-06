@@ -21,7 +21,7 @@ Mit einem Datenträger haben System und Daten getrennte Lebenszyklen: Du kannst 
 |---|---|
 | Systemplatte | Das Betriebssystem; das Update-Protokoll und seinen Zustand in `/var/lib/kamerplanter/update/`; die Datenträger-Aufzeichnungen und die gespeicherten Schlüssel in `/var/lib/kamerplanter/disks/`; sobald du eine [Wiederherstellungs-Passphrase](#recovering-after-a-lost-data-disk) setzt, dort ihre Aufzeichnung `recovery.env`: der öffentliche Schlüssel und der mit der Passphrase verschlossene private Schlüssel, nie die Passphrase selbst |
 | Datenträger `kp-data` | `/etc/kamerplanter/` (deine Datei `kamerplanter.env` und `secrets.env`); die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`; die Volumes von ArangoDB und Valkey; die Release-Markierung; nach einem Umzug die Datei `move-id`; Datenbank-Kopien vor Updates, wenn kein Sicherungs-Datenträger sie aufnimmt |
-| Sicherungs-Datenträger `kp-backup` | Datenbank-Kopien vor Updates |
+| Sicherungs-Datenträger `kp-backup` | Datenbank-Kopien vor Updates in `update-backup/`; sobald du eine [Wiederherstellungs-Passphrase](#recovering-after-a-lost-data-disk) setzt, daneben [Wiederherstellungskopien](#recovery-copies-on-the-backup-disk) in `recovery/`: die Konfiguration, die Secrets und die Aufzeichnungen, verschlossen mit dem Wiederherstellungsschlüssel |
 
 Die Pfade bleiben mit einem Datenträger dieselben. Die Appliance hängt ihn unter `/var/mnt/kamerplanter-data` ein und bindet seine Verzeichnisse auf `/etc/kamerplanter`, `/var/lib/kamerplanter/pinned` und die beiden Volumes, sodass du `/etc/kamerplanter/kamerplanter.env` wie bisher bearbeitest. Der Sicherungs-Datenträger wird unter `/var/mnt/kamerplanter-backup` eingehängt. Beide werden nach einer Dateisystemprüfung mit `nosuid,nodev,noexec` eingehängt, bevor ein Kamerplanter-Dienst startet.
 
@@ -104,7 +104,14 @@ backup disk: not set up
 recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
 ```
 
-Die letzte Zeile sagt, ob eine [Wiederherstellungs-Passphrase](#recovering-after-a-lost-data-disk) gesetzt ist. Ist sie es, lautet sie `recovery: passphrase set on` mit der Zeit.
+Die letzte Zeile sagt, ob eine [Wiederherstellungs-Passphrase](#recovering-after-a-lost-data-disk) gesetzt ist. Ist sie es, lautet sie `recovery: passphrase set on` mit der Zeit, gefolgt von den [Wiederherstellungskopien](#recovery-copies-on-the-backup-disk) auf dem Sicherungs-Datenträger:
+
+```text
+recovery: passphrase set on 2026-12-06T10:02:11Z
+  key generation 1
+  copies: in /var/mnt/kamerplanter-backup/recovery
+  current.kpr: the configuration and pins, written 2026-12-06T10:02:14Z
+```
 
 Nach einem [Wechsel auf eine andere Platte](#switching-the-data-disk) zeigt der Eintrag des Datenträgers auch den Stand des Wechsels, seine Umzugs-ID und jede ehemalige Platte:
 
@@ -228,9 +235,9 @@ Ein fehlender Sicherungs-Datenträger hält nichts an: Die Datenbank-Kopie vor e
 
 ## Nach einem verlorenen Datenträger wiederherstellen { #recovering-after-a-lost-data-disk }
 
-Ein Datenträger kann ausfallen oder verloren gehen. Was er hält, geht mit ihm: deine Datei `kamerplanter.env`, die erzeugten Secrets in `secrets.env` und die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`. Der Sicherungs-Datenträger hält nur die Datenbank-Kopien vor Updates, und eine Datenbank, die ohne ihre Secrets zurückgespielt wird, nützt wenig: Ihre verschlüsselten Felder bleiben unlesbar. Eine Appliance, deren Datenträger verloren ist, lässt sich heute daher nicht wieder so herstellen, wie sie war.
+Ein Datenträger kann ausfallen oder verloren gehen. Was er hält, geht mit ihm: deine Datei `kamerplanter.env`, die erzeugten Secrets in `secrets.env` und die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`. Der Sicherungs-Datenträger hält nur die Datenbank-Kopien vor Updates, und eine Datenbank, die ohne ihre Secrets zurückgespielt wird, nützt wenig: Ihre verschlüsselten Felder bleiben unlesbar. Ohne Weiteres lässt sich eine Appliance, deren Datenträger verloren ist, daher nicht wieder so herstellen, wie sie war.
 
-Eine **Wiederherstellungs-Passphrase** ist der erste Schritt, das zu ändern. Sie ist das eine Secret, das die Appliance nie aufbewahrt und das eine Wiederherstellung braucht. Dieses Release lässt dich sie setzen; Kopien der Konfiguration und der Secrets, die mit ihr verschlossen sind, und die Wiederherstellung daraus gehören nicht zu diesem Release. Die vollständige Wiederherstellung ist für spätere Releases geplant. Solange keine Passphrase gesetzt ist, zeigen `disks status` und `kamerplanter-update status`:
+Eine **Wiederherstellungs-Passphrase** ändert das. Sie ist das eine Secret, das die Appliance nie aufbewahrt und das eine Wiederherstellung braucht. Sobald sie gesetzt ist, hält die Appliance [Kopien der Konfiguration, der Secrets und der Aufzeichnungen](#recovery-copies-on-the-backup-disk) auf dem Sicherungs-Datenträger, so verschlossen, dass die Passphrase allein sie öffnet. Ein Befehl, der eine Appliance daraus wiederherstellt, und ein Export einer Kopie zum Aufbewahren außerhalb der Appliance sind für spätere Releases geplant. Solange keine Passphrase gesetzt ist, zeigen `disks status` und `kamerplanter-update status`:
 
 ```text
 recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
@@ -252,7 +259,29 @@ Der Befehl fragt zweimal nach der Passphrase, ohne sie anzuzeigen. Sie braucht m
 
 Die Appliance erzeugt dann ein neues Schlüsselpaar und verschließt den privaten Schlüssel mit deiner Passphrase, im Standardformat des Werkzeugs [age](https://age-encryption.org), sodass `age -d` auf jeder Maschine ihn allein mit der Passphrase öffnet. Bevor sie etwas aufbewahrt, prüft sie, dass die Passphrase den Schlüssel wieder öffnet und dass der Schlüssel passt. Sie bewahrt den öffentlichen Schlüssel und den verschlossenen privaten Schlüssel in `/var/lib/kamerplanter/disks/recovery.env` auf der Systemplatte auf, nur für root lesbar, und nie die Passphrase oder den geöffneten Schlüssel. Verschließen und Prüfen dauern ein paar Sekunden und brauchen etwa 256 MiB Arbeitsspeicher.
 
-Die Passphrase lässt sich in diesem Release nicht ändern: Ein zweites `disks recovery set` wird abgelehnt und ändert nichts.
+Ist ein Sicherungs-Datenträger eingerichtet, schreibt der Befehl danach die erste [Wiederherstellungskopie](#recovery-copies-on-the-backup-disk), `current.kpr`. Ohne einen, oder mit einem unverschlüsselten Sicherungs-Datenträger neben einem verschlüsselten Datenträger, sagt er, dass keine Kopie auf einen Sicherungs-Datenträger geht und stattdessen eine außerhalb der Appliance aufbewahrte nötig ist.
+
+### Die Passphrase ändern { #changing-the-passphrase }
+
+Führe `disks recovery set` noch einmal aus. Es fragt zuerst nach der aktuellen Passphrase:
+
+- **Du hast sie:** Gib sie ein, dann die neue (auf einem Terminal zweimal). Das Schlüsselpaar bleibt dasselbe; nur sein Verschluss ändert sich. Die Appliance schreibt den Kopf jeder ihrer Wiederherstellungskopien mit dem Schlüssel neu, den die neue Passphrase verschließt, lässt ihren Inhalt, wie er war, prüft jede und vermerkt erst dann die neue Passphrase. Danach öffnet sich jede Kopie auf dem Sicherungs-Datenträger mit der neuen Passphrase und nicht mehr mit der alten.
+- **Du hast sie nicht:** Drücke Enter auf der leeren Zeile. Der Befehl erklärt, was folgt, und fragt `Replace the recovery key? [y/N]`; antworte `y` und gib dann die neue Passphrase ein. Die Appliance erzeugt ein neues Schlüsselpaar, löscht ihre Wiederherstellungskopien unter dem alten Schlüssel (Kopien, die eine andere Installation auf der Platte hinterlassen hat, bleiben) und schreibt eine neue `current.kpr`. Die vorher angelegten Datenbank-Kopien verlieren ihre Wiederherstellungskopie. Eine Passphrase, die den Schlüssel nicht öffnet, zählt, als hättest du sie nicht.
+
+Ohne Terminal gib die Zeilen in dieser Reihenfolge über die Standardeingabe: die aktuelle Passphrase (oder eine leere Zeile), dann `y`, wenn du sie nicht hast, dann die neue Passphrase. Jede Änderung zählt die Schlüsselgeneration in `disks status` hoch, das von da an auch `files kept off the appliance from before … open with the earlier passphrase, set on …` sagt: Eine Datei, die du aus der Appliance herauskopiert hast, behält den Verschluss, mit dem sie geschrieben wurde. Kann der Befehl eine Kopie nicht neu schreiben oder löschen, nennt er sie und endet mit Status 1; die Passphrase ist trotzdem geändert, und `disks status` kennzeichnet diese Kopie mit `opens with an earlier passphrase only`. Bricht er ab, bevor er die neue Passphrase vermerkt hat, öffnen sich die Kopien, die er schon neu geschrieben hat, nur noch mit der neuen: Führe ihn noch einmal aus, mit der früheren Passphrase als der aktuellen.
+
+### Wiederherstellungskopien auf dem Sicherungs-Datenträger { #recovery-copies-on-the-backup-disk }
+
+Solange eine Wiederherstellungs-Passphrase gesetzt und ein Sicherungs-Datenträger eingerichtet ist, hält der Sicherungs-Datenträger in `recovery/` oben auf der Platte, neben `update-backup/`:
+
+- `current.kpr`, die Konfiguration in `/etc/kamerplanter/` (deine Datei `kamerplanter.env` und `secrets.env`) und die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`, wie sie jetzt sind;
+- eine `<Kopie>.kpr` neben jeder Datenbank-Kopie vor einem Update auf der Platte, mit demselben, wie es beim Anlegen der Kopie war, und dem Eintrag der Kopie mit ihren Prüfsummen, der sonst nur auf der Systemplatte liegt. Sie wird mit der Datenbank-Kopie gelöscht.
+
+Jede Wiederherstellungskopie ist an den öffentlichen Schlüssel der Wiederherstellungs-Passphrase verschlossen und trägt den mit der Passphrase verschlossenen privaten Schlüssel, sodass die Passphrase allein sie öffnet, auch auf einer anderen Maschine. Sie besteht aus einem kurzen Textkopf (welche Appliance sie wann geschrieben hat, neben welcher Datenbank-Kopie) und einer Datei im Format von [age](https://age-encryption.org) danach: Die Zeile `WRAPPED` des Kopfs hält den verschlossenen privaten Schlüssel, den `age -d` mit der Passphrase öffnet, und dieser Schlüssel öffnet den Rest, ein tar-Archiv. Die Appliance schreibt den Inhalt einer Kopie nie unverschlossen in eine Datei und zeigt oder schreibt den öffentlichen Schlüssel nie aus.
+
+`current.kpr` schreiben `disks recovery set`, jeder Start des Sicherungs-Datenträgers und jede Prüfung der Konfiguration, auch nach `systemctl restart kamerplanter.target`, jeweils nur, wenn sich die Konfiguration oder die Aufzeichnungen geändert haben, der Sicherungs-Datenträger ein anderer ist oder die Passphrase geändert wurde. Eine Kopie wird in einem Schritt ersetzt, nie halb geschrieben zurückgelassen. Mit einem verschlüsselten Datenträger bekommt ein unverschlüsselter Sicherungs-Datenträger keine Wiederherstellungskopie, wie er keine Datenbank-Kopie bekommt. Eine Kopie, die sich nicht schreiben lässt, hält nie einen Start oder ein Update auf: `disks status` und `kamerplanter-update status` zeigen, wann und warum die letzte fehlschlug und welche Datenbank-Kopie auf dem Sicherungs-Datenträger keine Wiederherstellungskopie daneben hat.
+
+Solange eine Passphrase gesetzt ist, bleibt die neueste Datenbank-Kopie auf dem Sicherungs-Datenträger über die übliche Frist hinaus erhalten, bis dort eine neuere angelegt wird, damit eine Wiederherstellung eine Datenbank hat (siehe [Updates und Rollback](updates.md#where-the-backup-goes)). Kopien, die eine andere Installation auf der Platte hinterlassen hat, werden als solche gezeigt und nie geändert oder gelöscht, ebenso wenig eine Datenbank-Kopie neben einer davon.
 
 ### Was du aufbewahrst, und was ohne es verloren ist
 
@@ -261,7 +290,7 @@ Bewahre dies außerhalb der Appliance auf, etwa in einem Passwort-Manager:
 - **Die Wiederherstellungs-Passphrase.** Die Appliance speichert sie nicht, und niemand kann sie zurücksetzen. Vergisst du sie, lässt sich nichts mehr öffnen, was mit ihr verschlossen ist, und die Appliance steht da wie ohne Passphrase.
 - **Den Schlüssel eines verschlüsselten Sicherungs-Datenträgers**, falls du einen [verschlüsselt](#encryption) hast. Die Appliance bewahrt diesen Schlüssel auf der Systemplatte auf; auf neuer Hardware öffnet sich der Sicherungs-Datenträger nur mit deiner eigenen Kopie davon.
 
-Ohne Wiederherstellungs-Passphrase oder ohne diese Kopien nimmt ein verlorener Datenträger die Konfiguration, die Secrets und die Aufzeichnungen mit. Dir bleibt nur, was der Sicherungs-Datenträger hält, die Datenbank-Kopien vor Updates, und deren verschlüsselte Felder lassen sich ohne die Secrets nicht lesen.
+Ohne Wiederherstellungs-Passphrase oder ohne einen Sicherungs-Datenträger, der die [Wiederherstellungskopien](#recovery-copies-on-the-backup-disk) hält, nimmt ein verlorener Datenträger die Konfiguration, die Secrets und die Aufzeichnungen mit. Dir bleiben nur die Datenbank-Kopien vor Updates, und deren verschlüsselte Felder lassen sich ohne die Secrets nicht lesen.
 
 ## Ein älteres Release auf einem neueren Datenträger
 
@@ -308,7 +337,7 @@ Das Entsperren braucht Zeit: etwa 3 Sekunden auf 2 virtuellen CPUs, länger auf 
 
 ## Wohin die Datenbank-Kopie vor einem Update geht
 
-Die Kopie geht auf den Sicherungs-Datenträger, sonst auf den Datenträger, sonst auf die Systemplatte. Fehlt ein Ort, ist er zu klein oder nicht verwendbar, nimmt der nächste die Kopie auf, und das Update-Protokoll nennt welchen und warum. Siehe [Updates und Rollback](updates.md#where-the-backup-goes).
+Die Kopie geht auf den Sicherungs-Datenträger, sonst auf den Datenträger, sonst auf die Systemplatte. Fehlt ein Ort, ist er zu klein oder nicht verwendbar, nimmt der nächste die Kopie auf, und das Update-Protokoll nennt welchen und warum. Solange eine Wiederherstellungs-Passphrase gesetzt ist, bekommt eine Kopie auf dem Sicherungs-Datenträger eine [Wiederherstellungskopie](#recovery-copies-on-the-backup-disk) daneben, und die neueste dort bleibt erhalten, bis eine neuere angelegt wird. Siehe [Updates und Rollback](updates.md#where-the-backup-goes).
 
 ## Provisionierung { #provisioning }
 
@@ -345,7 +374,7 @@ Gelöschte Dateien können auf dem Medium lesbar bleiben, auch die Kopie auf der
     /usr/libexec/kamerplanter/disks retire backup
     ```
 
-    Das hängt den Sicherungs-Datenträger aus (und schließt ihn, wenn er verschlüsselt ist), während die Dienste weiterlaufen, und löscht dann seine Benennung in `/var/lib/kamerplanter/disks/naming.env`, seinen Eintrag `/var/lib/kamerplanter/disks/backup.env`, seinen gespeicherten Schlüssel und die Einträge des Update-Werkzeugs zu den Sicherungen vor einem Update, die auf ihm liegen. Mit jedem dieser Einträge löscht er auch ein Verzeichnis gleichen Namens in `/var/lib/kamerplanter/update/backup/` auf der Systemplatte, eine ältere Kopie, die dann kein Eintrag mehr nennt: Eine Rückkehr zu dieser Version, auch durch ein älteres Release, würde sonst diese Kopie anstelle der Sicherung auf der Platte wiederherstellen. Die nächste Sicherung vor einem Update geht an den nächsten Ort, der sie aufnehmen darf (`kamerplanter-update status` zeigt, welcher). Die Platte selbst bleibt, wie sie ist; zieh sie ab oder lösche sie sicher, bevor sie aus der Hand gegeben wird. Sicherungen auf dieser Platte lassen sich nicht mehr wiederherstellen, und `kamerplanter-update rollback` zu einer Version, deren Sicherung auf ihr lag, wird danach abgelehnt.
+    Das hängt den Sicherungs-Datenträger aus (und schließt ihn, wenn er verschlüsselt ist), während die Dienste weiterlaufen, und löscht dann seine Benennung in `/var/lib/kamerplanter/disks/naming.env`, seinen Eintrag `/var/lib/kamerplanter/disks/backup.env`, seinen gespeicherten Schlüssel und die Einträge des Update-Werkzeugs zu den Sicherungen vor einem Update, die auf ihm liegen. Mit jedem dieser Einträge löscht er auch ein Verzeichnis gleichen Namens in `/var/lib/kamerplanter/update/backup/` auf der Systemplatte, eine ältere Kopie, die dann kein Eintrag mehr nennt: Eine Rückkehr zu dieser Version, auch durch ein älteres Release, würde sonst diese Kopie anstelle der Sicherung auf der Platte wiederherstellen. Die nächste Sicherung vor einem Update geht an den nächsten Ort, der sie aufnehmen darf (`kamerplanter-update status` zeigt, welcher). Die Platte selbst bleibt, wie sie ist, ihre [Wiederherstellungskopien](#recovery-copies-on-the-backup-disk) eingeschlossen, die sich mit deiner Wiederherstellungs-Passphrase öffnen; zieh sie ab oder lösche sie sicher, bevor sie aus der Hand gegeben wird. Sicherungen auf dieser Platte lassen sich nicht mehr wiederherstellen, und `kamerplanter-update rollback` zu einer Version, deren Sicherung auf ihr lag, wird danach abgelehnt.
 
     Der Befehl ändert nichts und sagt, warum, wenn:
 
@@ -387,5 +416,11 @@ Die Appliance schließt, was sie kann, aber einige Risiken bleiben mit dem Entwu
 **Eine alte Kopie der verschlüsselten Platte wird angenommen.** LUKS2, wie die Appliance es einrichtet, verschlüsselt, erkennt aber nicht, wenn der Inhalt als Ganzes ersetzt wird. Wer mit Zugang zur Hardware die verschlüsselte Platte früher kopiert hat, kann diese Kopie zurückschreiben. Sie öffnet sich mit dem gespeicherten Schlüssel, unter derselben UUID, und die Appliance verwendet die ältere Datenbank, die älteren Secrets und die ältere Release-Markierung darauf. **Was zu tun ist:** Halte die Maschine und ihre Platten unter Verschluss, und prüfe die Daten, nachdem die Appliance aus deinen Händen war.
 
 **Eine Platte wird an einer Datei auf ihr erkannt.** Ob eine Platte das Ziel des letzten, nie abgeschlossenen Umzugs dieser Appliance ist, liest die Appliance aus der `move-id` darauf. Eine Platte, die ein solches Ziel war und danach anderswo verwendet wurde, ohne formatiert zu werden, behält diese Datei und wird geleert, wenn du sie hier erneut benennst. Auf einer unverschlüsselten Platte kann jeder, der beide IDs kennt, die Datei schreiben. Geht `/var/lib/kamerplanter/disks/appliance-id` verloren, gilt jedes frühere Ziel als das einer anderen Appliance, und nur das Erzwingen leert es. **Was zu tun ist:** Prüfe, was eine Platte hält, bevor du sie nach einem gescheiterten Umzug erneut benennst; formatiere eine Platte, bevor du sie anderswo verwendest.
+
+**Wer die Systemplatte hat, kann eine Wiederherstellungskopie fälschen.** Eine Wiederherstellungskopie ist an einen öffentlichen Schlüssel verschlüsselt, und die Appliance hält diesen Schlüssel mit dem verschlossenen privaten Schlüssel auf der Systemplatte; age weist nicht nach, wer eine Datei geschrieben hat. Wer die Systemplatte lesen kann, kann eine Datei schreiben, die sich mit deiner Passphrase öffnet und seine eigene Konfiguration und seine Secrets hält. **Was zu tun ist:** Stelle nur aus Kopien auf einem Sicherungs-Datenträger wieder her, den du sicher verwahrt hast, und sieh dir an, was eine Kopie hält, bevor du sie verwendest.
+
+**Sicherungs-Datenträger und Passphrase zusammen öffnen die Secrets.** Wer den Sicherungs-Datenträger hat und deine Passphrase erfährt oder errät, kann die Konfiguration und die Secrets in seinen Kopien lesen. Der Verschluss macht das Durchprobieren von Passphrasen langsam, aber eine kurze oder verbreitete Passphrase lässt sich trotzdem erraten. **Was zu tun ist:** Nimm eine lange Passphrase aus mehreren Wörtern, die du nirgends sonst verwendest, und [verschlüssele](#encryption) einen Sicherungs-Datenträger, der das Gelände verlassen kann.
+
+**Eine vergessene Passphrase lässt sich nicht wiederherstellen.** Nichts auf der Appliance oder dem Sicherungs-Datenträger öffnet eine Kopie ohne sie. **Was zu tun ist:** Bewahre sie außerhalb der Appliance auf, etwa in einem Passwort-Manager. Ist sie verloren, [ändere sie ohne die aktuelle](#changing-the-passphrase): Die alten Kopien werden gelöscht und neue unter einem neuen Schlüssel geschrieben.
 
 **Der Schlüssel liegt auf der Systemplatte.** Die Appliance hält den Schlüssel einer verschlüsselten Platte im Klartext auf der Systemplatte und bindet ihn nicht an das TPM; wer die ganze Maschine hat, oder die Systemplatte und den Datenträger, kann den Datenträger öffnen. Siehe [Wovor Verschlüsselung schützt](#encryption). **Was zu tun ist:** Betrachte die Systemplatte als Trägerin des Schlüssels; bewahre deine eigene Kopie des Schlüssels außerhalb der Appliance auf, und schütze die Maschine als Ganzes.

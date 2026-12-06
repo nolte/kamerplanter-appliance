@@ -21,10 +21,10 @@
 #                        and the pre-update backups on it are copied while
 #                        the services are stopped; the old disk stays as it
 #                        is (see Switching)
-#   disks recovery set   as root: set the recovery passphrase, asked for on
-#                        the terminal (twice) or read as one line from
-#                        standard input; never taken from an argument (see
-#                        Recovery)
+#   disks recovery set   as root: set the recovery passphrase, or change it
+#                        (the current one is asked for first), on the
+#                        terminal or line by line from standard input; never
+#                        taken from an argument (see Recovery)
 #
 # Run by the update tool (/usr/bin/kamerplanter-update), not by the user:
 #   disks move healthy | unhealthy REASON | missing REASON
@@ -32,6 +32,9 @@
 #                        switch of the data disk
 #   disks cleanup DAYS   deletes the system disk's copy of moved data, DAYS
 #                        days after the services passed that check
+# Run by kamerplanter-config.service after the configuration check:
+#   disks recovery refresh  writes the recovery copy of the configuration
+#                        onto the backup disk when it changed (see Recovery)
 #
 # Naming. A disk is named by a /dev/disk/by-id/ or /dev/disk/by-uuid/ path,
 # only from the system side: as the system credential kamerplanter.data-disk
@@ -117,7 +120,8 @@
 #               RELABEL" per line (data_disk_former in
 #               /usr/lib/kamerplanter/env.sh)
 #   recovery.env  the recovery passphrase is set: the public key and the
-#               private key wrapped with the passphrase (see Recovery)
+#               private key wrapped with the passphrase, and what the copy
+#               current.kpr on the backup disk holds (see Recovery)
 #   log.jsonl   one JSON object per set-up, and per step of a move or switch
 #
 # Every boot. A disk that is set up is found by its label and accepted only
@@ -277,23 +281,55 @@
 # copy starts over, or the check waits, once it is back. Every step is
 # recorded in log.jsonl (events switch-*).
 #
-# Recovery (E19, project/requirements/data-disk-recovery.md). `disks
+# Recovery (E19, E20, project/requirements/data-disk-recovery.md). `disks
 # recovery set` sets the recovery passphrase: the one secret a recovery of
 # the configuration, the secrets and the pins needs once the data disk can
-# no longer be read, which the appliance never stores. It generates a random age identity, wraps it
-# with the passphrase in age's own passphrase format, and checks, before it
-# keeps anything, that the passphrase opens it again, that it belongs to the
-# public key, and that a test message encrypted to that key decrypts with it;
-# then it writes recovery.env (recovery_record in
+# no longer be read, which the appliance never stores. It generates a random
+# age identity, wraps it with the passphrase in age's own passphrase format,
+# and checks, before it keeps anything, that the passphrase opens it again,
+# that it belongs to the public key, and that a test message encrypted to
+# that key decrypts with it; then it writes recovery.env (recovery_record in
 # /usr/lib/kamerplanter/env.sh, which explains the record and how the
 # passphrase and the identity travel). The passphrase must have 12 to 1024
 # characters, none of them a control character; on a terminal it is asked
-# for twice, without one it is the first line of standard input. A record
-# that is there already is not replaced: this release cannot change the
-# passphrase. Until a passphrase is set, `disks status`, `kamerplanter-update
-# status` and the console say that the configuration, secrets and pins
-# cannot be recovered when the data disk is lost; nothing else depends on it.
-# This release writes no copy encrypted to the key yet.
+# for twice, without one it is a line of standard input. Until a passphrase
+# is set, `disks status`, `kamerplanter-update status` and the console say
+# that the configuration, secrets and pins cannot be recovered when the data
+# disk is lost; nothing else depends on it, and nothing of the copies below
+# acts.
+#
+# With a passphrase set, the configuration (/etc/kamerplanter) and the pins
+# are kept on the backup disk, encrypted to the public key, as
+# recovery/current.kpr (recovery_dir and the format in
+# /usr/lib/kamerplanter/env.sh): written by `disks recovery set`, at the end
+# of `disks start backup` once the data disk is placed, and by `disks
+# recovery refresh` after the configuration check (kamerplanter-config.service,
+# which generates the secrets after both disk units, and runs again after
+# `systemctl restart kamerplanter.target`), each time only when what it holds
+# changed, the backup disk is another one, or the key's generation is
+# another. Only onto a backup disk the update tool would take a backup on:
+# set up, mounted under its identity, and encrypted when the data disk is
+# (E16); else nothing is written, and the status says that an export kept
+# off the appliance is needed instead. A copy that cannot be written stops
+# nothing: it is logged, recorded in recovery.env and shown by the status.
+# The guard of the update tool writes the copy beside each pre-update backup
+# on the backup disk (recovery/D.kpr), and its cleanup deletes it with the
+# backup.
+#
+# A passphrase set already is changed by `disks recovery set` (R9): it asks
+# for the current passphrase first; an empty line means it is not at hand.
+# When it opens the recovery key, the same key is wrapped with the new
+# passphrase, the header of every copy of this appliance on the backup disk
+# is rewritten with it (the encrypted content stays byte for byte as it was)
+# and checked with the new passphrase, and recovery.env is written last, its
+# GENERATION raised and the time the earlier passphrase was set kept as
+# PREVIOUS_SET. A copy not rewritten (its disk missing, an error) keeps
+# opening with the earlier passphrase, the status names it, and the next
+# change finishes it. Without the current passphrase, after a confirmation,
+# a new key replaces the old one: every copy of this appliance is deleted,
+# the pre-update backups taken before lose theirs, and a new current.kpr is
+# written. Files kept off the appliance are not touched: they open with the
+# passphrase of their time, which the status says.
 set -euo pipefail
 umask 077
 
@@ -326,9 +362,9 @@ unit_dirs=(/etc/systemd/system.control /run/systemd/system.control /run/systemd/
     /run/systemd/system.attached /run/systemd/generator /usr/local/lib/systemd/system
     /usr/lib/systemd/system /run/systemd/generator.late)
 disk_units=(kamerplanter-data-disk.service kamerplanter-backup-disk.service)
-# One recovery command at a time; the update tool, whose console message
-# `disks recovery set` renews.
-recovery_lock=/run/kamerplanter-recovery.lock
+# The update tool, whose console message `disks recovery set` renews. One
+# recovery writer runs at a time: recovery_lock in
+# /usr/lib/kamerplanter/env.sh.
 update_tool=/usr/bin/kamerplanter-update
 # The update tool's state (/usr/bin/kamerplanter-update): its lock, the
 # pending update, and the records of the pre-update backups (backups/D).
@@ -4395,6 +4431,13 @@ cmd_start() {
         refresh_window
         if [ "$(move_get STATE)" = moved ] || [ "$(switch_get STATE)" = moved ]; then request_check; fi
     fi
+    # E20: the recovery copy, now that the backup disk is mounted (the data
+    # disk is placed: this unit starts after its unit). It never fails the
+    # unit: a copy that cannot be written is logged and shown by the status.
+    if [ "$role" = backup ] && { [ -e "$recovery_record" ] || [ -L "$recovery_record" ]; }; then
+        recovery_locked 120 recovery_refresh start ||
+            echo "the recovery copy on the backup disk is not written now (see above); the disk is used all the same" >&2
+    fi
 }
 
 # cmd_stop ROLE: when the unit stops (at shutdown, or before it restarts),
@@ -4482,8 +4525,64 @@ cmd_status() {
             fi
         done
     done
-    # E19: whether the recovery passphrase is set (R2).
+    # E19: whether the recovery passphrase is set (R2); E20: its copies.
     echo "recovery: $(recovery_status)"
+    recovery_details
+}
+
+# recovery_details: for disks status, while a recovery passphrase is set,
+# the lines below "recovery:": the key's generation and what a change of the
+# passphrase means for files kept off the appliance, where the copies are or
+# why there are none (an export needed instead), the last copy that failed,
+# each copy on the backup disk (the configuration now, or beside which
+# pre-update backup; another appliance's; one under an earlier passphrase;
+# one that cannot be read), and each pre-update backup on the backup disk
+# without its copy. Never a value of the record other than times.
+recovery_details() {
+    local generation previous problem copies name kind gen created backup own why rec d
+    recovery_ready || return 0
+    generation=$(record_field GENERATION "$recovery_record")
+    previous=$(record_field PREVIOUS_SET "$recovery_record")
+    echo "  key generation $generation"
+    if [ -n "$previous" ]; then
+        echo "  files kept off the appliance from before $(record_field SET "$recovery_record") open with the earlier passphrase, set on $previous"
+    fi
+    problem=$(recovery_disk_problem "$records/data.env" "$records/backup.env")
+    if [ -n "$problem" ]; then
+        echo "  copies: none on a backup disk now: $problem; an export kept off the appliance is needed instead"
+        return 0
+    fi
+    problem=$(recovery_dir_problem)
+    if [ -n "$problem" ]; then
+        echo "  copies: none can be written: $problem"
+        return 0
+    fi
+    echo "  copies: in $(recovery_dir)"
+    why=$(record_field CURRENT_PROBLEM "$recovery_record")
+    if [ -n "$why" ]; then echo "  the last copy failed on $(record_field CURRENT_FAILED "$recovery_record"): $why"; fi
+    copies=$(recovery_copies_list) || echo "  $(recovery_dir) could not be read through; a copy may be missing below"
+    while IFS='|' read -r name kind gen created backup own why; do
+        [ -n "$name" ] || continue
+        if [ -n "$why" ]; then
+            echo "  $name: $why"
+        elif [ "$own" != yes ]; then
+            echo "  $name: left by another installation, written $created${backup:+, beside its pre-update backup of ${backup:7:12}}"
+        else
+            if [ "$kind" = backup ]; then
+                printf '  %s: beside the pre-update backup of %s, written %s' "$name" "${backup:7:12}" "$created"
+            else
+                printf '  %s: the configuration and pins, written %s' "$name" "$created"
+            fi
+            if [[ $generation =~ ^[0-9]{1,9}$ ]] && [ "$gen" -lt "$generation" ]; then printf '; opens with an earlier passphrase only'; fi
+            echo
+        fi
+    done <<<"$copies"
+    for rec in "$update_backups"/*; do
+        [ -f "$rec" ] && [ ! -L "$rec" ] || continue
+        d=${rec##*/}
+        backup_name_ok "$d" && [ "$(record_field LOCATION "$rec")" = backup-disk ] || continue
+        [ -f "$(recovery_dir)/$d.kpr" ] || echo "  the pre-update backup of ${d:7:12} on the backup disk has no copy beside it"
+    done
 }
 
 # write_naming: writes the naming file from cfg (loaded from it, then
@@ -4740,6 +4839,10 @@ cmd_retire() {
     clear_report
     log_event retired "the $role disk is no longer used: its naming in $naming_file and its record $record are deleted; the disk itself is left as it is"
     echo "the next pre-update backup goes to the next location that may take it (see: kamerplanter-update status)"
+    # E20: the recovery copies stay on the disk with the backups.
+    if [ -e "$recovery_record" ] || [ -L "$recovery_record" ]; then
+        echo "the recovery copies in recovery/ on the disk are left on it with the backups; without a backup disk, an export kept off the appliance is needed instead"
+    fi
     # Paths only: a copy left may be the key staged for the next disk.
     copies=$(key_copies)
     if [ -n "$copies" ]; then
@@ -4751,64 +4854,284 @@ cmd_retire() {
     fi
 }
 
-# cmd_recovery set: as root, sets the recovery passphrase (see Recovery):
-# reads it (recovery_read_passphrase), wraps a new random age identity with
-# it, derives the public key by unwrapping it again, checks a round trip of a
-# test message, and only then writes recovery.env, durably. Refused, with
-# nothing changed, while another recovery command runs, and when a record is
-# there already: this release does not change a passphrase, nor replace a
-# record it cannot use. Renews the console message of the update tool, which
-# says while no passphrase is set that nothing can be recovered.
+# recovery_failed REASON: a copy that should have been written was not:
+# said on stderr, logged, and recorded in recovery.env for the status
+# (CURRENT_PROBLEM, CURRENT_FAILED). Stops nothing.
+recovery_failed() {
+    echo "no recovery copy is written: $1" >&2
+    log_event recovery-copy-failed "current.kpr is not written: $1" >&2
+    record_set "$recovery_record" CURRENT_PROBLEM="$1" CURRENT_FAILED="$(now)" || true
+}
+
+# recovery_refresh WHY: writes current.kpr onto the backup disk (see
+# Recovery) when what it holds changed, the backup disk is another one, or
+# the key's generation is another, or it is not there; WHY (set, start,
+# refresh, change) goes into its manifest. Nothing at all without a recovery
+# record (R2). Without a usable backup disk nothing is written, and it says
+# that an export is needed instead; with the data disk not in place neither,
+# since the system disk underneath holds no configuration of its own. Fails
+# when a copy should have been written and was not (recovery_failed). The
+# caller holds recovery_lock.
+recovery_refresh() {
+    local problem digest disk generation id release written
+    [ -e "$recovery_record" ] || [ -L "$recovery_record" ] || return 0
+    problem=$(recovery_record_problem "$recovery_record")
+    if [ -n "$problem" ]; then
+        echo "no recovery copy is written: the recovery record cannot be used: $problem" >&2
+        return 1
+    fi
+    problem=$(recovery_disk_problem "$records/data.env" "$records/backup.env")
+    if [ -n "$problem" ]; then
+        echo "no recovery copy on a backup disk: $problem; an export kept off the appliance is needed instead"
+        return 0
+    fi
+    if ! data_disk_placed; then
+        echo "no recovery copy is written now: the data disk kp-data is not in place"
+        return 0
+    fi
+    problem=$(recovery_dir_problem)
+    if [ -n "$problem" ]; then recovery_failed "$problem"; return 1; fi
+    if ! digest=$(recovery_digest); then
+        recovery_failed "the configuration in $recovery_etc or the pins in $recovery_pins could not be read"
+        return 1
+    fi
+    disk=$(record_field UUID "$records/backup.env")
+    disk=${disk,,}
+    generation=$(record_field GENERATION "$recovery_record")
+    if [ "$digest" = "$(record_field CURRENT_DIGEST "$recovery_record")" ] &&
+        [ "$disk" = "$(record_field CURRENT_DISK "$recovery_record")" ] &&
+        [ "$generation" = "$(record_field CURRENT_GENERATION "$recovery_record")" ] &&
+        [ -f "$(recovery_dir)/current.kpr" ] && [ ! -L "$(recovery_dir)/current.kpr" ]; then
+        echo "the recovery copy current.kpr on the backup disk is up to date"
+        return 0
+    fi
+    if ! id=$(appliance_id_ensure); then
+        recovery_failed "the ID of this appliance could not be recorded in $records/appliance-id"
+        return 1
+    fi
+    release=$(release_version "$(data_disk_release)") || release=unknown
+    if ! written=$(recovery_write current.kpr copy "" "$release" "$id" "WRITTEN_BY=$1"); then
+        recovery_failed "current.kpr could not be written on the backup disk kp-backup (the reason is above)"
+        return 1
+    fi
+    if ! record_set "$recovery_record" CURRENT_DIGEST="$written" CURRENT_DISK="$disk" CURRENT_GENERATION="$generation" \
+        CURRENT_WRITTEN="$(now)" CURRENT_PROBLEM= CURRENT_FAILED=; then
+        echo "current.kpr is written, but $recovery_record could not record it; it is written again next time" >&2
+        return 1
+    fi
+    log_event recovery-copy "current.kpr written on the backup disk kp-backup ($1), under generation $generation of the recovery key"
+}
+
+# recovery_new_key PASSPHRASE: prints "RECIPIENT WRAPPED" of a new random
+# age identity wrapped with PASSPHRASE, once the passphrase opens it again to
+# that public key and a test message encrypted to it decrypts with it; fails,
+# saying why, otherwise. The output goes into a variable of the caller only.
+recovery_new_key() {
+    local wrapped recipient
+    echo "wrapping a new recovery key with the passphrase and checking it: a few seconds, and about 256 MiB of memory" >&2
+    if ! wrapped=$(recovery_wrap "$1") || [ -z "$wrapped" ]; then
+        echo "the recovery key could not be generated and wrapped with the passphrase; nothing is changed" >&2
+        return 1
+    fi
+    if ! recipient=$(recovery_recipient "$1" "$wrapped"); then
+        echo "the wrapped recovery key does not open again with the passphrase; nothing is changed" >&2
+        return 1
+    fi
+    if ! recovery_round_trip "$1" "$wrapped" "$recipient"; then
+        echo "a test message encrypted to the recovery key does not decrypt with it; nothing is changed" >&2
+        return 1
+    fi
+    printf '%s %s' "$recipient" "$wrapped"
+}
+
+# recovery_write_record RECIPIENT WRAPPED GENERATION [PREVIOUS_SET]: writes
+# recovery.env anew, durably: the key, the time it is set (now), its
+# generation, and when the passphrase before it was set. Fails when it
+# cannot be written.
+recovery_write_record() {
+    install -d -m 0700 "$records" || return 1
+    {
+        echo "# The recovery passphrase of this appliance (disks recovery set): the public"
+        echo "# key and the private key wrapped with the passphrase; never the passphrase."
+        printf 'SCHEME=%s\nRECIPIENT=%s\nWRAPPED=%s\nSET=%s\nGENERATION=%s\n' \
+            "$recovery_scheme" "$1" "$2" "$(now)" "$3"
+        if [ -n "${4-}" ]; then printf 'PREVIOUS_SET=%s\n' "$4"; fi
+    } | replace "$recovery_record"
+}
+
+# recovery_change: `disks recovery set` with a passphrase set already (R9;
+# see Recovery). Reads the current passphrase (an empty line: not at hand),
+# then, when it does not open the recovery key, a confirmation (y or yes),
+# then the new passphrase (recovery_read_passphrase), all from the terminal
+# or as lines of standard input. Exits 1, with nothing changed, when the
+# confirmation is not given or the new passphrase is refused; exits 1 too,
+# after the change, when a copy of this appliance could not be rewritten or
+# deleted, which it names.
+recovery_change() {
+    local current='' identity='' answer='' new='' new_identity='' wrapped recipient generation next set_before
+    local key new_wrapped new_recipient copies name own left=() current_done=0 extra=() dir
+    wrapped=$(record_field WRAPPED "$recovery_record")
+    recipient=$(record_field RECIPIENT "$recovery_record")
+    generation=$(record_field GENERATION "$recovery_record")
+    set_before=$(record_field SET "$recovery_record")
+    if ! [[ $generation =~ ^[1-9][0-9]{0,8}$ ]]; then
+        echo "the recovery record $recovery_record holds no generation; remove it (rm $recovery_record), then set the passphrase again; nothing is changed" >&2
+        exit 1
+    fi
+    next=$((generation + 1))
+    if [ -t 0 ]; then
+        IFS= read -rs -p "The current recovery passphrase (an empty line if you do not have it): " current || true
+        echo >&2
+    else
+        IFS= read -r current || true
+        current=${current%$'\r'}
+    fi
+    if [ -n "$current" ]; then
+        echo "checking the current passphrase: a few seconds, and about 256 MiB of memory" >&2
+        if ! identity=$(recovery_unwrap "$current" "$wrapped" 2>/dev/null) ||
+            [ "$(printf '%s\n' "$identity" | age-keygen -y 2>/dev/null)" != "$recipient" ]; then
+            identity=''
+            echo "the passphrase given does not open the recovery key" >&2
+        fi
+    fi
+    current=''
+    if [ -z "$identity" ]; then
+        echo "without the current passphrase the recovery key cannot be kept: a new key replaces it, every recovery copy of this appliance on the backup disk is deleted, and a new copy of the configuration as it is now is written; the pre-update backups taken before lose their copy, and files kept off the appliance open with the earlier passphrase only" >&2
+        if [ -t 0 ]; then
+            IFS= read -r -p "Replace the recovery key? [y/N] " answer || true
+        else
+            IFS= read -r answer || true
+            answer=${answer%$'\r'}
+        fi
+        case $answer in
+            y | Y | yes | Yes | YES) ;;
+            *) echo "the recovery key is not replaced; nothing is changed" >&2; exit 1 ;;
+        esac
+    fi
+    recovery_read_passphrase new || exit 1
+    dir=$(recovery_dir)
+    if ! copies=$(recovery_copies_list); then
+        echo "$dir could not be read through; a copy not listed is left as it is" >&2
+    fi
+    if [ -n "$identity" ]; then
+        # The same key, wrapped with the new passphrase; checked by opening
+        # it again with the new passphrase.
+        echo "wrapping the recovery key with the new passphrase and checking it: a few seconds, and about 256 MiB of memory" >&2
+        if ! new_wrapped=$({ printf '%s\n' "$new"; printf '%s\n' "$identity"; } | age_passphrase -p 2>/dev/null | base64 -w0) ||
+            [ -z "$new_wrapped" ] || [ -n "$(recovery_wrapped_problem "$new_wrapped")" ]; then
+            echo "the recovery key could not be wrapped with the new passphrase; nothing is changed" >&2
+            exit 1
+        fi
+        identity=''
+        if ! new_identity=$(recovery_unwrap "$new" "$new_wrapped" 2>/dev/null) ||
+            [ "$(printf '%s\n' "$new_identity" | age-keygen -y 2>/dev/null)" != "$recipient" ]; then
+            echo "the recovery key wrapped with the new passphrase does not open again with it; nothing is changed" >&2
+            exit 1
+        fi
+        new=''
+        # Every copy of this appliance: its header rewritten and checked
+        # with the new passphrase, the payload as it was; the record last.
+        while IFS='|' read -r name _ _ _ _ own _; do
+            [ "$own" = yes ] || continue
+            if recovery_reheader "$dir/$name" "$new_wrapped" "$next" "$new_identity"; then
+                if [ "$name" = current.kpr ]; then current_done=1; fi
+            else
+                left+=("$name")
+            fi
+        done <<<"$copies"
+        new_identity=''
+        if [ "$current_done" = 1 ]; then extra=(CURRENT_GENERATION="$next"); fi
+        if ! record_set "$recovery_record" WRAPPED="$new_wrapped" SET="$(now)" GENERATION="$next" \
+            PREVIOUS_SET="$set_before" ${extra[@]+"${extra[@]}"}; then
+            echo "the recovery record $recovery_record could not be written: the passphrase is not changed, but the copies rewritten open with the new passphrase only; run disks recovery set again, with the earlier passphrase as the current one" >&2
+            exit 1
+        fi
+        log_event recovery-changed "the recovery passphrase is changed in $recovery_record (generation $next), the same key wrapped with the new passphrase; the passphrase is not stored"
+    else
+        key=$(recovery_new_key "$new") || exit 1
+        new=''
+        new_recipient=${key%% *} new_wrapped=${key#* }
+        key=''
+        # The copies of the earlier key go first: a copy no passphrase at
+        # hand opens is of no use, and one left would read as current.
+        while IFS='|' read -r name _ _ _ _ own _; do
+            [ "$own" = yes ] || continue
+            if [ -n "$(recovery_dir_problem)" ] || ! rm -f -- "${dir:?}/$name"; then left+=("$name"); fi
+        done <<<"$copies"
+        if [ -d "$dir" ]; then sync "$dir" || true; fi
+        if ! recovery_write_record "$new_recipient" "$new_wrapped" "$next" "$set_before"; then
+            echo "the recovery record $recovery_record could not be written; the passphrase is not changed" >&2
+            exit 1
+        fi
+        log_event recovery-replaced "the recovery key is replaced by a new one in $recovery_record (generation $next), without the earlier passphrase; the copies of the earlier key are deleted; the passphrase is not stored"
+    fi
+    recovery_refresh change || true
+    "$update_tool" issue >/dev/null 2>&1 || true
+    if [ ${#left[@]} -gt 0 ]; then
+        echo "the recovery passphrase is changed; these copies in $dir could not be rewritten or deleted, and open with the earlier passphrase only: ${left[*]}" >&2
+        exit 1
+    fi
+    echo "the recovery passphrase is changed; it is not stored on the appliance: keep it safe, off the appliance; files kept off the appliance from before open with the earlier passphrase"
+}
+
+# cmd_recovery set | refresh: as root.
+#   set      sets the recovery passphrase (see Recovery): reads it
+#            (recovery_read_passphrase), wraps a new random age identity
+#            with it, checks it (recovery_new_key), and only then writes
+#            recovery.env, durably; then current.kpr (recovery_refresh). With
+#            a record there already it changes the passphrase
+#            (recovery_change); a record it cannot use it does not replace.
+#            Refused, with nothing changed, while another recovery command
+#            runs. Renews the console message of the update tool.
+#   refresh  current.kpr when it changed (recovery_refresh), after the
+#            configuration check; nothing at all without a recovery record.
+#            Waits up to 120 seconds for another recovery command.
 cmd_recovery() {
-    [ "${1-}" = set ] && [ $# -eq 1 ] || usage
-    [ "$(id -u)" = 0 ] || { echo "disks recovery set must be run as root" >&2; exit 1; }
+    case ${1-} in
+        set | refresh) [ $# -eq 1 ] || usage ;;
+        *) usage ;;
+    esac
+    [ "$(id -u)" = 0 ] || { echo "disks recovery $1 must be run as root" >&2; exit 1; }
     # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
     . /usr/lib/kamerplanter/env.sh
-    local pass='' wrapped recipient problem
+    local pass='' key problem
     label=recovery
+    if [ "$1" = refresh ]; then
+        # R2: without a passphrase, not even a lock file.
+        [ -e "$recovery_record" ] || [ -L "$recovery_record" ] || return 0
+        exec 7>"$recovery_lock"
+        flock -w 120 7 || { echo "another recovery command holds $recovery_lock; the copy is written at the next start" >&2; exit 1; }
+        recovery_refresh refresh || exit 1
+        return 0
+    fi
     exec 7>"$recovery_lock"
     flock -n 7 || { echo "another disks recovery command is running; try again once it is done; nothing is changed" >&2; exit 1; }
     if [ -e "$recovery_record" ] || [ -L "$recovery_record" ]; then
         problem=$(recovery_record_problem "$recovery_record")
         if [ -n "$problem" ]; then
             echo "the recovery record cannot be used: $problem; this release does not replace it: remove it (rm $recovery_record), then set the passphrase again; nothing is changed" >&2
-        else
-            echo "a recovery passphrase is set already (on $(record_field SET "$recovery_record")), and this release cannot change it; nothing is changed" >&2
+            exit 1
         fi
-        exit 1
+        recovery_change
+        return 0
     fi
     recovery_read_passphrase pass || exit 1
-    echo "wrapping a new recovery key with the passphrase and checking it: a few seconds, and about 256 MiB of memory" >&2
-    if ! wrapped=$(recovery_wrap "$pass") || [ -z "$wrapped" ]; then
-        echo "the recovery key could not be generated and wrapped with the passphrase; nothing is changed" >&2
-        exit 1
-    fi
-    if ! recipient=$(recovery_recipient "$pass" "$wrapped"); then
-        echo "the wrapped recovery key does not open again with the passphrase; nothing is changed" >&2
-        exit 1
-    fi
-    if ! recovery_round_trip "$pass" "$wrapped" "$recipient"; then
-        echo "a test message encrypted to the recovery key does not decrypt with it; nothing is changed" >&2
-        exit 1
-    fi
+    key=$(recovery_new_key "$pass") || exit 1
     pass=''
-    if ! install -d -m 0700 "$records" || ! {
-        echo "# The recovery passphrase of this appliance (disks recovery set): the public"
-        echo "# key and the private key wrapped with the passphrase; never the passphrase."
-        printf 'SCHEME=%s\nRECIPIENT=%s\nWRAPPED=%s\nSET=%s\nGENERATION=1\n' \
-            "$recovery_scheme" "$recipient" "$wrapped" "$(now)"
-    } | replace "$recovery_record"; then
+    if ! recovery_write_record "${key%% *}" "${key#* }" 1; then
         echo "the recovery record $recovery_record could not be written; nothing is changed" >&2
         exit 1
     fi
+    key=''
     log_event recovery-set "a recovery passphrase is set in $recovery_record (scheme $recovery_scheme, generation 1); the passphrase is not stored"
+    # The copy on the backup disk (R3); without a usable one it says that an
+    # export is needed instead.
+    recovery_refresh set || true
     "$update_tool" issue >/dev/null 2>&1 || true
-    # Copies encrypted to the key, on the backup disk (current.kpr, R3), are
-    # written from here by a later change of #232; this release writes none.
     echo "the recovery passphrase is set; it is not stored on the appliance: keep it safe, off the appliance, since nothing encrypted to its key can be opened without it"
 }
 
-usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 main() {
     case ${1-} in

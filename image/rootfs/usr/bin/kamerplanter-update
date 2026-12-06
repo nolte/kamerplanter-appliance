@@ -527,6 +527,82 @@ take_backup() {
         "$1" "$2" "$(jq -cn --arg l "$where" --argjson s "$skipped_json" '{location: $l, skipped: $s}')"
 }
 
+# ---------------------------------------------------------------------------
+# The recovery copy beside a pre-update backup (spec/distribution-
+# requirements/ E20; the format, the writer and the decisions are in
+# /usr/lib/kamerplanter/env.sh, recovery_dir and below). While a recovery
+# passphrase is set, the guard writes recovery/D.kpr beside a backup it took
+# on the backup disk: the configuration, the secrets and the pins at that
+# backup, encrypted to the recovery key, with the backup's record, whose
+# checksums are otherwise kept only here on the system disk. backup_delete
+# deletes it with the backup; the cleanup deletes a copy of this appliance
+# whose backup is gone, keeps a backup beside which another installation's
+# copy lies (it may be the base of a recovery on new hardware), and keeps the
+# newest backup on the backup disk past its period (recovery_hold), so that
+# a recovery has a database. Without a passphrase nothing of this acts.
+
+# recovery_data_release D: the release of the data of the backup of D: that
+# of the version D, when bootc's rollback deployment is D (the version just
+# left); else the release in the backup's copy of the marker; else unknown.
+recovery_data_release() {
+    local v marker
+    if [ "$(slot rollback digest)" = "$1" ] && v=$(release_version "$(slot rollback version)"); then
+        printf '%s' "$v"
+        return
+    fi
+    marker=$(backup_dir "$1")/data-disk-release
+    if [ -f "$marker" ] && [ ! -L "$marker" ] && v=$(release_version "$(head -n1 -- "$marker" 2>/dev/null || true)"); then
+        printf '%s' "$v"
+        return
+    fi
+    printf unknown
+}
+
+# recovery_beside D: after the guard took the backup of D, the recovery copy
+# beside it, when the backup is on the backup disk and a recovery passphrase
+# is set. A copy that cannot be written is logged and shown by the status;
+# the guard goes on.
+recovery_beside() {
+    local out
+    recovery_ready || return 0
+    [ "$(record_field LOCATION "$backups/$1")" = backup-disk ] || return 0
+    if out=$(recovery_locked 120 recovery_backup_copy "$1" "$backups/$1" "$(recovery_data_release "$1")" \
+        "$(running_release)" "${data_volumes[*]}" 2>&1); then
+        log recovery copy "the configuration, the secrets and the pins at the pre-update backup of $(short "$1") are kept beside it on the backup disk kp-backup, encrypted to the recovery key" "$1"
+    else
+        log recovery error "no recovery copy beside the pre-update backup of $(short "$1") on the backup disk kp-backup: ${out//$'\n'/; }; the backup is kept, and the update goes on" "$1"
+    fi
+}
+
+# recovery_kept_beside D: whether a recovery copy that this appliance did
+# not write (or whose header is not taken) lies beside the backup of D on
+# the backup disk: the cleanup keeps that backup (B3 of the plan).
+recovery_kept_beside() {
+    local f
+    f=$(recovery_dir)/$1.kpr
+    { [ -e "$f" ] || [ -L "$f" ]; } && ! recovery_copy_own "$1.kpr"
+}
+
+# recovery_orphans: deletes each recovery copy D.kpr of this appliance on the
+# backup disk whose backup update-backup/D is gone; another appliance's stays.
+# Only while a recovery passphrase is set.
+recovery_orphans() {
+    local copies name own d base
+    base=$(backup_base backup-disk)
+    copies=$(recovery_copies_list) ||
+        log cleanup error "the recovery copies on the backup disk kp-backup could not all be listed; what was not listed is kept and tried again at the next run"
+    while IFS='|' read -r name _ _ _ _ own _; do
+        [ "$own" = yes ] && [ "$name" != current.kpr ] || continue
+        d=${name%.kpr}
+        if [ -e "$base/$d" ] || [ -L "$base/$d" ]; then continue; fi
+        if recovery_copy_delete "$d"; then
+            log cleanup ok "deleted the recovery copy beside the pre-update backup of $(short "$d") on the backup disk kp-backup, whose backup is gone"
+        else
+            log cleanup error "the recovery copy $name on the backup disk kp-backup, whose backup is gone, could not be deleted; it is tried again at the next run"
+        fi
+    done <<<"$copies"
+}
+
 # console_message FILE: replaces the console message FILE with what stdin
 # delivers. The new text is written to a temporary file of its own, beside
 # FILE and hidden (agetty reads only *.issue), so that runs at the same time,
@@ -898,20 +974,20 @@ cmd_status() {
                  | {uuid: .[0], kind: .[1], moveId: .[2], since: .[3], labelPending: (.[4] == "pending")}))}')
     fi
     # The recovery passphrase (E19): whether it is set, or why its record
-    # cannot be used. The copies and the export are not written by this
-    # release; their fields stay empty.
-    local recovery recovery_set=false recovery_when='' recovery_problem=''
+    # cannot be used; with one set, its copies on the backup disk (E20,
+    # recovery_json). The export is not written by this release.
+    local recovery recovery_set=false recovery_problem=''
     if [ -e "$recovery_record" ] || [ -L "$recovery_record" ]; then
         recovery_problem=$(recovery_record_problem "$recovery_record")
-        if [ -z "$recovery_problem" ]; then
-            recovery_set=true
-            recovery_when=$(record_field SET "$recovery_record")
-        fi
+        if [ -z "$recovery_problem" ]; then recovery_set=true; fi
     fi
-    recovery=$(jq -cn --argjson set "$recovery_set" --arg when "$recovery_when" --arg problem "$recovery_problem" '
-        def n: if . == "" then null else . end;
-        {passphrase: $set, set: (if $set then ($when | n) else null end), copies: [], exported: null,
-         problem: ($problem | n)}')
+    if [ "$recovery_set" = true ]; then
+        recovery=$(recovery_json)
+    else
+        recovery=$(jq -cn --arg problem "$recovery_problem" '
+            def n: if . == "" then null else . end;
+            {passphrase: false, set: null, copies: [], exported: null, problem: ($problem | n)}')
+    fi
     local backups_json
     backups_json=$(backup_list)
     # Whether a return to the previous version would leave a pinned value
@@ -992,14 +1068,73 @@ cmd_status() {
             + (if .checksum then "" else ", without a checksum" end)
             + (if .deletionPending then "; due for deletion since \(.deletionPending), which waits: \(.problem // "the disk is not available")"
                elif .problem then "; cannot be read now: \(.problem)"
+               elif .keptForRecovery then "; kept while a recovery passphrase is set, as the newest on the backup disk"
                elif .deleteAfter then "; deleted after \(.deleteAfter)"
                else "" end)),
         "Recovery:       " + (.recovery | if .problem then "the recovery record cannot be used: \(.problem)"
             elif .passphrase then "passphrase set on \(.set // "an unknown date")"
             else $notice end),
+        (.recovery | select(.passphrase) |
+            "  key:          generation \(.generation // "unknown")",
+            (select(.previousSet) | "  earlier:      files kept off the appliance from before \(.set) open with the earlier passphrase, set on \(.previousSet)"),
+            (if .noCopies then "  copies:       none on a backup disk now: \(.noCopies); an export kept off the appliance is needed instead"
+             else "  copies:       in \(.copiesIn)" end),
+            (select(.lastFailure) | "  failed:       \(.lastFailure.time // "at an unknown time"): \(.lastFailure.reason)"),
+            (.copies[] | "  copy:         \(.file)" + (
+                if .problem then ": \(.problem)"
+                elif .own | not then ": left by another installation, written \(.created)"
+                elif .kind == "backup" then ": beside the pre-update backup of \(.backup[7:19]), written \(.created)"
+                else ": the configuration and pins, written \(.created)" end)
+                + (if .earlierPassphrase then "; opens with an earlier passphrase only" else "" end)),
+            (.withoutCopy[] | "  no copy:      beside the pre-update backup of \(.[7:19]) on the backup disk kp-backup")),
         "",
         "Recent events:",
         (.record[] | "  \(.time)  \(.event)  \(.result)  \(.detail)")' <<<"$doc"
+}
+
+# recovery_json: the recovery object of cmd_status while a recovery
+# passphrase is set: when (set), the key's generation, when the earlier
+# passphrase was set (previousSet), where the copies are (copiesIn) or why
+# the backup disk takes none (noCopies, an export is needed instead), the
+# last copy that failed (lastFailure), each copy on the backup disk (copies:
+# file, kind, backup, generation, created, own, earlierPassphrase, problem),
+# the backups on the backup disk without one (withoutCopy), the backup kept
+# for a recovery past its period (kept). Never the public key.
+recovery_json() {
+    local generation list='' without=() rec d no_copies dir_problem copies_in=''
+    generation=$(record_field GENERATION "$recovery_record")
+    [[ $generation =~ ^[0-9]{1,9}$ ]] || generation=0
+    no_copies=$(recovery_disk_problem "$data_disk_record" "$backup_disk_record")
+    if [ -z "$no_copies" ]; then
+        dir_problem=$(recovery_dir_problem)
+        if [ -n "$dir_problem" ]; then
+            no_copies="no copy can be written: $dir_problem"
+        else
+            copies_in=$(recovery_dir)
+            list=$(recovery_copies_list) || true
+            for rec in "$backups"/*; do
+                [ -f "$rec" ] && [ ! -L "$rec" ] || continue
+                d=${rec##*/}
+                backup_name_ok "$d" && [ "$(record_field LOCATION "$rec")" = backup-disk ] || continue
+                [ -f "$copies_in/$d.kpr" ] || without+=("$d")
+            done
+        fi
+    fi
+    jq -cn --arg set "$(record_field SET "$recovery_record")" --argjson gen "$generation" \
+        --arg previous "$(record_field PREVIOUS_SET "$recovery_record")" --arg in "$copies_in" --arg none "$no_copies" \
+        --arg failed "$(record_field CURRENT_FAILED "$recovery_record")" --arg why "$(record_field CURRENT_PROBLEM "$recovery_record")" \
+        --arg list "$list" --arg without "${without[*]-}" --arg kept "$(recovery_hold "$backups")" '
+        def n: if . == "" then null else . end;
+        {passphrase: true, set: ($set | n), generation: (if $gen > 0 then $gen else null end), previousSet: ($previous | n),
+         copiesIn: ($in | n), noCopies: ($none | n),
+         lastFailure: (if $why == "" then null else {time: ($failed | n), reason: $why} end),
+         copies: ($list | split("\n") | map(select(. != "") | split("|") |
+             {file: .[0], kind: (.[1] | n), backup: (.[4] | n),
+              generation: (if .[2] == "" then null else (.[2] | tonumber) end), created: (.[3] | n),
+              own: (.[5] == "yes"), problem: (.[6:] | join("|") | n)}
+             | . + {earlierPassphrase: (.problem == null and .own and .generation != null and .generation < $gen)})),
+         withoutCopy: ($without | split(" ") | map(select(. != ""))), kept: ($kept | n),
+         exported: null, problem: null}'
 }
 
 # backup_list: the pre-update backups as JSON for cmd_status: those the
@@ -1008,21 +1143,25 @@ cmd_status() {
 # backups on the system disk no record names, taken by a release that kept
 # none.
 backup_list() {
-    local list='[]' rec d keep taken epoch after problem pending_since dir
+    local list='[]' rec d keep taken epoch after problem pending_since dir hold
     keep=$(keep_period)
+    # E20: kept past its period while a recovery passphrase is set.
+    hold=$(recovery_hold "$backups")
     for rec in "$backups"/*; do
         [ -f "$rec" ] || continue
         d=${rec##*/}
         taken=$(record_field TAKEN "$rec")
         after=''
-        if epoch=$(date -d "$taken" +%s 2>/dev/null); then after=$(date -u -d "@$((epoch + keep * 86400))" +%FT%TZ); fi
+        if [ "$d" != "$hold" ] && epoch=$(date -d "$taken" +%s 2>/dev/null); then after=$(date -u -d "@$((epoch + keep * 86400))" +%FT%TZ); fi
         problem=$(readable "$d")
         pending_since=$(record_field DELETE_PENDING "$rec")
         list=$(jq -c --arg of "$d" --arg location "$(record_field LOCATION "$rec")" --arg disk "$(record_field UUID "$rec")" \
-            --arg taken "$taken" --arg after "$after" --arg problem "$problem" --arg pending "$pending_since" '
+            --arg taken "$taken" --arg after "$after" --arg problem "$problem" --arg pending "$pending_since" \
+            --argjson kept "$([ "$d" = "$hold" ] && echo true || echo false)" '
             def n: if . == "" then null else . end;
             . + [{of: $of, location: $location, disk: ($disk | n), taken: ($taken | n), checksum: true,
-                  deleteAfter: ($after | n), problem: ($problem | n), deletionPending: ($pending | n)}]' <<<"$list")
+                  deleteAfter: ($after | n), problem: ($problem | n), deletionPending: ($pending | n)}
+                 + (if $kept then {keptForRecovery: true} else {} end)]' <<<"$list")
     done
     for dir in "$state"/backup/*/; do
         [ -d "$dir" ] || continue
@@ -1350,6 +1489,9 @@ cmd_guard() {
         fi
         printf '%s %s checking\n' "$from" "$booted" >"$state/pending"
         sync "$state/pending"
+        # E20: the recovery copy beside a backup on the backup disk; it
+        # never stops the update (R2).
+        recovery_beside "$from" || true
     elif [ -n "${from-}" ]; then
         rm -f "$state/pending"
         log guard cleared "the activation of $(short "$to") did not take place" "$from" "$to"
@@ -1544,7 +1686,7 @@ check_health() {
 # that did not complete) is deleted at any location that is available, once
 # its directory is older than that period.
 cleanup() {
-    local keep now protect rec d loc epoch problem base listed aged
+    local keep now protect rec d loc epoch problem base listed aged hold
     # Under the lock of the update actions, so that no rollback or activation
     # relies on a backup that is being deleted; fetch takes it before.
     if ! update_lock; then
@@ -1554,10 +1696,14 @@ cleanup() {
     keep=$(keep_period)
     now=$(date +%s)
     read -r protect _ <<<"$(pending)" || true
+    # E20, D4: while a recovery passphrase is set, the newest backup on the
+    # backup disk stays past its period, so that a recovery has a database.
+    hold=$(recovery_hold "$backups")
     for rec in "$backups"/*; do
         [ -f "$rec" ] || continue
         d=${rec##*/}
         [ "$d" != "${protect-}" ] || continue
+        [ "$d" != "$hold" ] || continue
         epoch=$(date -d "$(record_field TAKEN "$rec")" +%s 2>/dev/null) || epoch=
         cleanup_due "$epoch" "$keep" "$now" || continue
         loc=$(record_field LOCATION "$rec")
@@ -1591,6 +1737,9 @@ cleanup() {
             # backups (cp -a keeps their age) before their records say
             # where they are now (E17).
             if switch_unsettled && [[ " $(data_disk_switch_field BACKUPS) " == *" $d "* ]]; then continue; fi
+            # E20 (B3): beside it lies another installation's recovery copy;
+            # the backup may be all a recovery on new hardware has.
+            if [ "$loc" = backup-disk ] && recovery_kept_beside "$d"; then continue; fi
             # The age is read with find's exit status (list): a directory
             # whose age could not be read is kept, as before, and now said
             # (#169).
@@ -1606,6 +1755,9 @@ cleanup() {
             fi
         done
     done
+    if recovery_ready && [ "$(location_state backup-disk)" = ok ] && [ -z "$(recovery_dir_problem)" ] && [ -d "$(recovery_dir)" ]; then
+        recovery_orphans
+    fi
     if [ "$(data_disk_move_field STATE)" = verified ]; then
         "$disks_tool" cleanup "$keep" ||
             log cleanup error "the copy on the system disk of the data moved onto the data disk kp-data could not be deleted; it is tried again at the next run (see /var/lib/kamerplanter/disks/log.jsonl)"

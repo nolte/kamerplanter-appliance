@@ -21,7 +21,7 @@ With a data disk, the system and your data have separate lives: you can reinstal
 |---|---|
 | System disk | The operating system; the update record and its state in `/var/lib/kamerplanter/update/`; the disk records and the stored keys in `/var/lib/kamerplanter/disks/`; once you set a [recovery passphrase](#recovering-after-a-lost-data-disk), its record `recovery.env` there: the public key and the private key locked with the passphrase, never the passphrase itself |
 | Data disk `kp-data` | `/etc/kamerplanter/` (your file `kamerplanter.env` and `secrets.env`); the records in `/var/lib/kamerplanter/pinned/`; the ArangoDB and Valkey volumes; the release marker; after a move, the file `move-id`; pre-update backups when no backup disk takes them |
-| Backup disk `kp-backup` | Pre-update backups |
+| Backup disk `kp-backup` | Pre-update backups in `update-backup/`; once you set a [recovery passphrase](#recovering-after-a-lost-data-disk), [recovery copies](#recovery-copies-on-the-backup-disk) in `recovery/` beside it: the configuration, the secrets, and the pins locked with the recovery key |
 
 The paths stay the same with a data disk. The appliance mounts it at `/var/mnt/kamerplanter-data` and binds its directories onto `/etc/kamerplanter`, `/var/lib/kamerplanter/pinned`, and the two volumes, so you keep editing `/etc/kamerplanter/kamerplanter.env` as before. The backup disk is mounted at `/var/mnt/kamerplanter-backup`. Both are mounted `nosuid,nodev,noexec`, after a file system check, before any Kamerplanter service starts.
 
@@ -104,7 +104,14 @@ backup disk: not set up
 recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
 ```
 
-The last line says whether a [recovery passphrase](#recovering-after-a-lost-data-disk) is set. Once it is, it reads `recovery: passphrase set on` and the time.
+The last line says whether a [recovery passphrase](#recovering-after-a-lost-data-disk) is set. Once it is, it reads `recovery: passphrase set on` and the time, followed by the [recovery copies](#recovery-copies-on-the-backup-disk) on the backup disk:
+
+```text
+recovery: passphrase set on 2026-12-06T10:02:11Z
+  key generation 1
+  copies: in /var/mnt/kamerplanter-backup/recovery
+  current.kpr: the configuration and pins, written 2026-12-06T10:02:14Z
+```
 
 After a [switch to another disk](#switching-the-data-disk), the data disk's entry also shows the state of the switch, its move ID, and each former disk:
 
@@ -228,9 +235,9 @@ A missing backup disk stops nothing: the pre-update backup goes to the next loca
 
 ## Recovering after a lost data disk
 
-A data disk can fail or get lost. What it holds goes with it: your file `kamerplanter.env`, the generated secrets in `secrets.env`, and the records in `/var/lib/kamerplanter/pinned/`. The backup disk holds only the database copies taken before updates, and a database restored without its secrets is of little use: its encrypted fields stay unreadable. So today an appliance whose data disk is lost can't be brought back as it was.
+A data disk can fail or get lost. What it holds goes with it: your file `kamerplanter.env`, the generated secrets in `secrets.env`, and the records in `/var/lib/kamerplanter/pinned/`. The backup disk holds only the database copies taken before updates, and a database restored without its secrets is of little use: its encrypted fields stay unreadable. Without more, an appliance whose data disk is lost can't be brought back as it was.
 
-A **recovery passphrase** is the first step towards changing that. It's the one secret that the appliance never keeps, and that a recovery needs. This release lets you set it; copies of the configuration and secrets locked with it, and recovering from them, aren't part of this release. Full recovery is planned for later releases. Until a passphrase is set, `disks status` and `kamerplanter-update status` show:
+A **recovery passphrase** changes that. It's the one secret that the appliance never keeps, and that a recovery needs. Once it's set, the appliance keeps [copies of the configuration, the secrets, and the pins](#recovery-copies-on-the-backup-disk) on the backup disk, locked so that the passphrase alone opens them. A command that restores an appliance from them, and an export of a copy to keep off the appliance, are planned for later releases. Until a passphrase is set, `disks status` and `kamerplanter-update status` show:
 
 ```text
 recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
@@ -252,7 +259,29 @@ The command asks for the passphrase twice, without showing it. It needs at least
 
 The appliance then creates a new key pair and locks the private key with your passphrase, in the standard format of the tool [age](https://age-encryption.org), so that `age -d` on any machine opens it with the passphrase alone. Before it keeps anything, it checks that the passphrase opens the key again and that the key matches. It keeps the public key and the locked private key in `/var/lib/kamerplanter/disks/recovery.env` on the system disk, readable by root only, and never the passphrase or the unlocked key. Locking and checking take a few seconds and about 256 MiB of memory.
 
-The passphrase can't be changed in this release: a second `disks recovery set` is refused and changes nothing.
+With a backup disk set up, the command then writes the first [recovery copy](#recovery-copies-on-the-backup-disk), `current.kpr`. Without one, or with an unencrypted backup disk beside an encrypted data disk, it says that no copy goes onto a backup disk and that one kept off the appliance is needed instead.
+
+### Changing the passphrase
+
+Run `disks recovery set` again. It first asks for the current passphrase:
+
+- **You have it:** enter it, then the new one (twice on a terminal). The key pair stays the same; only its lock changes. The appliance rewrites the header of each of its recovery copies with the key locked by the new passphrase, leaves their content as it was, checks each one, and only then records the new passphrase. Afterwards every copy on the backup disk opens with the new passphrase and no longer with the old one.
+- **You don't have it:** press Enter on the empty line. The command explains what follows and asks `Replace the recovery key? [y/N]`; answer `y`, then enter the new passphrase. The appliance creates a new key pair, deletes its recovery copies under the old key (copies another installation left on the disk stay), and writes a new `current.kpr`. The pre-update backups taken before lose their copy. A passphrase that doesn't open the key counts as not having it.
+
+Without a terminal, give the lines on standard input in that order: the current passphrase (or an empty line), then `y` if you don't have it, then the new passphrase. Each change counts up the key generation in `disks status`, which from then on also says `files kept off the appliance from before … open with the earlier passphrase, set on …`: a file you copied off the appliance keeps the lock it was written with. If the command can't rewrite or delete a copy, it names it and exits with status 1; the passphrase is changed all the same, and `disks status` marks that copy `opens with an earlier passphrase only`. If it stops before it recorded the new passphrase, the copies it rewrote already open only with the new one: run it again with the earlier passphrase as the current one.
+
+### Recovery copies on the backup disk
+
+While a recovery passphrase is set and a backup disk is set up, the backup disk holds, in `recovery/` at its top, beside `update-backup/`:
+
+- `current.kpr`, the configuration in `/etc/kamerplanter/` (your file `kamerplanter.env` and `secrets.env`) and the records in `/var/lib/kamerplanter/pinned/` as they are now;
+- one `<backup>.kpr` beside each pre-update backup on the disk, with the same as it was when the backup was taken, and the backup's record and checksums, which are otherwise kept only on the system disk. It's deleted with the backup.
+
+Each copy is locked to the public key of the recovery passphrase and carries the private key locked with the passphrase, so that the passphrase alone opens it, also on another machine. It's a short text header (which appliance wrote it, when, beside which backup) followed by a file in the format of [age](https://age-encryption.org): the header's `WRAPPED` line holds the locked private key, which `age -d` opens with the passphrase, and that key opens the rest, a tar archive. The appliance never writes the contents of a copy to a file unlocked, and never shows or writes out the public key.
+
+`current.kpr` is written by `disks recovery set`, each time the backup disk is started, and after each check of the configuration, also after `systemctl restart kamerplanter.target`, and each time only when the configuration or the pins changed, the backup disk is another one, or the passphrase changed. A copy is replaced in one step, never left half written. With an encrypted data disk, an unencrypted backup disk gets no copy, as it gets no backup. A copy that can't be written never stops a start or an update: `disks status` and `kamerplanter-update status` show when and why the last one failed, and which pre-update backup on the backup disk has no copy beside it.
+
+While a passphrase is set, the newest pre-update backup on the backup disk is kept past the usual period until a newer one is taken there, so that a recovery has a database (see [Updates and rollback](updates.md#where-the-backup-goes)). Copies that another installation left on the disk are shown as such and never changed or deleted, nor is a backup beside one of them.
 
 ### What to keep, and what is lost without it
 
@@ -261,7 +290,7 @@ Keep these off the appliance, for example in a password manager:
 - **The recovery passphrase.** The appliance doesn't store it, and nobody can reset it. If you forget it, nothing locked with it can be opened again, and the appliance is in the same position as without a passphrase.
 - **The key of an encrypted backup disk**, if you [encrypted](#encryption) one. The appliance keeps that key on the system disk; on new hardware the backup disk only opens with your own copy of it.
 
-Without a recovery passphrase, or without these copies, a lost data disk takes the configuration, the secrets, and the pins with it. You keep only what the backup disk holds, the database copies taken before updates, and their encrypted fields can't be read without the secrets.
+Without a recovery passphrase, or without a backup disk that holds the [recovery copies](#recovery-copies-on-the-backup-disk), a lost data disk takes the configuration, the secrets, and the pins with it. You keep only the database copies taken before updates, and their encrypted fields can't be read without the secrets.
 
 ## An older release on a newer data disk
 
@@ -308,7 +337,7 @@ Unlocking takes time: about 3 seconds on 2 virtual CPUs, longer on small hardwar
 
 ## Where the pre-update backup goes
 
-The backup goes to the backup disk, else to the data disk, else to the system disk. When a location is missing, too small, or not usable, the next one takes the backup, and the update record says which one and why. See [Updates and rollback](updates.md#where-the-backup-goes).
+The backup goes to the backup disk, else to the data disk, else to the system disk. When a location is missing, too small, or not usable, the next one takes the backup, and the update record says which one and why. While a recovery passphrase is set, a backup on the backup disk gets a [recovery copy](#recovery-copies-on-the-backup-disk) beside it, and the newest one there is kept until a newer one is taken. See [Updates and rollback](updates.md#where-the-backup-goes).
 
 ## Provisioning
 
@@ -345,7 +374,7 @@ Deleted files may remain readable on the medium, also the copy on the system dis
     /usr/libexec/kamerplanter/disks retire backup
     ```
 
-    This unmounts the backup disk (and closes it, when it's encrypted) while the services keep running, then deletes its naming in `/var/lib/kamerplanter/disks/naming.env`, its record `/var/lib/kamerplanter/disks/backup.env`, its stored key, and the update tool's records of the pre-update backups on it. With each of those records it also deletes a directory of the same name in `/var/lib/kamerplanter/update/backup/` on the system disk, an older copy that no record names any more: a return to that version, also by an older release, would otherwise restore that copy in place of the backup on the disk. The next pre-update backup goes to the next location that may take it (`kamerplanter-update status` shows which). The disk itself is left as it is; unplug it, or wipe it before it leaves your hands. Backups on that disk can no longer be restored, and `kamerplanter-update rollback` to a version whose backup was on it is refused afterwards.
+    This unmounts the backup disk (and closes it, when it's encrypted) while the services keep running, then deletes its naming in `/var/lib/kamerplanter/disks/naming.env`, its record `/var/lib/kamerplanter/disks/backup.env`, its stored key, and the update tool's records of the pre-update backups on it. With each of those records it also deletes a directory of the same name in `/var/lib/kamerplanter/update/backup/` on the system disk, an older copy that no record names any more: a return to that version, also by an older release, would otherwise restore that copy in place of the backup on the disk. The next pre-update backup goes to the next location that may take it (`kamerplanter-update status` shows which). The disk itself is left as it is, its [recovery copies](#recovery-copies-on-the-backup-disk) included, which open with your recovery passphrase; unplug it, or wipe it before it leaves your hands. Backups on that disk can no longer be restored, and `kamerplanter-update rollback` to a version whose backup was on it is refused afterwards.
 
     The command changes nothing and says why when:
 
@@ -387,5 +416,11 @@ The appliance closes what it can, but some risks stay with the design or with th
 **An old copy of the encrypted disk is accepted.** LUKS2 as the appliance sets it up encrypts, but doesn't detect when the content is replaced as a whole. Someone with physical access who copied the encrypted disk earlier can write that copy back. It opens with the stored key, under the same UUID, and the appliance uses the older database, secrets, and release marker it holds. **What to do:** keep the machine and its disks physically secure, and check the data after the appliance was out of your hands.
 
 **A disk is recognised by a file on it.** Whether a disk is the target of this appliance's last move that never completed is read from the `move-id` on it. A disk that was such a target and was then used elsewhere without being formatted keeps that file, and is emptied when you name it here again. On an unencrypted disk anyone who knows both IDs can write the file. If `/var/lib/kamerplanter/disks/appliance-id` is lost, every earlier target counts as another appliance's, and only the force empties it. **What to do:** before you name a disk again after a failed move, check what it holds; format a disk before you use it elsewhere.
+
+**Whoever has the system disk can forge a recovery copy.** A recovery copy is encrypted to a public key, and the appliance keeps that key, with the locked private key, on the system disk; age doesn't prove who wrote a file. Whoever can read the system disk can write a file that opens with your passphrase and holds their own configuration and secrets. **What to do:** restore only from copies on a backup disk you kept secure, and look at what a copy holds before you use it.
+
+**The backup disk and the passphrase together open the secrets.** Anyone who has the backup disk and learns or guesses your passphrase can read the configuration and the secrets in its copies. The lock is slow to try passphrases against, but a short or common passphrase can still be guessed. **What to do:** use a long passphrase of several words that you use nowhere else, and [encrypt](#encryption) a backup disk that can leave the premises.
+
+**A forgotten passphrase can't be recovered.** Nothing on the appliance or the backup disk opens a copy without it. **What to do:** keep it off the appliance, for example in a password manager. If it's lost, [change it without the current one](#changing-the-passphrase): the old copies are deleted and new ones written under a new key.
 
 **The key lies on the system disk.** The appliance keeps the key of an encrypted disk in plain text on the system disk and doesn't seal it in the TPM, so whoever has the whole machine, or the system disk and the data disk, can open the data disk. See [What encryption protects against](#encryption). **What to do:** treat the system disk as holding the key; keep your own copy of the key off the appliance, and protect the machine as a whole.
