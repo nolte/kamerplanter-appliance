@@ -3,7 +3,7 @@ title: Verifying a download
 audience: [self-hoster, maintainer]
 content_mode: how-to
 track: user-docs
-last_updated: 2026-11-22
+last_updated: 2026-12-06
 ---
 
 # Verifying a download
@@ -28,18 +28,6 @@ Releases of this repository are immutable. This confirms that the file is exactl
 gh release verify-asset v0.1.0 kamerplanter-appliance-v0.1.0-x86_64.raw.xz --repo nolte/kamerplanter-appliance
 ```
 
-The build provenance recorded at release time can be checked as well:
-
-```bash
-gh attestation verify kamerplanter-appliance-v0.1.0-x86_64.raw.xz \
-  --repo nolte/kamerplanter-appliance \
-  --cert-identity "https://github.com/nolte/kamerplanter-appliance/.github/workflows/release-publish.yml@refs/heads/develop" \
-  --cert-oidc-issuer https://token.actions.githubusercontent.com \
-  --source-ref refs/heads/develop --deny-self-hosted-runners
-```
-
-`--cert-identity` compares the whole signer identity, workflow and branch. `--signer-workflow` only checks that the identity starts with the given value, so it would also accept another workflow whose path begins the same way, and any ref of the workflow.
-
 ## With cosign, without a GitHub account
 
 Verify the signed `SHA256SUMS` of the release, then check the image against it. `SHA256SUMS` lists the image under its versioned name, so an image of another release fails the second step:
@@ -47,11 +35,13 @@ Verify the signed `SHA256SUMS` of the release, then check the image against it. 
 ```bash
 cosign verify-blob \
   --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity "https://github.com/nolte/kamerplanter-appliance/.github/workflows/release-publish.yml@refs/heads/develop" \
+  --certificate-identity "{% include "../../../.github/scripts/release-signer-identity.txt" trailing-newlines=false %}" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
+
+`--certificate-identity` compares the whole signer identity, workflow and branch, with the one this repository keeps for its release workflow. A pattern given with `--certificate-identity-regexp` would also accept another workflow whose path begins the same way, or another branch.
 
 `SHA256SUMS` does not list the signature bundles: they are created after it and carry their own integrity.
 
@@ -68,7 +58,7 @@ Installed appliances update from `ghcr.io/nolte/kamerplanter-appliance`. Each re
 
 ```bash
 cosign verify ghcr.io/nolte/kamerplanter-appliance@sha256:<digest> \
-  --certificate-identity "https://github.com/nolte/kamerplanter-appliance/.github/workflows/release-publish.yml@refs/heads/develop" \
+  --certificate-identity "{% include "../../../.github/scripts/release-signer-identity.txt" trailing-newlines=false %}" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

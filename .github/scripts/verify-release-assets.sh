@@ -2,25 +2,24 @@
 # Verifies the files of a release in the current directory the way a user
 # does (docs/en/references/verify.md), against the identity of this
 # repository's release workflow on develop: SHA256SUMS against its files, the
-# keyless signature and the build provenance of the disk images and of
-# SHA256SUMS, and the keyless signature of the system image.
+# keyless cosign signature of the disk images and of SHA256SUMS, and the
+# keyless signature of the system image.
 #
 # release-publish.yml calls it before it attaches freshly built files and
 # before it reuses files a draft already carries, so both paths pass the same
 # checks.
 #
-# Every check pins the signer to the exact identity below. `gh attestation
-# verify --signer-workflow` would not: it matches its value as the regular
-# expression ^https://github.com/<value>, without an end anchor and with its
-# dots unescaped, so a workflow whose path merely starts with
-# release-publish.yml, or any ref of it, would pass; --cert-identity compares
-# the certificate's whole SubjectAlternativeName instead. File arguments
-# follow `--`, so a file name cannot be read as an option.
+# The signer identity comes from release-signer-identity.txt next to this
+# script, the one place it is kept (#2): docs/{en,de}/references/verify.md
+# include the same file. Every check pins the signer to that exact identity
+# with --certificate-identity, which compares the certificate's whole
+# SubjectAlternativeName (workflow path and ref), and to GitHub's token
+# issuer. File arguments follow `--`, so a file name cannot be read as an
+# option.
 #
 # Usage: verify-release-assets.sh <system-image-ref@sha256:digest>
-# Environment: GH_REPO (owner/name), GH_TOKEN.
-# tests/unit/release-assets.sh runs it on every pull request, with cosign and
-# gh replaced by stubs.
+# tests/unit/release-assets.sh runs it on every pull request, with cosign
+# replaced by a stub.
 set -euo pipefail
 
 if [ $# -ne 1 ]; then
@@ -28,9 +27,13 @@ if [ $# -ne 1 ]; then
   exit 2
 fi
 image_ref=$1
-: "${GH_REPO:?GH_REPO is not set}"
 
-identity="https://github.com/$GH_REPO/.github/workflows/release-publish.yml@refs/heads/develop"
+identity_file=$(dirname -- "${BASH_SOURCE[0]}")/release-signer-identity.txt
+identity=$(cat -- "$identity_file") || { echo "::error::cannot read $identity_file"; exit 1; }
+if [[ ! $identity =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@refs/heads/[A-Za-z0-9_./-]+$ ]]; then
+  printf '::error::%s does not hold one workflow identity: %q\n' "$identity_file" "$identity"
+  exit 1
+fi
 issuer=https://token.actions.githubusercontent.com
 
 cosign verify --certificate-identity "$identity" \
@@ -45,10 +48,6 @@ for file in "${disks[@]}" SHA256SUMS; do
   cosign verify-blob --bundle "$file.sigstore.json" \
     --certificate-identity "$identity" \
     --certificate-oidc-issuer "$issuer" \
-    -- "$file"
-  gh attestation verify --repo "$GH_REPO" \
-    --cert-identity "$identity" --cert-oidc-issuer "$issuer" \
-    --source-ref refs/heads/develop --deny-self-hosted-runners \
     -- "$file"
 done
 # Only now that SHA256SUMS is known to be this workflow's own.

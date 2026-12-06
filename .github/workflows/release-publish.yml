@@ -23,28 +23,37 @@ on:
 #   prepare  cheap checks first: dispatched on develop, the tag is well-formed
 #            and an open draft, and either the draft has no assets yet or
 #            they were built from the commit develop is at now; reused assets
-#            pass the same signature, provenance and checksum checks as
-#            freshly built ones (.github/scripts/verify-release-assets.sh)
+#            pass the same signature and checksum checks as freshly built
+#            ones (.github/scripts/verify-release-assets.sh)
 #   disk     builds the disk image from exactly that commit (skipped when the
 #            draft already carries it, because a rebuild is not bit-identical);
 #            outside a dry run it first pushes the system image to ghcr.io
 #            under the tag, signed with the appliances' update key
 #   assets   signs the disk image, SHA256SUMS and the system image keylessly
-#            with this workflow's identity, records build provenance, verifies
-#            all of it, and attaches disk image, checksums, signature bundles,
+#            with this workflow's identity (cosign; the certificate names the
+#            repository, this workflow and the commit), verifies all of it,
+#            and attaches disk image, checksums, signature bundles,
 #            the system image reference and the source commit to the
 #            still-draft release; publishing makes the release immutable
 #            (enabled for this repository) and cascades at once to
 #            release-cd-refresh-master.yml and release-cd-deliver-docs.yml
-#   current  confirms develop has not moved while the image was built, so the
-#            tag the reusable creates on develop matches the attached image,
-#            and that the draft carries exactly the assets prepare or assets
+#   current  confirms develop has not moved while the image was built, and
+#            that the draft carries exactly the assets prepare or assets
 #            verified, by name and digest, so nothing added or replaced on the
 #            draft since is published unverified
-#   publish  the reusable
+#   publish  the reusable, given the built commit as expected-target-sha: it
+#            refuses to publish when the draft's target no longer resolves to
+#            that commit, and pins the target to it in the same edit that
+#            flips the draft, so the tag lands on the commit that was built
+#            even when develop moves after current (#2)
 #   channel  moves the release channel `:stable`, which installed appliances
 #            update from, to the published system image; nothing reaches an
 #            appliance before its release is published
+#
+# The signer identity every check pins, and that docs/*/references/verify.md
+# shows, is kept in one file: .github/scripts/release-signer-identity.txt. It
+# names this workflow's path and the branch prepare requires; renaming either
+# means changing that file in the same pull request.
 #
 # When `vars.PORTFOLIO_APP_ID` is set, the reusable mints a short-lived
 # GitHub-App installation token from `secrets.PORTFOLIO_APP_PRIVATE_KEY` and
@@ -58,6 +67,13 @@ permissions:
 
 # One release run per tag at a time, never cancelled in flight. The group name
 # differs from the reusable's own group, so the two cannot block each other.
+#
+# Accepted limit (#2): GitHub keeps at most one pending run per concurrency
+# group. A third run that queues into a group, here or in the reusable's
+# `release-publish` group or in disk-image.yml's group for the same version,
+# cancels the pending one, also with cancel-in-progress: false. The dropped
+# run shows as cancelled and did nothing; dispatch it again once the running
+# one has ended. Nothing in this repository can prevent it.
 concurrency:
   group: release-publish-${{ inputs.tag }}
   cancel-in-progress: false
@@ -68,12 +84,11 @@ jobs:
     runs-on: ubuntu-latest
     # Reusing a draft's assets downloads them (each under 2 GiB) to verify them.
     timeout-minutes: 20
-    # Draft releases are only visible to a token with write access;
-    # attestations are read to verify reused assets. The system image is
-    # public (docs/en/references/verify.md), so verifying it needs no login.
+    # Draft releases are only visible to a token with write access. The
+    # system image is public (docs/en/references/verify.md), so verifying it
+    # needs no login.
     permissions:
       contents: write
-      attestations: read
     outputs:
       commit: ${{ steps.check.outputs.commit }}
       build: ${{ steps.check.outputs.build }}
@@ -143,8 +158,8 @@ jobs:
 
       # A file with the right name is not enough: a stale or foreign asset
       # would be published. The reused files must carry this workflow's
-      # signatures and provenance and match the signed SHA256SUMS, and the
-      # draft must carry nothing else.
+      # signatures and match the signed SHA256SUMS, and the draft must carry
+      # nothing else.
       - name: Verify the reused assets
         id: verify
         if: steps.check.outputs.build == 'false'
@@ -212,11 +227,10 @@ jobs:
     needs: [prepare, disk]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # id-token and attestations only here: this is the one job that signs.
+    # id-token only here: this is the one job that signs.
     permissions:
       contents: write
       id-token: write
-      attestations: write
       packages: write
     # Serialises two dispatches of the same tag without touching the
     # reusable's own group; an upload in flight is never cut off.
@@ -303,21 +317,11 @@ jobs:
           cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
           cosign sign --yes "$REF"
 
-      - name: Record build provenance
-        if: ${{ !inputs.dry_run }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/*.raw.xz
-            dist/SHA256SUMS
-
       # The same checks a user runs, before anything is attached.
-      - name: Verify signatures and provenance
+      - name: Verify signatures
         if: ${{ !inputs.dry_run }}
         working-directory: dist
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
           REF: ghcr.io/${{ github.repository }}@${{ needs.disk.outputs.image-digest }}
         run: |
           set -euo pipefail
@@ -383,9 +387,10 @@ jobs:
             echo "::error::develop moved from $COMMIT to $head while the image was built; delete the assets from the draft and dispatch again"
             exit 1
           fi
-          # A merge between this check and the reusable creating the tag on
-          # develop is not caught; the window is the start-up time of the
-          # publish job.
+          # A merge after this check no longer moves the tag: publish passes
+          # the built commit to the reusable as expected-target-sha, which
+          # refuses a draft whose target has moved and pins the target to the
+          # built commit when it flips the draft.
 
       # prepare or assets verified the files, then attached or reused them;
       # until the release is published, anyone with write access can still
@@ -435,7 +440,8 @@ jobs:
           printf '%s\n' "$actual"
 
   publish:
-    needs: current
+    # prepare for the built commit, which becomes expected-target-sha.
+    needs: [prepare, current]
     # Skipped jobs earlier in the chain (the reuse path) would otherwise skip
     # this job as well.
     if: ${{ !cancelled() && needs.current.result == 'success' }}
@@ -444,6 +450,12 @@ jobs:
       tag: ${{ inputs.tag }}
       dry_run: ${{ inputs.dry_run }}
       app-id: ${{ vars.PORTFOLIO_APP_ID }}
+      # The tag lands on the commit the attached image was built from (#2).
+      # The reusable checks the draft's target against it after resolving
+      # the draft and right before the flip, then pins the target to it in
+      # the flip's own edit; auto-align, which would move the target, stays
+      # off (its default), as the reusable requires.
+      expected-target-sha: ${{ needs.prepare.outputs.commit }}
     secrets:
       token: ${{ secrets.GITHUB_TOKEN }}
       app-private-key: ${{ secrets.PORTFOLIO_APP_PRIVATE_KEY }}
