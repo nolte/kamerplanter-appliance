@@ -51,6 +51,8 @@ if [ -z "$real_age" ] || [ -z "$real_keygen" ] || [ -z "$real_python" ]; then
 fi
 echo "age $("$real_age" --version 2>&1)"
 helper=$root/image/rootfs/usr/lib/kamerplanter/age-passphrase.py
+# Every call of env.sh's age_passphrase in this file runs the helper of the tree.
+age_passphrase_helper=$helper
 # The passphrase of the cases; the other passphrases below differ from it.
 PASS='correct horse battery staple 42'
 WRONG='a wrong passphrase of some length'
@@ -59,7 +61,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 # Every age, age-keygen and python3 the code under test runs is one of these:
-# each notes its arguments and its environment in calls.log, then runs the
+# each notes its arguments and its environment in env.log, then runs the
 # real one. With BREAK_ROUND_TRIP set, age -r encrypts to another, fresh key,
 # so that the round trip fails (U3).
 mkdir -p "$work/bin"
@@ -71,7 +73,10 @@ for tool in age age-keygen python3; do
     esac
     cat >"$work/bin/$tool" <<EOF
 #!/bin/bash
-{ printf 'ARGV %s' "$tool"; printf ' %s' "\$@"; echo; env | sed 's/^/ENV /'; } >>"$work/calls.log"
+# One write per line: age-keygen and python3 run at once in one pipe, and
+# their notes must not interleave inside a line.
+printf 'ARGV %s%s\n' "$tool" "\$(printf ' %s' "\$@")" >>"$work/calls.log"
+env | sed 's/^/ENV /' >>"$work/env.log"
 if [ "$tool" = age ] && [ -n "\${BREAK_ROUND_TRIP-}" ] && [ "\${1-}" = -r ]; then
     exec "$real" -r "\$("$real_keygen" 2>/dev/null | "$real_keygen" -y)"
 fi
