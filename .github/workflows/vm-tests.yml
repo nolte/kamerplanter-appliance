@@ -681,7 +681,12 @@ jobs:
   # first-reuse and move continue on the running VM of none; replace, missing, downgrade and backup
   # need the data disk and the login of data, and retire the backup disk of
   # backup. downgrade boots the development
-  # disk of the build job.
+  # disk of the build job. switch, fallback, reuse and refuse switch the data
+  # disk of data from disk to disk, one after the other; luks-switch that of
+  # luks; older switches it, then boots a release whose scripts know data
+  # disks but not the switch (the variant pre-switch, its scripts fetched
+  # below) on the disks the switch left. A chain stays within the job's 120
+  # minutes: the switch chain waits out one health check of 4 minutes (d11).
   data-disk:
     name: data-disk (${{ matrix.name }})
     needs: build
@@ -709,7 +714,15 @@ jobs:
             dev-disk: true
           - name: luks
             id: luks
-            steps: build none luks
+            steps: build none luks luks-switch
+            dev-disk: false
+          - name: switch
+            id: switch
+            steps: build none data switch fallback reuse refuse
+            dev-disk: false
+          - name: older release
+            id: older
+            steps: build none data older
             dev-disk: false
     steps:
       # The consent again, right after the build (#180); the comment above
@@ -802,6 +815,27 @@ jobs:
           rm -f .build/ci/tools.tar.zst .build/ci/system-image.tar
           df -h /
 
+      # d16: the scripts of the last release before the switch of the data
+      # disk (develop at #235), which know data disks but not the switch; the
+      # variant pre-switch puts them on the image under test, so that the
+      # rest of the system is the one the data disk was set up by.
+      - name: Fetch the scripts of the release before the switch
+        if: matrix.id == 'older'
+        env:
+          PRE_SWITCH: 8433a8d3a820811b82332e81011eebc0c29dc9d9
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$PRE_SWITCH"
+          dir=.build/data-disk/pre-switch/rootfs
+          for f in usr/libexec/kamerplanter/disks usr/bin/kamerplanter-update \
+              usr/lib/kamerplanter/env.sh usr/lib/kamerplanter/features; do
+            install -d "$dir/${f%/*}"
+            git show "$PRE_SWITCH:image/rootfs/$f" >"$dir/$f"
+          done
+          chmod 0755 "$dir/usr/libexec/kamerplanter/disks" "$dir/usr/bin/kamerplanter-update"
+          chmod 0644 "$dir/usr/lib/kamerplanter/env.sh" "$dir/usr/lib/kamerplanter/features"
+          ! grep -qx data-disk-switch "$dir/usr/lib/kamerplanter/features"
+
       - name: Run the data-disk tests
         env:
           STEPS: ${{ matrix.steps }}
@@ -827,6 +861,8 @@ jobs:
             .build/boot/*.avc*.txt
             .build/boot/*.console.txt
             .build/boot/*.disk.log
+            .build/boot/*.status.txt
+            .build/boot/*.switch-log.txt
           if-no-files-found: warn
           retention-days: 14
 

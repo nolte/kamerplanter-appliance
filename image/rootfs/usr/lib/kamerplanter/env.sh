@@ -289,6 +289,76 @@ record_field() {
     sed -n "s/^$1=//p" -- "$2" | tail -n1
 }
 
+# record_set FILE KEY=VALUE...: sets the KEYs in the record FILE, the other
+# lines kept, durably: a reader sees the old or the new record. Newlines in a
+# VALUE become spaces. Shared by the update tool (backup records) and the disk
+# service (the switch of the data disk re-points them).
+record_set() {
+    local file=$1 tmp pair names=()
+    shift
+    for pair in "$@"; do names+=("${pair%%=*}"); done
+    install -d -m 0700 "$(dirname "$file")" || return 1
+    tmp=$(mktemp "$file.XXXXXX") || return 1
+    if {
+        if [ -f "$file" ]; then grep -v -E "^($(IFS='|'; echo "${names[*]}"))=" -- "$file" || true; fi
+        for pair in "$@"; do printf '%s\n' "${pair//$'\n'/ }"; done
+    } >"$tmp" && sync "$tmp" && mv -fT -- "$tmp" "$file" && sync -f "$(dirname "$file")"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
+
+# recorded_sum RECORD: "FORMAT SUM", the checksum the backup of a backup
+# RECORD is verified with (spec/update-and-rollback/ D10; backup_checksums
+# below): full with the SHA256_FULL the record holds, else legacy with its
+# SHA256. A record of an earlier release holds only SHA256; one of this
+# release holds both, and an earlier release verifies SHA256 when it is
+# returned to. The disk service verifies a backup it moves with it as well.
+recorded_sum() {
+    local full
+    full=$(record_field SHA256_FULL "$1")
+    if [ -n "$full" ]; then
+        printf 'full %s' "$full"
+    else
+        printf 'legacy %s' "$(record_field SHA256 "$1")"
+    fi
+}
+
+# The switch of the data disk to another disk (spec/distribution-requirements/
+# E17), recorded on the system disk by the disk service
+# (/usr/libexec/kamerplanter/disks, `disks move data DISK`, which explains the
+# states). STATE is requested, copying, moved, verified, falling-back or
+# failed; the switch is unsettled from requested to falling-back, and the
+# update tool refuses to apply or return to a release meanwhile (E18).
+# former-disks lists the disks a switch left, one "UUID KIND MOVE_ID SINCE
+# RELABEL" per line: KIND former (the disk switched from) or target (the disk
+# of a switch that fell back), RELABEL done or pending (the label that keeps
+# it from being taken for the data disk is not written yet).
+data_disk_switch=/var/lib/kamerplanter/disks/switch.env
+data_disk_former=/var/lib/kamerplanter/disks/former-disks
+
+# data_disk_switch_field KEY: the value of KEY in the switch record; empty
+# when there is none.
+data_disk_switch_field() { record_field "$1" "$data_disk_switch"; }
+
+# switch_unsettled: whether a switch of the data disk is under way: its record
+# says requested, copying, moved or falling-back.
+switch_unsettled() {
+    case $(data_disk_switch_field STATE) in
+        requested | copying | moved | falling-back) return 0 ;;
+    esac
+    return 1
+}
+
+# relabel_pending: whether a disk a switch left still waits for its label
+# (former-disks, RELABEL pending): a release before the switch would take it
+# for the data disk.
+relabel_pending() {
+    [ -f "$data_disk_former" ] || return 1
+    awk '$5 == "pending" { found = 1 } END { exit !found }' -- "$data_disk_former"
+}
+
 # cleanup_due SINCE DAYS NOW: whether something kept for DAYS days
 # (UPDATE_BACKUP_KEEP_DAYS) from SINCE may be deleted at NOW, all in epoch
 # seconds: the system disk's copy of data moved onto the data disk, from the

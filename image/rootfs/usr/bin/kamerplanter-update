@@ -206,7 +206,7 @@ location_uuid() {
 }
 
 # location_state LOCATION: ok, not-set-up, missing, foreign or moving, as
-# backup_refusal takes it. A disk counts only mounted under the identity
+# backup_refusal takes it; moving also while the data disk is switched. A disk counts only mounted under the identity
 # recorded for it (spec/distribution-requirements/ E8), and answering.
 location_state() {
     case $1 in
@@ -230,9 +230,11 @@ location_state() {
             elif [ "$(mounted_uuid "$data_disk_mount")" != "$(location_uuid data-disk)" ]; then
                 echo foreign
             else
+                # A move onto the data disk, or a switch of it to another
+                # disk (E17), that is not settled yet.
                 case $(data_disk_move_field STATE) in
                     copying | moved | falling-back) echo moving ;;
-                    *) echo ok ;;
+                    *) if switch_unsettled; then echo moving; else echo ok; fi ;;
                 esac
             fi
             ;;
@@ -403,39 +405,6 @@ backup_possible() {
     return 1
 }
 
-# recorded_sum D: "FORMAT SUM", the checksum the backup of D is verified
-# with (D10; backup_checksums in /usr/lib/kamerplanter/env.sh): full with the
-# SHA256_FULL its record holds, else legacy with its SHA256. A record of an
-# earlier release holds only SHA256; one of this release holds both, and an
-# earlier release verifies SHA256 when it is returned to.
-recorded_sum() {
-    local full
-    full=$(record_field SHA256_FULL "$backups/$1")
-    if [ -n "$full" ]; then
-        printf 'full %s' "$full"
-    else
-        printf 'legacy %s' "$(record_field SHA256 "$backups/$1")"
-    fi
-}
-
-# write_record FILE KEY=VALUE...: sets the KEYs in the record FILE, the other
-# lines kept, durably: a reader sees the old or the new record.
-write_record() {
-    local file=$1 tmp pair keys=()
-    shift
-    for pair in "$@"; do keys+=("${pair%%=*}"); done
-    install -d -m 0700 "$(dirname "$file")" || return 1
-    tmp=$(mktemp "$file.XXXXXX") || return 1
-    if {
-        if [ -f "$file" ]; then grep -v -E "^($(IFS='|'; echo "${keys[*]}"))=" -- "$file" || true; fi
-        for pair in "$@"; do printf '%s\n' "${pair//$'\n'/ }"; done
-    } >"$tmp" && sync "$tmp" && mv -fT -- "$tmp" "$file" && sync -f "$(dirname "$file")"; then
-        return 0
-    fi
-    rm -f -- "$tmp"
-    return 1
-}
-
 # backup_dir D: the directory of the recorded backup of D; empty without a
 # record naming a known location.
 backup_dir() {
@@ -445,18 +414,25 @@ backup_dir() {
 }
 
 # readable D: why the recorded backup of D cannot be read now; empty when it
-# can (restore_problem, for the location and the disk the record names).
+# can (restore_problem, for the location and the disk the record names). Not
+# on the data disk while a switch of it is not settled.
 readable() {
     local rec=$backups/$1 loc
     loc=$(record_field LOCATION "$rec")
     backup_base "$loc" >/dev/null || { echo "its record names no known location (${loc:-none})"; return; }
+    # A switch of the data disk copies its backups and re-points their
+    # records (E17): until it is settled they are left alone.
+    if [ "$loc" = data-disk ] && switch_unsettled; then
+        echo "it is on the data disk, which is being switched to another disk"
+        return
+    fi
     restore_problem "$loc" "$(location_state "$loc")" "$(record_field UUID "$rec")" "$(location_uuid "$loc")"
 }
 
 # backup_problem D: why the recorded backup of D is not restored: it cannot
 # be read, it is no directory of its own (backup_entry_problem in
 # /usr/lib/kamerplanter/env.sh), its directory is gone, or it does not match
-# its checksum (D10, recorded_sum); empty when it may be restored.
+# its checksum (D10, recorded_sum there); empty when it may be restored.
 backup_problem() {
     local problem dir sum where loc format want
     problem=$(readable "$1")
@@ -467,7 +443,7 @@ backup_problem() {
     problem=$(backup_entry_problem "$loc" "$1")
     if [ -n "$problem" ]; then echo "it is not read on $where: $problem"; return; fi
     [ -d "$dir" ] || { echo "it is recorded on $where, but $dir is not there"; return; }
-    read -r format want <<<"$(recorded_sum "$1")"
+    read -r format want <<<"$(recorded_sum "$backups/$1")"
     if ! sum=$(backup_checksums "$format" "$dir" .); then
         echo "it cannot be read completely on $where ($dir)"
         return
@@ -503,7 +479,7 @@ write_backup() {
         copy_volumes "$volumes" "$dir" && backup_marker "$dir" && sums=$(backup_checksums both "$dir" .) &&
         read -r legacy full <<<"$sums" && [ -n "$full" ] &&
         sync -f "$dir" &&
-        write_record "$backups/$2" LOCATION="$1" UUID="$(location_uuid "$1")" SHA256="$legacy" \
+        record_set "$backups/$2" LOCATION="$1" UUID="$(location_uuid "$1")" SHA256="$legacy" \
             SHA256_FULL="$full" TAKEN="$(date -u +%FT%TZ)" TO="$3"; then
         return 0
     fi
@@ -888,6 +864,23 @@ cmd_status() {
              systemCopyDeleted: ($cleaned | n), failed: ($failed | n), reason: ($reason | n),
              namingIgnored: ($ignored | n)}')
     fi
+    # The switch of the data disk to another disk (E17), when one is
+    # recorded, and the disks switches left.
+    local switch=null
+    if [ -f "$data_disk_switch" ] || [ -f "$data_disk_former" ]; then
+        switch=$(jq -n --arg state "$(data_disk_switch_field STATE)" --arg disk "$(data_disk_switch_field TARGET)" \
+            --arg from "$(data_disk_switch_field FROM_UUID)" --arg to "$(data_disk_switch_field TO_UUID)" \
+            --arg requested "$(data_disk_switch_field REQUESTED)" --arg started "$(data_disk_switch_field STARTED)" \
+            --arg moved "$(data_disk_switch_field MOVED)" --arg verified "$(data_disk_switch_field VERIFIED)" \
+            --arg failed "$(data_disk_switch_field FAILED)" --arg reason "$(data_disk_switch_field REASON)" \
+            --rawfile former <(cat "$data_disk_former" 2>/dev/null || true) '
+            def n: if . == "" then null else . end;
+            {state: ($state | n), disk: ($disk | n), from: ($from | n), to: ($to | n),
+             requested: ($requested | n), started: ($started | n), moved: ($moved | n),
+             healthy: ($verified | n), failed: ($failed | n), reason: ($reason | n),
+             formerDisks: ($former | split("\n") | map(select(test("^[0-9A-Fa-f-]{36} ")) | split(" ")
+                 | {uuid: .[0], kind: .[1], moveId: .[2], since: .[3], labelPending: (.[4] == "pending")}))}')
+    fi
     local backups_json
     backups_json=$(backup_list)
     # Whether a return to the previous version would leave a pinned value
@@ -897,7 +890,7 @@ cmd_status() {
     if [ -n "$previous" ]; then risk=$(pins_return_risk "$previous"); fi
     doc=$(host | jq --arg window "$(next_window)" --arg postponed "$(postponed_until || true)" --arg risk "$risk" \
         --arg pending "$(pending)" --rawfile failed <(cat "$state/failed" 2>/dev/null || true) \
-        --argjson disk "$disk" --argjson move "$move" --argjson backups "$backups_json" \
+        --argjson disk "$disk" --argjson move "$move" --argjson switch "$switch" --argjson backups "$backups_json" \
         --slurpfile log <(tail -n 20 "$state/log.jsonl" 2>/dev/null || true) '
         def slot(s): .status[s].image // null | if . == null then null else
             {version, digest: .imageDigest, image: .image.image, timestamp} end;
@@ -911,6 +904,7 @@ cmd_status() {
           failed: ($failed | split("\n") | map(select(. != ""))),
           dataDisk: $disk,
           dataDiskMove: $move,
+          dataDiskSwitch: $switch,
           backups: $backups,
           record: $log
         }')
@@ -946,6 +940,16 @@ cmd_status() {
             elif .state == "failed" then "onto \(.disk) failed on \(.failed): \(.reason); the data is on the system disk"
                 + (if .namingIgnored then "; \(.namingIgnored) is not used until it is named anew" else "" end)
             else .state end)),
+        (.dataDiskSwitch // empty | (select(.state) | "Data disk switch: " + (
+            if .state == "requested" then "onto \(.disk), requested on \(.requested); the copy runs when kamerplanter-data-disk.service starts next"
+            elif .state == "copying" then "onto \(.disk), copying since \(.started); the old disk is in use until it is complete"
+            elif .state == "moved" then "onto \(.disk) on \(.moved); the health check from it is pending, the old disk is kept as it is"
+            elif .state == "verified" then "onto \(.disk) on \(.moved), healthy since \(.healthy)"
+            elif .state == "falling-back" then "unhealthy from \(.disk) (\(.reason)); returning to the old disk"
+            elif .state == "failed" then "onto \(.disk) failed on \(.failed): \(.reason); the data is on the old disk"
+            else .state end)),
+            (.formerDisks[] | "  former disk:  \(.uuid) (\(if .kind == "former" then "former data disk" else "disk of a failed switch" end), since \(.since))"
+                + (if .labelPending then "; its label is written once it is attached" else "" end))),
         (.backups[] | "Backup:         of \(.of[7:19]) on " + (
             if .location == "backup-disk" then "the backup disk kp-backup"
             elif .location == "data-disk" then "the data disk kp-data"
@@ -1063,6 +1067,12 @@ cmd_apply() {
         log apply refused "the staged $(slot staged version) is not newer than the running $(slot booted version)" "$booted" "$staged"
         return 1
     fi
+    # E18: not while the data disk is switched; its records and labels are
+    # in between two disks, which a release before the switch cannot read.
+    if switch_unsettled; then
+        log apply refused "the data disk is being switched to another disk ($(data_disk_switch_field STATE)); updates are applied once the switch is verified or failed (see: /usr/libexec/kamerplanter/disks status)" "$booted" "$staged"
+        return 1
+    fi
     # D5: some location of D8 must take the backup; the guard chooses it
     # again on the activating boot, when the disks may have changed.
     if ! reason=$(backup_possible); then
@@ -1113,6 +1123,17 @@ cmd_rollback() {
     # configure would generate new secrets.
     if [ -e "$data_disk_record" ] && [ "$(rollback_support "$previous" data-disk)" != supported ]; then
         die "a data disk is set up, and the previous version $(slot rollback version) ($(short "$previous")) does not know data disks, or cannot be checked for them; it would run without the data on that disk, so it is not returned to"
+    fi
+    # E18: not while the data disk is switched, and not to a release before
+    # the switch while a disk it left still carries kp-data (its label
+    # kp-data-former or kp-data-next is written once it is attached): that
+    # release would find two disks labelled kp-data. --force does not lift
+    # either.
+    if switch_unsettled; then
+        die "the data disk is being switched to another disk ($(data_disk_switch_field STATE)); return to an earlier version once the switch is verified or failed (see: /usr/libexec/kamerplanter/disks status)"
+    fi
+    if relabel_pending && [ "$(rollback_support "$previous" data-disk-switch)" != supported ]; then
+        die "a disk a switch of the data disk left still carries the label kp-data until it is attached again (see: /usr/libexec/kamerplanter/disks status), and the previous version $(slot rollback version) ($(short "$previous")) does not know switches, or cannot be checked for them; it would find two data disks, so it is not returned to; attach that disk once, or wipe it, then try again"
     fi
     local problem
     if [ -e "$backups/$previous" ]; then
@@ -1244,7 +1265,7 @@ cmd_guard() {
                 return 1
             fi
             source=$(backup_dir "$from")
-            read -r format want <<<"$(recorded_sum "$from")"
+            read -r format want <<<"$(recorded_sum "$backups/$from")"
             detail="data restored from $(backup_where "$(record_field LOCATION "$backups/$from")") to the state before the update; changes made since then are lost"
         elif [ -d "$state/backup/$from" ]; then
             # Taken by a release that kept no record: on the system disk,
@@ -1398,8 +1419,8 @@ wait_healthy() {
 }
 
 # check_move: after the data was moved onto the data disk
-# (spec/distribution-requirements/ E11), the health check of the services
-# from it, the same check and time budget as for an update (wait_healthy).
+# (spec/distribution-requirements/ E11), or the data disk was switched to
+# another disk (E17), the health check of the services from it, the same check and time budget as for an update (wait_healthy).
 # Healthy: the disk service records the move as verified, and the copy on the
 # system disk is deleted once UPDATE_BACKUP_KEEP_DAYS have passed (cleanup).
 # Not healthy: the disk service returns to the copy on the system disk (a
@@ -1408,7 +1429,8 @@ wait_healthy() {
 # and its services stay stopped until it is back (E12). Fails when the
 # services are being returned or stopped: nothing else is to be checked then.
 check_move() {
-    [ "$(data_disk_move_field STATE)" = moved ] && data_disk_placed || return 0
+    { [ "$(data_disk_move_field STATE)" = moved ] || [ "$(data_disk_switch_field STATE)" = moved ]; } &&
+        data_disk_placed || return 0
     local problem
     if healthy_now; then
         "$disks_tool" move healthy ||
@@ -1503,7 +1525,7 @@ cleanup() {
         problem=$(readable "$d")
         if [ -n "$problem" ]; then
             if [ -z "$(record_field DELETE_PENDING "$rec")" ]; then
-                write_record "$rec" DELETE_PENDING="$(date -u +%FT%TZ)" || true
+                record_set "$rec" DELETE_PENDING="$(date -u +%FT%TZ)" || true
                 log cleanup pending "the pre-update backup of $(short "$d") is due for deletion, but $problem; it is deleted once that disk is back"
             fi
             continue

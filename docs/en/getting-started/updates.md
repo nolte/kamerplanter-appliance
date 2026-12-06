@@ -64,6 +64,8 @@ With a [data disk](data-disk.md) set up, the command refuses to return to a rele
 
 The command also refuses to return to a release that does not read the records the appliance now keeps of the [values that must not change](../references/configuration.md#values-that-must-not-change), once it has deleted the older records that release reads (the unkeyed ones for a release from before keyed records, the unkeyed and HMAC ones for a release from before scrypt records): that release checks only those, so a value missing from `secrets.env` would be generated anew there, and for `FERNET_KEY` or `ERASURE_TOMBSTONE_SALT` your stored data becomes unreadable. `kamerplanter-update status` warns about it in a line `Warning:` under `Previous:`. Make sure `/etc/kamerplanter/secrets.env` holds every value, then return with `kamerplanter-update rollback --force`. `--force` overrides only this refusal.
 
+While the data disk is being [switched to another disk](data-disk.md#switching-the-data-disk), until the switch is `verified` or `failed`, the command refuses to return to any release, also with `--force`, and a staged update isn't applied; both wait until the switch is settled. After a switch, as long as a former disk still carries `kp-data` because its new label could not be written yet (`disks status` marks it), the command also refuses to return to a release that doesn't know switches: that release would find two data disks and keep the services stopped. Attach that disk once, so that the appliance labels it, or wipe it; then try again.
+
 ## Settings
 
 Put these into `/etc/kamerplanter/kamerplanter.env`:

@@ -36,6 +36,17 @@
 #   luks     an encrypted data disk with its key from a credential (d7)
 #   backup   a backup disk next to the data disk (d8)
 #   retire   retiring that backup disk, then a reboot without it (d9)
+#   luks-switch  the encrypted disk of luks switched onto a blank disk with a
+#            new key (d14, E17)
+#   switch   the data disk of data switched onto a blank disk while running,
+#            a pre-update backup taken along; a reboot with both disks (d10)
+#   fallback a switch onto another disk whose health check fails: back on
+#            the old disk (d11)
+#   reuse    the disk of that failed switch taken again without --force (d12)
+#   refuse   switches refused before anything changes, on the VM of reuse
+#            (d15)
+#   older    a switch, then a release before the switch on the disks it left
+#            (d16, E18; needs the scripts vm-tests.yml fetches)
 #
 # shellcheck disable=SC2016,SC2329
 # SC2016: guest commands are single-quoted on purpose; they expand in the guest.
@@ -65,7 +76,8 @@ PASSWORD=Data-Disk-Test-1234
 MNT=/var/mnt/kamerplanter-data
 VOLUME=/var/lib/containers/storage/volumes/arangodb_data/_data
 # Where each test disk is attached: its serial and file.
-declare -A SERIAL=([data]=kpdata [move]=kpmove [luks]=kpluks [backup]=kpbackup [small]=kpsmall)
+declare -A SERIAL=([data]=kpdata [move]=kpmove [luks]=kpluks [backup]=kpbackup [small]=kpsmall
+    [next]=kpnext [fall]=kpfall [lnext]=kplnext [older]=kpolder)
 
 by_id() { echo "/dev/disk/by-id/virtio-${SERIAL[$1]}"; }
 disk_file() { echo "$PWD/$WORK/$1.qcow2"; }
@@ -840,13 +852,320 @@ step_retire() {
     stop_vm
 }
 
+# --- switching the data disk to another disk (E17, E18) --------------------
+
+# The fields of the switch record and the records it changes, as the disk
+# service has them.
+switch_field() { guest ". /usr/lib/kamerplanter/env.sh; data_disk_switch_field $1"; }
+data_uuid() { guest ". /usr/lib/kamerplanter/env.sh; record_field UUID /var/lib/kamerplanter/disks/data.env"; }
+label_of() { guest "blkid -c /dev/null -s LABEL -o value $(by_id "$1")"; }
+# wait_switch STATE SECONDS: until the switch record says STATE; prints the
+# state it says last.
+wait_switch() {
+    local state waited=0
+    until state=$(switch_field STATE) && [ "$state" = "$1" ] || ((waited >= $2)); do
+        sleep 10
+        waited=$((waited + 10))
+    done
+    echo "$state"
+}
+# switch_to ROLE NAME [ARG...]: disks move data onto the disk of ROLE, the
+# output in NAME.switch-log.txt; prints the exit status.
+switch_to() {
+    local role=$1 name=$2
+    shift 2
+    guest "/usr/libexec/kamerplanter/disks move data $(by_id "$role") $* </dev/null 2>&1; echo rc=\$?" >"$OUT/$name.switch-log.txt" 2>&1
+    sed -n 's/^rc=//p' "$OUT/$name.switch-log.txt" | tail -n1
+}
+# with_disks ROLE...: the disks of ROLE that exist, attached at the next start.
+with_disks() {
+    local role
+    for role in "$@"; do if [ -f "$(disk_file "$role")" ]; then with_disk "$role"; fi; done
+}
+# The pre-update backup of d10, made by hand on the data disk with the
+# checksums the update tool records, so that the switch takes it along (R6).
+SWITCH_BACKUP=sha256:$(printf '1%.0s' {1..64})
+fake_backup() {
+    guest bash -s <<EOS
+set -euo pipefail
+. /usr/lib/kamerplanter/env.sh
+b=$MNT/update-backup/$SWITCH_BACKUP
+install -d -m 0700 $MNT/update-backup "\$b" "\$b/volumes"
+echo d10 >"\$b/volumes/data"
+read -r legacy full <<<"\$(backup_checksums both "\$b" .)"
+install -d -m 0700 /var/lib/kamerplanter/update/backups
+printf 'LOCATION=data-disk\nUUID=%s\nSHA256=%s\nSHA256_FULL=%s\nTAKEN=%s\nTO=%s\n' \
+    "\$(record_field UUID /var/lib/kamerplanter/disks/data.env)" "\$legacy" "\$full" "\$(date -u +%FT%TZ)" "$SWITCH_BACKUP" \
+    >/var/lib/kamerplanter/update/backups/$SWITCH_BACKUP
+EOS
+}
+# switched_checks NAME ROLE FROM_ROLE: after a verified switch onto the disk
+# of ROLE from that of FROM_ROLE, the problems found, one per line.
+switched_checks() {
+    local to from
+    to=$(switch_field TO_UUID) from=$(switch_field FROM_UUID)
+    [ -n "$to" ] && [ "$(data_uuid)" = "$to" ] || echo "data.env names $(data_uuid), not the new disk $to"
+    guest "grep -qx 'DATA_DISK=$(by_id "$2")' /var/lib/kamerplanter/disks/naming.env" || echo "the naming does not name $(by_id "$2")"
+    [ "$(label_of "$2")" = kp-data ] || echo "the new disk is labelled '$(label_of "$2")', not kp-data"
+    [ "$(label_of "$3")" = kp-data-former ] || echo "the old disk is labelled '$(label_of "$3")', not kp-data-former"
+    guest "grep -qi '^$from former .* done\$' /var/lib/kamerplanter/disks/former-disks" || echo "former-disks lacks the old disk $from, its label written"
+    ! guest "grep -qi '^$to ' /var/lib/kamerplanter/disks/former-disks" || echo "former-disks lists the data disk $to"
+    guest '! test -e /var/lib/kamerplanter/disks/switch-from.env && ! test -e /var/lib/kamerplanter/disks/keys/switch-from.key && ! test -e /var/lib/kamerplanter/disks/keys/switch.key' ||
+        echo "the old disk's record or a key of the switch is left"
+    [ -z "$(guest 'cat /var/lib/kamerplanter/disks/move-targets 2>/dev/null')" ] || echo "move-targets is not empty"
+    [ "$(secrets_sum)" = "$(cat "$WORK/secrets.sum")" ] || echo "secrets.env differs"
+    guest "test -e $VOLUME/WRITTEN_ON_D2" || echo "the volume lost its file"
+    authorized "$(cat "$WORK/token")" || echo "the token issued before is refused"
+    [ "$(marker)" = "$RELEASE" ] || echo "marker '$(marker)', not $RELEASE"
+    [ "$(guest 'kamerplanter-update status --json | jq -r .dataDiskSwitch.state')" = verified ] ||
+        echo "kamerplanter-update status does not say the switch is verified"
+}
+
+# d10: the data disk of d2 switched onto a blank disk while the appliance
+# runs, a pre-update backup taken along and its record re-pointed (R6); the
+# old disk labelled kp-data-former and kept; then a reboot with both disks.
+step_switch() {
+    [ -f "$WORK/d2.qcow2" ] && [ -f "$WORK/token" ] || { record d10 SKIP - "needs the appliance of d2"; return 1; }
+    reset_extras
+    with_disk data
+    blank_disk next
+    with_disk next
+    start_vm d10 bios virtio-scsi virtio off "$WORK/d2.qcow2" || { record d10 FAIL - "qemu did not start"; return 1; }
+    local secs start=$SECONDS rc state problems
+    secs=$(boot_up d10 "$REBOOT_TIMEOUT") || return 1
+    fake_backup >"$OUT/d10.backup.txt" 2>&1 || { fail d10 "the pre-update backup could not be made"; return 1; }
+    rc=$(switch_to next d10)
+    state=$(wait_switch verified 1500)
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/d10.status.txt" 2>&1
+    if [ "$rc" != 0 ] || [ "$state" != verified ]; then
+        fail d10 "disks move data exited with '$rc', the switch is '$state', not verified"
+        return 1
+    fi
+    problems=$(switched_checks d10 next data)
+    local rec=/var/lib/kamerplanter/update/backups/$SWITCH_BACKUP
+    guest ". /usr/lib/kamerplanter/env.sh; [ \"\$(record_field UUID $rec)\" = \"\$(data_disk_switch_field TO_UUID)\" ] &&
+        [ \"\$(backup_checksums both $MNT/update-backup/$SWITCH_BACKUP .)\" = \"\$(record_field SHA256 $rec) \$(record_field SHA256_FULL $rec)\" ]" ||
+        problems+=$'\n'"the pre-update backup is not on the new disk with its checksums, or its record does not name the new disk"
+    problems=$(sed '/^$/d' <<<"$problems")
+    if [ -n "$problems" ]; then fail d10 "${problems//$'\n'/; }"; return 1; fi
+    placed_checks d10 moved || return 1
+    record d10 PASS "$((SECONDS - start))s" "data disk switched onto blank $(by_id next) while running: healthy from it (verified), same secrets, token, volume data and marker; pre-update backup taken along with its checksums, its record re-pointed; old disk kp-data-former, in former-disks, unchanged otherwise; binds and labels in place"
+    if ! secs=$(reboot_guest); then fail d10-reboot "no answer after the reboot with both disks"; return 1; fi
+    problems=$(shutdown_problems)
+    [ "$(data_uuid)" = "$(switch_field TO_UUID)" ] && guest "[ \"\$(findmnt -rnvo SOURCE -M $MNT)\" = \"\$(readlink -f $(by_id next))\" ]" ||
+        problems+=$'\n'"the data disk mounted is not the new disk"
+    guest 'systemctl is-active -q kamerplanter-data-disk.service' || problems+=$'\n'"the disk service is not active (two disks labelled kp-data?)"
+    problems=$(sed '/^$/d' <<<"$problems")
+    if [ -n "$problems" ]; then fail d10-reboot "${problems//$'\n'/; }"; return 1; fi
+    record d10-reboot PASS "${secs}s" "reboot with the old and the new disk attached: the new disk mounted, the old one (kp-data-former) not counted, no stuck unmount"
+    stop_vm
+}
+
+# d11: a switch whose health check fails (one service masked, a health check
+# of 4 minutes) returns to the old disk (R4): the records name it again, the
+# new disk is labelled kp-data-next and kept; the mask undone, the services
+# run from the old disk.
+step_fallback() {
+    [ -f "$WORK/d2.qcow2" ] && [ -f "$(disk_file next)" ] || { record d11 SKIP - "needs the switch of d10"; return 1; }
+    reset_extras
+    with_disks data next
+    blank_disk fall
+    with_disk fall
+    start_vm d11 bios virtio-scsi virtio off "$WORK/d2.qcow2" || { record d11 FAIL - "qemu did not start"; return 1; }
+    local secs start=$SECONDS rc state problems=() from
+    secs=$(boot_up d11 "$REBOOT_TIMEOUT") || return 1
+    from=$(data_uuid)
+    guest "echo UPDATE_HEALTH_TIMEOUT=4 >>/etc/kamerplanter/kamerplanter.env &&
+        systemctl mask --runtime kamerplanter-celery-beat.service" >"$OUT/d11.mask.txt" 2>&1 ||
+        { fail d11 "the health check could not be shortened or the service masked"; return 1; }
+    rc=$(switch_to fall d11)
+    state=$(wait_switch failed 1200)
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/d11.status.txt" 2>&1
+    # Undone whatever the result, so that the later steps start healthy.
+    guest "systemctl unmask --runtime kamerplanter-celery-beat.service; sed -i '/^UPDATE_HEALTH_TIMEOUT=4\$/d' /etc/kamerplanter/kamerplanter.env;
+        systemctl restart kamerplanter.target" >>"$OUT/d11.mask.txt" 2>&1
+    [ "$rc" = 0 ] || problems+=("disks move data exited with '$rc' (the copy and the commit should succeed)")
+    [ "$state" = failed ] || problems+=("the switch is '$state', not failed")
+    switch_field REASON | grep -q celery-beat || problems+=("the reason '$(switch_field REASON)' does not name the masked service")
+    [ "$(data_uuid)" = "$from" ] || problems+=("data.env does not name the old disk $from again")
+    guest "grep -qx 'DATA_DISK=$(by_id next)' /var/lib/kamerplanter/disks/naming.env" || problems+=("the naming does not name the old disk again")
+    guest "[ \"\$(findmnt -rnvo SOURCE -M $MNT)\" = \"\$(readlink -f $(by_id next))\" ]" || problems+=("the old disk is not mounted")
+    [ "$(label_of fall)" = kp-data-next ] || problems+=("the new disk is labelled '$(label_of fall)', not kp-data-next")
+    guest "grep -qi '^$(switch_field TO_UUID) target ' /var/lib/kamerplanter/disks/former-disks" || problems+=("former-disks lacks the new disk")
+    guest '! test -e /var/lib/kamerplanter/disks/switch-from.env && ! test -e /var/lib/kamerplanter/disks/keys/switch.key' ||
+        problems+=("the old disk's record or the key of the new disk is left")
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services did not run again once the mask was undone")
+    [ "$(secrets_sum)" = "$(cat "$WORK/secrets.sum")" ] && authorized "$(cat "$WORK/token")" || problems+=("secrets or token differ after the return")
+    if [ ${#problems[@]} -gt 0 ]; then fail d11 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record d11 PASS "$((SECONDS - start))s" "health check from the new disk failed (celery-beat masked, 4 minutes): returned to the old disk (failed), records and naming name it again, the new disk kp-data-next and in former-disks; mask undone, services up on the same secrets and token"
+    stop_vm
+}
+
+# d12: the disk of the failed switch of d11 switched onto again, without
+# --force: its move-id is this appliance's and that switch's (R8).
+step_reuse() {
+    [ -f "$WORK/d2.qcow2" ] && [ -f "$(disk_file fall)" ] || { record d12 SKIP - "needs the failed switch of d11"; return 1; }
+    reset_extras
+    with_disks data next fall
+    start_vm d12 bios virtio-scsi virtio off "$WORK/d2.qcow2" || { record d12 FAIL - "qemu did not start"; return 1; }
+    local secs start=$SECONDS rc state problems
+    secs=$(boot_up d12 "$REBOOT_TIMEOUT") || return 1
+    rc=$(switch_to fall d12)
+    state=$(wait_switch verified 1500)
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/d12.status.txt" 2>&1
+    if [ "$rc" != 0 ] || [ "$state" != verified ]; then
+        fail d12 "disks move data exited with '$rc', the switch is '$state', not verified"
+        return 1
+    fi
+    problems=$(switched_checks d12 fall next)
+    [ "$(label_of data)" = kp-data-former ] || problems+=$'\n'"the first data disk is labelled '$(label_of data)', not kp-data-former"
+    problems=$(sed '/^$/d' <<<"$problems")
+    if [ -n "$problems" ]; then fail d12 "${problems//$'\n'/; }"; return 1; fi
+    record d12 PASS "$((SECONDS - start))s" "the disk of the failed switch taken again without --force (its move-id this appliance's and that switch's): verified, the disk before it kp-data-former, the disk of the failed switch no longer in former-disks"
+}
+
+# d15: switches refused before anything changes: onto the system disk (a
+# later release), onto the data disk in use, onto a path that is not by-id or
+# by-uuid, and onto the former data disk without --force; the services run on.
+step_refuse() {
+    if ! vm_alive; then
+        [ -f "$WORK/d2.qcow2" ] || { record d15 SKIP - "needs the appliance of d2"; return 1; }
+        reset_extras
+        with_disks data next fall
+        start_vm d15 bios virtio-scsi virtio off "$WORK/d2.qcow2" || { record d15 FAIL - "qemu did not start"; return 1; }
+        boot_up d15 "$REBOOT_TIMEOUT" >/dev/null || return 1
+    fi
+    local before after problems=() current former out
+    current=$(guest "sed -n 's|^DATA_DISK=/dev/disk/by-id/||p' /var/lib/kamerplanter/disks/naming.env")
+    former=$(switch_field FROM_UUID)
+    before=$(guest 'cd /var/lib/kamerplanter/disks && cat switch.env data.env naming.env former-disks 2>/dev/null | sha256sum')
+    # refused ARGS TEXT: disks move data ARGS fails (1, or 2 for a path it
+    # does not take) and says TEXT.
+    refused() {
+        out=$(guest "/usr/libexec/kamerplanter/disks move data $1 </dev/null 2>&1; echo rc=\$?")
+        echo "$out" >>"$OUT/d15.refused.txt"
+        grep -q '^rc=[12]$' <<<"$out" && grep -qF -- "$2" <<<"$out" || problems+=("move data $1: ${out//$'\n'/ }")
+    }
+    refused system "a switch onto the system disk is not supported by this release"
+    refused "/dev/disk/by-id/$current" "is the data disk in use"
+    refused /dev/vdb "not a /dev/disk/by-id/ or /dev/disk/by-uuid/ path"
+    refused "/dev/disk/by-uuid/$former" "--force"
+    after=$(guest 'cd /var/lib/kamerplanter/disks && cat switch.env data.env naming.env former-disks 2>/dev/null | sha256sum')
+    [ -n "$before" ] && [ "$before" = "$after" ] || problems+=("a refused switch changed the records")
+    wait_up 120 >/dev/null || problems+=("the services did not keep running")
+    if [ ${#problems[@]} -gt 0 ]; then fail d15 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record d15 PASS - "refused, records unchanged, services up: onto the system disk (a later release), onto the data disk in use, onto a device name, onto the former data disk without --force"
+    stop_vm
+}
+
+# d14: an encrypted data disk (d7) switched onto a blank disk with a new key
+# from --key-file: LUKS2 on the new disk, its key stored as the data disk's,
+# the old key deleted, the old disk's header labelled kp-data-former.
+step_luks_switch() {
+    [ -f "$WORK/d7.qcow2" ] && [ -f "$(disk_file luks)" ] || { record d14 SKIP - "needs the encrypted appliance of d7"; return 1; }
+    reset_extras
+    with_disk luks
+    blank_disk lnext
+    with_disk lnext
+    start_vm d14 bios virtio-scsi virtio off "$WORK/d7.qcow2" || { record d14 FAIL - "qemu did not start"; return 1; }
+    local secs start=$SECONDS rc state problems=() key old_sum
+    secs=$(boot_up d14 "$REBOOT_TIMEOUT") || return 1
+    key=$(head -c 64 /dev/urandom | base64 -w0)
+    old_sum=$(guest 'sha256sum </var/lib/kamerplanter/disks/keys/data.key | cut -d" " -f1')
+    # The key goes to the guest on stdin, never on a command line.
+    printf '%s' "$key" | guest 'umask 077; cat >/run/d14.key' || { fail d14 "the key file could not be written"; return 1; }
+    rc=$(switch_to lnext d14 --key-file /run/d14.key)
+    guest 'rm -f /run/d14.key'
+    state=$(wait_switch verified 1500)
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/d14.status.txt" 2>&1
+    if [ "$rc" != 0 ] || [ "$state" != verified ]; then
+        fail d14 "disks move data exited with '$rc', the switch is '$state', not verified"
+        return 1
+    fi
+    guest 'grep -qx ENCRYPTION=luks2 /var/lib/kamerplanter/disks/data.env' || problems+=("data.env lacks ENCRYPTION=luks2")
+    guest "[ \"\$(findmnt -rnvo SOURCE -M $MNT)\" = /dev/mapper/kamerplanter-data ] && cryptsetup status kamerplanter-data | grep -qF \"\$(readlink -f $(by_id lnext))\"" ||
+        problems+=("the new disk is not mounted from the mapper")
+    [ "$(guest 'sha256sum </var/lib/kamerplanter/disks/keys/data.key | cut -d" " -f1')" = "$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)" ] ||
+        problems+=("the stored key is not the key given")
+    guest '! test -e /var/lib/kamerplanter/disks/keys/switch-from.key && ! test -e /var/lib/kamerplanter/disks/keys/switch.key' ||
+        problems+=("a key of the switch is left")
+    [ "$(guest 'sha256sum </var/lib/kamerplanter/disks/keys/data.key | cut -d" " -f1')" != "$old_sum" ] || problems+=("data.key is still the old key")
+    [ "$(label_of luks)" = kp-data-former ] || problems+=("the old disk's header is labelled '$(label_of luks)', not kp-data-former")
+    [ "$(label_of lnext)" = kp-data ] || problems+=("the new disk's header is labelled '$(label_of lnext)', not kp-data")
+    printf '%s' "$key" | guest "umask 077; cat >/run/d14-key; trap 'rm -f /run/d14-key' EXIT
+        journalctl -b --no-pager -o cat | grep -qFf /run/d14-key || grep -rqFf /run/d14-key $MNT /var/log 2>/dev/null" &&
+        problems+=("the key appears in the journal or on the disk")
+    if [ ${#problems[@]} -gt 0 ]; then fail d14 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    placed_checks d14 moved || return 1
+    record d14 PASS "$((SECONDS - start))s" "encrypted data disk switched onto blank $(by_id lnext) with --key-file: LUKS2 on it, mounted from the mapper, the key given stored as data.key, the old key and the switch keys gone, the old header kp-data-former, the key in neither journal nor disk"
+    stop_vm
+}
+
+# d16: a verified switch, then a release that knows data disks but not the
+# switch (the variant pre-switch) on the disks it left, both attached, its
+# credential naming the new disk: the new disk adopted with its data, the old
+# one (kp-data-former) not counted (spec/distribution-requirements/ E18; A1).
+PRE_SWITCH_IMAGE=localhost/kamerplanter-appliance:test-pre-switch
+step_older() {
+    [ -f "$WORK/d2.qcow2" ] && [ -f "$WORK/token" ] || { record d16 SKIP - "needs the appliance of d2"; return 1; }
+    local context=$WORK/pre-switch
+    [ -f "$context/rootfs/usr/libexec/kamerplanter/disks" ] || {
+        record d16 FAIL - "the scripts of the release before the switch are not in $context/rootfs (the workflow vm-tests.yml fetches them)"
+        return 1
+    }
+    reset_extras
+    with_disks data next fall
+    blank_disk older
+    with_disk older
+    start_vm d16-switch bios virtio-scsi virtio off "$WORK/d2.qcow2" || { record d16 FAIL - "qemu did not start"; return 1; }
+    local secs start=$SECONDS rc state from_serial from_role role problems=()
+    boot_up d16 "$REBOOT_TIMEOUT" >/dev/null || return 1
+    from_serial=$(guest "sed -n 's|^DATA_DISK=/dev/disk/by-id/virtio-||p' /var/lib/kamerplanter/disks/naming.env")
+    from_role=''
+    for role in "${!SERIAL[@]}"; do [ "${SERIAL[$role]}" != "$from_serial" ] || from_role=$role; done
+    [ -n "$from_role" ] || { fail d16 "the data disk in use ($from_serial) is none of this script's disks"; return 1; }
+    rc=$(switch_to older d16)
+    state=$(wait_switch verified 1500)
+    if [ "$rc" != 0 ] || [ "$state" != verified ]; then
+        fail d16 "disks move data exited with '$rc', the switch is '$state', not verified"
+        return 1
+    fi
+    stop_vm
+    podman build --quiet -t "$PRE_SWITCH_IMAGE" --build-arg BASE="$BASE" --build-arg VERSION=1.2.0 \
+        -f tests/boot/variants/pre-switch.Containerfile "$context" >/dev/null ||
+        { record d16 FAIL - "build of the variant pre-switch failed"; return 1; }
+    DISK_OUT=$WORK/pre-switch.raw build/disk.sh "$PRE_SWITCH_IMAGE" >"$OUT/d16.disk.log" 2>&1 ||
+        { record d16 FAIL - "disk build of the variant pre-switch failed, see d16.disk.log"; return 1; }
+    rm -f "$WORK/d16.qcow2"
+    overlay_of "$WORK/pre-switch.raw" "$WORK/d16.qcow2"
+    reset_extras
+    with_disk "$from_role"
+    with_disk older
+    named older
+    start_vm d16 bios virtio-scsi virtio off "$WORK/d16.qcow2" || { record d16 FAIL - "qemu did not start"; return 1; }
+    secs=$(boot_up d16 "$FIRST_BOOT_TIMEOUT") || return 1
+    guest 'grep -qx pre-switch /usr/share/kamerplanter/test-variant && ! grep -qx data-disk-switch /usr/lib/kamerplanter/features' ||
+        problems+=("the release booted is not the variant pre-switch")
+    guest "journalctl -b -u kamerplanter-data-disk.service -o cat | grep -F adopted" >/dev/null || problems+=("the new disk was not adopted")
+    [ "$(secrets_sum)" = "$(cat "$WORK/secrets.sum")" ] || problems+=("secrets.env differs")
+    authorized "$(cat "$WORK/token")" || problems+=("the token issued before is refused")
+    guest "test -e $VOLUME/WRITTEN_ON_D2" || problems+=("the volume lost its file")
+    [ "$(label_of "$from_role")" = kp-data-former ] || problems+=("the old disk is labelled '$(label_of "$from_role")', not kp-data-former")
+    if [ ${#problems[@]} -gt 0 ]; then fail d16 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    placed_checks d16 || return 1
+    record d16 PASS "$((SECONDS - start))s" "after a verified switch, the release before the switch (pre-switch, 1.2.0) with both disks attached adopted the new disk: same secrets, token and volume data; the old disk (kp-data-former) not counted"
+    stop_vm
+}
+
 kill_vm 2>/dev/null
 : >"$RESULTS"
 steps=("$@")
-[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks backup retire)
+[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup retire
+    switch fallback reuse refuse older)
 for step in "${steps[@]}"; do
-    # Only first-reuse and move continue on the VM a step before left running.
-    if [ "$step" != move ] && [ "$step" != first-reuse ] && vm_alive; then stop_vm; fi
+    # Only first-reuse, move and refuse continue on the VM a step before left
+    # running.
+    case $step in move | first-reuse | refuse) ;; *) if vm_alive; then stop_vm; fi ;; esac
     "step_${step//-/_}"
     rc=$?
     [ "$rc" = 0 ] && continue

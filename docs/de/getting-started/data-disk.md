@@ -103,7 +103,17 @@ data disk: kp-data, UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10, mounted at /var/m
 backup disk: not set up
 ```
 
-`kamerplanter-update status` zeigt den Datenträger und seine Release-Markierung, den Stand eines Umzugs und wo jede Datenbank-Kopie vor einem Update liegt. Jede Einrichtung, jeder Schritt mit einem Schlüssel und jeder Schritt eines Umzugs wird außerdem in `/var/lib/kamerplanter/disks/log.jsonl` festgehalten. Um eine Platte an einer anderen Maschine wiederzuerkennen, sieh nach ihrem Label:
+Nach einem [Wechsel auf eine andere Platte](#switching-the-data-disk) zeigt der Eintrag des Datenträgers auch den Stand des Wechsels, seine Umzugs-ID und jede ehemalige Platte:
+
+```text
+  switched onto /dev/disk/by-id/usb-SanDisk_Extreme_4C531001-0:0 on 2026-12-01T09:12:44Z, healthy from it since 2026-12-01T09:16:02Z; the old disk (0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10) is a former data disk
+  switch move ID 5f0c2a1e-7b9d-4c3a-8e61-0d2f4b6a8c19 (in move-id at the top of the new disk)
+  former data disk 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10 since 2026-12-01T09:16:02Z
+```
+
+Eine ehemalige Platte, deren Label noch nicht geschrieben werden konnte, weil sie nicht angeschlossen war, ist mit `its label is written once it is attached` vermerkt.
+
+`kamerplanter-update status` zeigt den Datenträger und seine Release-Markierung, den Stand eines Umzugs oder eines Wechsels mit den ehemaligen Platten (`dataDiskSwitch` in `--json`) und wo jede Datenbank-Kopie vor einem Update liegt. Jede Einrichtung, jeder Schritt mit einem Schlüssel und jeder Schritt eines Umzugs oder Wechsels wird außerdem in `/var/lib/kamerplanter/disks/log.jsonl` festgehalten. Um eine Platte an einer anderen Maschine wiederzuerkennen, sieh nach ihrem Label:
 
 ```bash
 lsblk -o NAME,SIZE,FSTYPE,LABEL
@@ -154,13 +164,45 @@ Bevor er etwas kopiert, leert der Umzug die oberste Ebene der Platte und schreib
 
 Eine abgelehnte Platte wird trotzdem geleert, wenn du es erzwingst: `disks name data PATH force` (oder `DATA_DISK_FORCE=1`, oder das Credential `kamerplanter.data-disk-force`), einmal je Gerät, wie bei einer Formatierung. Tu das nur, wenn verloren gehen darf, was die Platte hält. Ein Umzug, den ein Release vor diesem auf einer Platte ohne `move-id` begonnen hat, wird weiter wie bisher abgeschlossen. Die Liste der Platten, auf die ein Umzug geht, `/var/lib/kamerplanter/disks/move-targets`, hält eine Platte nur, bis ihr Umzug `verified` oder `failed` ist; der erste Start nach dem Update entfernt die älteren Einträge und vermerkt das in `log.jsonl` (`move-targets-pruned`).
 
+## Den Datenträger auf eine andere Platte wechseln { #switching-the-data-disk }
+
+Um die Daten auf eine größere oder neuere Platte zu bringen, wechselst du den Datenträger, während die Appliance läuft. Schließe die neue Platte an und führe als root aus:
+
+```bash
+/usr/libexec/kamerplanter/disks move data /dev/disk/by-id/…
+```
+
+Das Kommando prüft zuerst alles und ändert nichts, wenn es ablehnt. Es zeigt, was wohin geht, die Größe der Daten und der Datenbank-Kopien vor Updates, die mitgehen, und den Platz auf der neuen Platte, und fragt vor dem Beginn nach, wenn es an einem Terminal läuft. Dann hält es die Dienste an, kopiert die Daten auf die neue Platte, vergleicht die Kopie wie ein [Umzug](#moving-an-appliance-onto-a-data-disk) und startet die Dienste von der neuen Platte. Es endet mit 0, sobald die Dienste von der neuen Platte laufen; die Gesundheitsprüfung folgt. Auf einer Appliance, auf der du das Kommando nie ausführst, geschieht nichts davon.
+
+- **Platz:** Die neue Platte braucht Platz für die Daten und die Datenbank-Kopien vor Updates auf dem Datenträger, plus 10 % und 32 MiB. Bei einer leeren Platte schätzt das Kommando den Platz, den ein Dateisystem lässt; das Kopieren prüft ihn erneut und wird abgebrochen, wenn es nicht passt.
+- **Verschlüsselung:** Die neue Platte wird mit LUKS2 verschlüsselt, wenn du einen Schlüssel angibst: `--key-file DATEI`, eine Datei von root mit Rechten 0600 und mindestens 32 Bytes, wie bei der [Verschlüsselung](#encryption). Der Schlüssel wird bei den anderen Schlüsseln gespeichert; lösche deine Datei danach. Von einem verschlüsselten Datenträger auf einen unverschlüsselten nur mit `--unencrypted`, womit du sagst, dass du das willst; solange ein Schlüssel für den Datenträger noch bereitgestellt wird (eine Schlüsseldatei oder ein Credential), wird eine unverschlüsselte neue Platte abgelehnt.
+- **Welche Platte:** eine leere Platte, eine, die nichts als `lost+found` hält, oder die Platte eines früheren Wechsels oder Umzugs dieser Appliance, der nie abgeschlossen wurde. Jede andere Platte, die etwas hält, auch ein ehemaliger Datenträger, wird abgelehnt; `--force` leert sie trotzdem, einmal je Gerät. Das Kommando lehnt die genutzte Platte, den Sicherungs-Datenträger, eine Platte des laufenden Systems, eine eingehängte Platte und eine Netzwerkplatte ab.
+- **Die Datenbank-Kopien vor Updates** auf dem Datenträger gehen mit, wenn sie zu ihren Prüfsummen passen; die Kopien werden erneut geprüft, und ihre Vermerke nennen danach die neue Platte, sodass eine Rückkehr zu einem früheren Release sie weiter findet. Eine Kopie, die nicht passt, wird vor Beginn des Wechsels genannt und bleibt auf der alten Platte, wo sie sich nicht mehr wiederherstellen lässt.
+
+Die alte Platte bleibt, wie sie ist, bis die Dienste von der neuen Platte aus dieselbe Gesundheitsprüfung wie nach einem Update bestanden haben. Dann erhält sie das Label `kp-data-former`, und ihr Schlüssel wird, wenn sie verschlüsselt war, von der Systemplatte gelöscht: Bewahre eine Kopie auf, wenn du den Inhalt der alten Platte später brauchst. Eine Platte mit `kp-data-former` wird nie als Datenträger genommen; lösche sie, oder bewahre sie als Kopie der Daten zum Zeitpunkt des Wechsels auf. Fallen die Dienste durch die Prüfung oder scheitert das Kopieren, kehrt die Appliance zur alten Platte zurück, und die neue Platte erhält das Label `kp-data-next`; auf sie kannst du ohne `--force` erneut wechseln. Solange der Wechsel nicht abgeschlossen ist, tragen beide Platten `kp-data`; die Appliance zählt die andere Platte des Wechsels nicht als zweiten Datenträger, lehnt aber jede dritte weiterhin ab. Eine neue Platte, die vor der Prüfung nicht mehr antwortet, ist kein gescheiterter Start: Die Dienste bleiben angehalten, bis sie zurück ist, wie bei einem [fehlenden Datenträger](#when-the-data-disk-is-missing).
+
+Das Kommando lehnt ab, solange ein Update nicht entschieden ist, eine Update-Aktion läuft, der [Umzug auf einen Datenträger](#moving-an-appliance-onto-a-data-disk) nicht `verified` ist oder ein anderer Wechsel nicht abgeschlossen ist, und solange der Datenträger fehlt. Solange ein Wechsel nicht abgeschlossen ist, wird kein Update angewendet, und `kamerplanter-update rollback` wird abgelehnt (siehe [Updates und Rollback](updates.md#returning-to-the-previous-release-yourself)). Ein Wechsel auf die Systemplatte ist in diesem Release nicht verfügbar.
+
+Die Aufzeichnung des Wechsels, `/var/lib/kamerplanter/disks/switch.env`, hat diese Zustände:
+
+| Zustand | Bedeutung |
+|---|---|
+| `requested` | Die Prüfungen sind bestanden; das Kopieren läuft, wenn der Datenträger-Dienst das nächste Mal startet |
+| `copying` | Die Kopie wird angelegt; die alte Platte ist noch in Gebrauch |
+| `moved` | Die neue Platte ist der Datenträger; die Gesundheitsprüfung von ihr aus steht aus, die alte Platte bleibt, wie sie ist |
+| `verified` | Die Dienste haben die Gesundheitsprüfung von der neuen Platte aus bestanden; die alte Platte ist ein ehemaliger Datenträger |
+| `falling-back` | Die Dienste sind durch die Gesundheitsprüfung gefallen; die Appliance kehrt zur alten Platte zurück |
+| `failed` | Die Daten liegen auf der alten Platte; die neue Platte trägt das Label `kp-data-next` |
+
+Nach einem Stromausfall macht die Appliance mit dem vermerkten Zustand weiter: vor `moved` von der alten Platte, mit erneutem Kopieren; ab `moved` von der neuen Platte. Die ehemaligen Platten stehen in `/var/lib/kamerplanter/disks/former-disks`.
+
 ## Ein neues System mit einem vorhandenen Datenträger
 
 Installierst du die Systemplatte neu oder ersetzt die Maschine, schließe den Datenträger an und benenne ihn für den ersten Start als **Credential**. Deine Datei `kamerplanter.env` liegt auf dem Datenträger und kann ihn einem frischen System daher nicht nennen. Die frische Appliance verwendet dann Konfiguration, Secrets und Daten vom Datenträger und erzeugt nur Secrets, die der Datenträger noch nicht hält; Anmeldungen und verschlüsselte Felder funktionieren weiter.
 
 Benenne den Datenträger vor dem ersten Start. Sonst erzeugt der erste Start neue Secrets auf der Systemplatte, und der Datenträger wird danach abgelehnt, weil er eigene Daten hält. Eine unbenannte Platte wird nie verwendet, nur weil sie das Label `kp-data` trägt.
 
-## Wenn der Datenträger fehlt
+## Wenn der Datenträger fehlt { #when-the-data-disk-is-missing }
 
 Ist ein Datenträger eingerichtet, aber nicht vorhanden, bleiben die Dienste angehalten. Die Appliance erzeugt keine Secrets und schreibt an seiner Stelle nichts auf die Systemplatte. Dasselbe gilt, wenn sich der Datenträger nicht entsperren lässt, das Label unter einer anderen UUID trägt oder sein Label mit einem zweiten Gerät teilt.
 
@@ -274,7 +316,7 @@ Gelöschte Dateien können auf dem Medium lesbar bleiben, auch die Kopie auf der
 
     **Schlüsselkopien, die er zurücklässt.** Kopien eines Schlüssels für den Sicherungs-Datenträger, die der Befehl nicht löschen kann oder darf, bleiben, wo sie sind, und er nennt jede mit ihrem Pfad (nie mit ihrem Inhalt): eine Schlüsseldatei `/var/lib/kamerplanter/disks/keys/kamerplanter.backup-disk-key` oder ein Credential `kamerplanter.backup-disk-key` in `/etc/credstore*/`, `/run/credstore*/` oder `/usr/local/lib/credstore*/`, die sich vom gespeicherten Schlüssel unterscheiden (es kann der Schlüssel sein, den du für die nächste Platte bereitgelegt hast), und ein Credential in `/run/credentials/@system/`, das aus der Firmware oder vom Hypervisor kommt und erst verschwindet, wenn die VM es nicht mehr übergibt. Ein leerer Sicherungs-Datenträger, den du als Nächstes benennst, wird mit einem solchen Schlüssel verschlüsselt. Lösche jede, die nicht für die nächste Platte gedacht ist. Kopien, die dem gespeicherten Schlüssel gleichen, wurden schon beim Einrichten der Platte gelöscht.
 
-- **Datenträger:** Dieses Release kann die Daten weder auf die Systemplatte zurück noch auf einen anderen Datenträger umziehen; solange ein Datenträger eingerichtet ist, wird eine andere Benennung übergangen. Lösche `/var/lib/kamerplanter/disks/data.env` nicht, solange deine Daten auf der Platte liegen: Ohne diese Datei verwendet die Appliance die Platte nicht mehr.
+- **Datenträger:** Dieses Release kann die Daten nicht auf die Systemplatte zurück umziehen; um sie auf eine andere Platte zu bringen, [wechsle den Datenträger](#switching-the-data-disk). Solange ein Datenträger eingerichtet ist, wird eine andere Benennung übergangen. Lösche `/var/lib/kamerplanter/disks/data.env` nicht, solange deine Daten auf der Platte liegen: Ohne diese Datei verwendet die Appliance die Platte nicht mehr.
 
 ## Verbleibende Risiken { #residual-risks }
 
