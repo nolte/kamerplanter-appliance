@@ -1686,8 +1686,8 @@ recovery_export_write() (
     wrapped=$(record_field WRAPPED "$recovery_record")
     generation=$(record_field GENERATION "$recovery_record")
     backup=$(recovery_field BACKUP <<<"$source")
-    dir=$(recovery_field DIR <<<"$source")
-    [ -n "$dir" ] && [ -d "$dir" ] && [ ! -L "$dir" ] || say "the pre-update backup ${dir:-named} is not a directory"
+    backup_dir=$(recovery_field DIR <<<"$source")
+    [ -n "$backup_dir" ] && [ -d "$backup_dir" ] && [ ! -L "$backup_dir" ] || say "the pre-update backup ${backup_dir:-named} is not a directory"
     created=$(date -u +%FT%TZ)
     header=$(recovery_header_text export "$generation" "$wrapped" "$id" "$created" "$backup" \
         "$(recovery_field DATA_RELEASE <<<"$source")")
@@ -1706,7 +1706,7 @@ recovery_export_write() (
     printf '%s\n\n' "$header" || say "standard output cannot be written"
     # age's messages are dropped: one about its recipient might quote the
     # public key. tar's own messages (a file it could not read) stay.
-    recovery_payload "$work" "$dir" | age -e -R <(printf '%s\n' "$recipient") 2>/dev/null ||
+    recovery_payload "$work" "$backup_dir" | age -e -R <(printf '%s\n' "$recipient") 2>/dev/null ||
         say "the export could not be read, encrypted or written whole"
 )
 

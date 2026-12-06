@@ -907,6 +907,7 @@ jobs:
             .build/boot/*.disk.log
             .build/boot/*.status.txt
             .build/boot/*.switch-log.txt
+            .build/boot/x1-*.txt
           if-no-files-found: warn
           retention-days: 14
 
