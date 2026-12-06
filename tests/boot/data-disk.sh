@@ -902,12 +902,17 @@ health_done() {
 }
 # switch_to ROLE NAME [ARG...]: disks move data onto the disk of ROLE once no
 # health check runs, the output in NAME.switch-log.txt; prints the exit
-# status.
+# status. Before it, a token is issued anew and kept as the token issued
+# before: an access token lives 15 minutes (the backend's
+# access_token_expire_minutes), less than a chain of switches takes, so the
+# check after the switch proves the signing key kept, not the token's age.
 switch_to() {
-    local role=$1 name=$2
+    local role=$1 name=$2 token
     shift 2
     {
         health_done 1500 || echo "(the test: kamerplanter-update-health.service still runs after 1500s, or its state cannot be read)"
+        token=$(login)
+        if [ -n "$token" ]; then echo "$token" >"$WORK/token"; else echo "(the test: no token issued before the switch; the one of d2 is kept)"; fi
         guest "/usr/libexec/kamerplanter/disks move data $(by_id "$role") $* </dev/null 2>&1; echo rc=\$?"
     } >"$OUT/$name.switch-log.txt" 2>&1
     sed -n 's/^rc=//p' "$OUT/$name.switch-log.txt" | tail -n1
