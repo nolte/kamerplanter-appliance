@@ -205,8 +205,15 @@ problem "update-backup as file" "update-backup is not a directory" "$full && tou
 problem "a file in update-backup" "update-backup/f is not a directory" "$full && mkdir update-backup && touch update-backup/f"
 problem "release marker as symbolic link" "release is a symbolic link" "$full && ln -s $victim/m release"
 problem "release marker as directory" "release is not a regular file" "$full && mkdir release"
+# U6: the move-id of a move (R8) lies at the top beside the marker; it is
+# neither a location nor refused, also by a release before it.
+problem "move-id at the top is used" "" "$full && mkdir -p update-backup/$D && echo 1.0 >release && printf 'APPLIANCE_ID=x\n' >move-id"
+problem "move-id alone on a blank disk is used" "" "printf 'APPLIANCE_ID=x\n' >move-id"
 b=$(mktemp -d "$work/backup.XXXXXX")
 expect "backup disk: an empty top is fine" "" "$(top_problem "$b")"
+touch "$b/move-id"
+expect "top: a move-id is fine" "" "$(top_problem "$b")"
+rm "$b/move-id"
 mkdir "$b/update-backup"; ln -s "$victim" "$b/update-backup/$D"
 expect "backup disk: a backup as symbolic link is refused" "update-backup/$D is a symbolic link" "$(top_problem "$b")"
 rm -r "$b/update-backup"; ln -s "$victim" "$b/update-backup"
@@ -1054,20 +1061,127 @@ expect "move: no fallback once cleaned" refused "$(tr_ cleaned unhealthy)"
 expect "move: nothing returns without a fallback" refused "$(tr_ moved returned)"
 expect "move: unknown state" refused "$(tr_ bogus start)"
 
-expect "move target: blank file system" ok "$(move_target "$uuid" '')"
-expect "move target: own earlier target with content" ok "$(move_target "$uuid" "$uuid" etc volumes)"
-expect "move target: own earlier target, UUID case-blind" ok "$(move_target "${uuid^^}" "$uuid" etc)"
+# U1: the whole table of move_transition, so that a change to the first move
+# shows here (R8 leaves it as it is).
+golden=''
+for st in none copying moved verified cleaned falling-back failed; do
+    for ev in start copied abandon healthy unhealthy returned cleaned; do
+        n=$(move_transition "$st" "$ev")
+        if [ -n "$n" ]; then golden+="$st/$ev=$n "; fi
+    done
+done
+expect "move: the whole table of the first move" \
+    "none/start=copying copying/start=copying copying/copied=moved copying/abandon=failed moved/healthy=verified moved/unhealthy=falling-back verified/cleaned=cleaned falling-back/returned=failed failed/start=copying " \
+    "$golden"
+# U2: the fields of move.env, MOVE_ID last, so that a record of an older
+# release, which lacks it, reads the same.
+expect "move: the fields of the record, MOVE_ID last" \
+    "STATE UUID NAMED STARTED MOVED VERIFIED CLEANED FAILED REASON IGNORED_NAME MOVE_ID" "${move_fields[*]}"
+
+# U3: whether an adopted disk may be emptied for a move (R8). Arguments:
+# UUID KNOWN OURS DISK_APPLIANCE DISK_MOVE REUSABLE FORCE ENTRY...
+ours=aaaaaaaa-1111-4222-8333-444444444444
+other=bbbbbbbb-1111-4222-8333-444444444444
+mid=cccccccc-1111-4222-8333-444444444444
+mid_old=dddddddd-1111-4222-8333-444444444444
+former="refuse it is a former disk of this appliance: a move onto it is over (it completed, or a later move began), so it may hold a complete copy of the data"
+expect "move target: blank file system" ok "$(move_target "$uuid" '' "$ours" '' '' '' 0)"
+expect "move target: blank file system, no appliance ID yet" ok "$(move_target "$uuid" '' '' '' '' '' 0)"
+expect "move target: a move of this appliance that never completed" ok \
+    "$(move_target "$uuid" '' "$ours" "$ours" "$mid" "$mid" 0 etc move-id volumes)"
+expect "move target: IDs compare case-blind" ok \
+    "$(move_target "${uuid^^}" '' "${ours^^}" "$ours" "${mid^^}" "$mid" 0 move-id)"
+expect "move target: a former data disk needs the force" "$former" \
+    "$(move_target "$uuid" '' "$ours" "$ours" "$mid_old" "$mid" 0 etc move-id release volumes)"
+expect "move target: a former data disk, no move unfinished" "$former" \
+    "$(move_target "$uuid" '' "$ours" "$ours" "$mid" '' 0 etc move-id)"
+expect "move target: a former data disk, forced" force \
+    "$(move_target "$uuid" '' "$ours" "$ours" "$mid_old" "$mid" 1 etc move-id)"
+expect "move target: another appliance's move" "refuse it holds data that another appliance moved onto it" \
+    "$(move_target "$uuid" '' "$ours" "$other" "$mid" "$mid" 0 move-id)"
+expect "move target: another appliance's move, forced" force \
+    "$(move_target "$uuid" '' "$ours" "$other" "$mid" "$mid" 1 move-id)"
+expect "move target: another appliance's move under a listed UUID" "refuse it holds data that another appliance moved onto it" \
+    "$(move_target "$uuid" "$uuid" "$ours" "$other" "$mid" '' 0 etc move-id)"
+expect "move target: a lost appliance ID makes every disk foreign" "refuse it holds data that another appliance moved onto it" \
+    "$(move_target "$uuid" '' '' "$ours" "$mid" "$mid" 0 move-id)"
+expect "move target: a malformed move-id is refused" "refuse it carries a move-id that cannot be read" \
+    "$(move_target "$uuid" '' "$ours" unreadable unreadable "$mid" 0 move-id)"
+expect "move target: a malformed move-id under a listed UUID is refused" "refuse it carries a move-id that cannot be read" \
+    "$(move_target "$uuid" "$uuid" "$ours" unreadable unreadable '' 0 etc move-id)"
+expect "move target: a malformed move-id, forced" force \
+    "$(move_target "$uuid" '' "$ours" unreadable unreadable '' 1 move-id)"
+expect "move target: an appliance ID that is no UUID never matches" "refuse it carries a move-id that cannot be read" \
+    "$(move_target "$uuid" '' unreadable unreadable unreadable unreadable 0 move-id)"
+expect "move target: without move-id, a move an older release began" ok "$(move_target "$uuid" "$uuid" "$ours" '' '' '' 0 etc volumes)"
+expect "move target: without move-id, UUID case-blind" ok "$(move_target "${uuid^^}" "$uuid" "$ours" '' '' '' 0 etc)"
 expect "move target: foreign data refused, entries named" "refuse it holds data of its own (etc, release, volumes)" \
-    "$(move_target "$uuid" '' etc release volumes)"
+    "$(move_target "$uuid" '' "$ours" '' '' '' 0 etc release volumes)"
+expect "move target: foreign data, forced" force "$(move_target "$uuid" '' "$ours" '' '' '' 1 etc)"
 expect "move target: another disk's earlier move does not count" "refuse it holds data of its own (notes)" \
-    "$(move_target "$uuid" 99999999-8888-7777-6666-555555555555 notes)"
-expect "move target: any earlier target counts" ok "$(move_target "$uuid" $'99999999-8888-7777-6666-555555555555\n'"$uuid" etc)"
-expect "move target: no prefix match" "refuse it holds data of its own (etc)" "$(move_target "${uuid:0:8}" "$uuid" etc)"
-expect "move target: no identity, no match" "refuse it holds data of its own (etc)" "$(move_target '' "$uuid" etc)"
+    "$(move_target "$uuid" 99999999-8888-7777-6666-555555555555 "$ours" '' '' '' 0 notes)"
+expect "move target: any listed disk counts" ok \
+    "$(move_target "$uuid" $'99999999-8888-7777-6666-555555555555\n'"$uuid" "$ours" '' '' '' 0 etc)"
+expect "move target: no prefix match" "refuse it holds data of its own (etc)" "$(move_target "${uuid:0:8}" "$uuid" "$ours" '' '' '' 0 etc)"
+expect "move target: no identity, no match" "refuse it holds data of its own (etc)" "$(move_target '' "$uuid" "$ours" '' '' '' 0 etc)"
+expect "move target: no prefix match of a move ID" "$former" \
+    "$(move_target "$uuid" '' "$ours" "$ours" "$mid" "${mid:0:8}" 0 move-id)"
+expect "move target: an unfinished move among others" ok \
+    "$(move_target "$uuid" '' "$ours" "$ours" "$mid" $'eeeeeeee-1111-4222-8333-444444444444\n'"$mid" 0 move-id)"
+expect "move target: a force not needed is not used" ok \
+    "$(move_target "$uuid" '' "$ours" "$ours" "$mid" "$mid" 1 etc move-id)"
 # One name per argument: a name with a newline is one name in the message,
 # its newline replaced, not two names (#176).
 expect "move target: a name with a newline is shown as one name" "refuse it holds data of its own (a?lost+found, etc)" \
-    "$(move_target "$uuid" '' $'a\nlost+found' etc)"
+    "$(move_target "$uuid" '' "$ours" '' '' '' 0 $'a\nlost+found' etc)"
+
+# U4: move-targets keeps the disk of a move that is not over, nothing else.
+expect "targets: a verified move's disk goes" "" "$(targets_migrate verified "$uuid" <<<"$uuid")"
+expect "targets: a cleaned move's disk goes" "" "$(targets_migrate cleaned "$uuid" <<<"$uuid")"
+expect "targets: a failed move's disk goes" "" "$(targets_migrate failed "$uuid" <<<"$uuid")"
+expect "targets: no record, nothing kept" "" "$(targets_migrate none '' <<<"$uuid")"
+expect "targets: a copying move's disk stays, the stale ones go" "$uuid" \
+    "$(targets_migrate copying "$uuid" <<<$'99999999-8888-7777-6666-555555555555\n'"$uuid"$'\n11111111-2222-3333-4444-555555555555')"
+expect "targets: a moved move's disk stays" "$uuid" "$(targets_migrate moved "$uuid" <<<"$uuid")"
+expect "targets: a falling-back move's disk stays" "$uuid" "$(targets_migrate falling-back "$uuid" <<<"$uuid")"
+expect "targets: the line kept as written, once, compared case-blind" "${uuid^^}" \
+    "$(targets_migrate copying "$uuid" <<<"${uuid^^}"$'\n'"$uuid")"
+expect "targets: no line without a newline at its end is lost" "$uuid" "$(printf '%s' "$uuid" | targets_migrate moved "$uuid")"
+expect "targets: no prefix match" "" "$(targets_migrate copying "${uuid:0:8}" <<<"$uuid")"
+expect "targets: an empty file stays empty" "" "$(targets_migrate copying "$uuid" </dev/null)"
+
+# U5: the move-id at the top of a disk, read only as a small regular file
+# holding two UUIDs.
+mi=$(mktemp -d "$work/move-id.XXXXXX")
+expect "move-id: none" none "$(move_id_of "$mi")"
+printf 'APPLIANCE_ID=%s\nMOVE_ID=%s\nWRITTEN=2026-12-06T10:00:00Z\n' "${ours^^}" "$mid" >"$mi/move-id"
+expect "move-id: read, in lower case" "$ours $mid" "$(move_id_of "$mi")"
+printf 'MOVE_ID=%s\nAPPLIANCE_ID=%s' "$mid" "$ours" >"$mi/move-id"
+expect "move-id: any order, no newline at the end" "$ours $mid" "$(move_id_of "$mi")"
+printf 'APPLIANCE_ID=%s\n' "$ours" >"$mi/move-id"
+expect "move-id: a field missing" unreadable "$(move_id_of "$mi")"
+printf 'APPLIANCE_ID=%s\nMOVE_ID=%s\nMOVE_ID=%s\n' "$ours" "$mid" "$mid_old" >"$mi/move-id"
+expect "move-id: a field twice" unreadable "$(move_id_of "$mi")"
+printf 'APPLIANCE_ID=%s\nMOVE_ID=%s\n' "$ours" "${mid:0:8}" >"$mi/move-id"
+expect "move-id: a value that is no UUID" unreadable "$(move_id_of "$mi")"
+printf 'APPLIANCE_ID=%s x\nMOVE_ID=%s\n' "$ours" "$mid" >"$mi/move-id"
+expect "move-id: a value with more after it" unreadable "$(move_id_of "$mi")"
+printf 'APPLIANCE_ID=%s\nMOVE_ID=%s\n%0300d\n' "$ours" "$mid" 0 >"$mi/move-id"
+expect "move-id: larger than 256 bytes" unreadable "$(move_id_of "$mi")"
+rm "$mi/move-id"; printf 'APPLIANCE_ID=%s\nMOVE_ID=%s\n' "$ours" "$mid" >"$work/elsewhere-id"
+ln -s "$work/elsewhere-id" "$mi/move-id"
+expect "move-id: a symbolic link is not followed" unreadable "$(move_id_of "$mi")"
+rm "$mi/move-id"; ln -s "$work/nowhere" "$mi/move-id"
+expect "move-id: a dangling symbolic link" unreadable "$(move_id_of "$mi")"
+rm "$mi/move-id"; mkdir "$mi/move-id"
+expect "move-id: a directory" unreadable "$(move_id_of "$mi")"
+rmdir "$mi/move-id"; mkfifo "$mi/move-id"
+expect "move-id: a FIFO is not opened" unreadable "$(move_id_of "$mi")"
+rm "$mi/move-id"
+expect "uuid: accepted" yes "$(if uuid_ok "$ours"; then echo yes; else echo no; fi)"
+expect "uuid: upper case accepted" yes "$(if uuid_ok "${ours^^}"; then echo yes; else echo no; fi)"
+expect "uuid: a newline after it refused" no "$(if uuid_ok "$ours"$'\n'; then echo yes; else echo no; fi)"
+expect "uuid: braces refused" no "$(if uuid_ok "{$ours}"; then echo yes; else echo no; fi)"
 
 ign() { if naming_ignored "$@"; then echo ignored; else echo used; fi; }
 expect "naming: the naming of a failed move is ignored" ignored "$(ign failed /dev/disk/by-id/a /dev/disk/by-id/a)"
@@ -1233,6 +1347,33 @@ move_write IGNORED_NAME=
 expect "record: an emptied field is dropped" "" "$(grep '^IGNORED_NAME' "$data_disk_move")"
 move_write --new STATE=copying
 expect "record: a new move starts from an empty record" "copying||" "$(move_get STATE)|$(move_get UUID)|$(move_get REASON)"
+move_write --new STATE=copying UUID="$uuid" MOVE_ID="$mid"
+expect "record: MOVE_ID is the last line" "MOVE_ID=$mid" "$(tail -n1 "$data_disk_move")"
+
+# prune_targets rewrites move-targets with what targets_migrate keeps, and
+# logs what went; a file that already holds only that stays untouched.
+prune() {  # prune STATE LINES: move-targets after prune_targets with move.env at STATE for $uuid, and what was logged
+    (
+        sb=$(mktemp -d "$work/prune.XXXXXX")
+        records=$sb data_disk_move=$sb/move.env
+        log_event() { echo "logged $1: $2"; }
+        move_write --new STATE="$1" UUID="$uuid"
+        printf '%s' "$2" >"$sb/move-targets"
+        before=$(stat -c %i "$sb/move-targets")
+        pruned=$(prune_targets 2>&1)
+        printf '%s|%s|%s' "$(paste -sd, "$sb/move-targets")" "$pruned" \
+            "$(if [ "$(stat -c %i "$sb/move-targets")" = "$before" ]; then echo kept; else echo rewritten; fi)"
+    )
+}
+expect "prune: a verified move's disk goes, logged" \
+    "|logged move-targets-pruned: the disks of moves that are over count as former disks now, recognised by their move-id: $uuid|rewritten" \
+    "$(prune verified "$uuid"$'\n')"
+expect "prune: a stale UUID beside a copying move goes, the move's stays" \
+    "$uuid|logged move-targets-pruned: the disks of moves that are over count as former disks now, recognised by their move-id: 99999999-8888-7777-6666-555555555555|rewritten" \
+    "$(prune copying $'99999999-8888-7777-6666-555555555555\n'"$uuid"$'\n')"
+expect "prune: nothing to prune, the file stays untouched" "$uuid||kept" "$(prune moved "$uuid"$'\n')"
+expect "prune: no file, nothing written or logged" "" \
+    "$(records=$work/no-targets; mkdir -p "$records"; prune_targets 2>&1; ls -A "$records")"
 
 # replace is checked step by step: in a condition, where set -e does not
 # apply, a file it cannot write is a failure, and the file stays as it was.
@@ -1351,6 +1492,16 @@ start_move() {  # start_move CASE: cmd_start data on a disk receiving a move: th
                 # shellcheck disable=SC2329 # called by move_failed: the disk still answers
                 data_disk_present() { return 0; }
                 ;;
+            with-id | no-space-id)
+                # A move begun by this release (R8): the disk receives its
+                # move-id before anything is copied, and keeps it when the
+                # move is abandoned.
+                move_write MOVE_ID="$mid"
+                printf '%s\n' "$ours" >"$records/appliance-id"
+                if [ "$1" = no-space-id ]; then
+                    stat() { if [ "$1" = -f ]; then echo '1 * 1'; else command stat "$@"; fi; }
+                fi
+                ;;
             leftover)
                 # What an earlier move left at the top of the disk, one name
                 # with a newline in it. Read line by line, that name deleted
@@ -1361,6 +1512,11 @@ start_move() {  # start_move CASE: cmd_start data on a disk receiving a move: th
                 ;;
         esac
         cmd_start data >/dev/null 2>&1
+        case $1 in
+            with-id | no-space-id | legacy)
+                echo "move-id $(move_id_of "$sb/disk") $(command stat -c %a "$sb/disk/move-id" 2>/dev/null)" >>"$start_calls"
+                ;;
+        esac
         if [ "$1" = leftover ]; then
             {
                 if [ -e "$sb/disk/lost+found/kept" ]; then echo "lost+found kept"; else echo "lost+found gone"; fi
@@ -1377,6 +1533,12 @@ expect "move: copied and recorded as moved, then placed and checked; the copied 
 expect "move: the record cannot say moved: the start fails, nothing is placed" "|1|" "$(start_move record-fails)"
 expect "move: abandoned for lack of space: the services start, nothing is placed" "failed||0|" "$(start_move no-space)"
 expect "move: the top of the disk cannot be listed: abandoned, nothing is copied or placed (#149)" "failed||0|" "$(start_move top-fails)"
+expect "move: a move of this release writes its move-id onto the disk, 0600" \
+    "moved|0|0|placed,check,move-id $ours $mid 600" "$(start_move with-id)"
+expect "move: abandoned for lack of space: the move-id stays on the disk" \
+    "failed||0|move-id $ours $mid 600" "$(start_move no-space-id)"
+expect "move: a move an older release began (no MOVE_ID) writes no move-id" \
+    "moved|0|0|placed,check,move-id none " "$(start_move legacy)"
 expect "move: what an earlier move left is removed whole, also a name with a newline; lost+found stays (#176)" \
     "moved|0|0|placed,check,lost+found kept,newline name gone,old gone" "$(start_move leftover)"
 

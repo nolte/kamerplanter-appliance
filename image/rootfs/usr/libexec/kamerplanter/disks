@@ -92,7 +92,12 @@
 #   forced      the devices a forced format was used for, one per line
 #               (device_identity; paths, from older releases, count as well)
 #   move.env    the move of the system disk's data onto the data disk
-#   move-targets  the UUIDs of the disks moves went to, one per line
+#   move-targets  the UUID of the disk a move goes to while that move is not
+#               over, one per line; removed once it is verified or failed
+#               (prune_targets), when a disk is recognised by its move-id
+#   appliance-id  the ID of this appliance (a random UUID), written by the
+#               first move that needs it; with it lost, every earlier move
+#               target counts as another appliance's (fail-safe)
 #   log.jsonl   one JSON object per set-up, and per step of a move
 #
 # Every boot. A disk that is set up is found by its label and accepted only
@@ -117,6 +122,9 @@
 # unmounted again, so configure finds no location to write to. At its top the
 # disk also carries the release marker "release", which only the update tool
 # reads and writes (/usr/bin/kamerplanter-update, E13); it is bound nowhere.
+# A disk a move went to carries move-id there as well (see Moving), which is
+# bound nowhere and copied nowhere either; releases before it ignore it, as
+# top_problem and layout_problem look only at release and update-backup.
 # Next to it, as on the backup disk, update-backup holds pre-update backups:
 # a disk on which it, or an entry in it, is a symbolic link or no directory,
 # or "release" is a symbolic link or no regular file, is refused as well
@@ -128,11 +136,21 @@
 # /etc/kamerplanter, the pins and both volumes are copied onto the disk's
 # locations, compared, and synced, and only then bound. The release marker is
 # not copied (the first healthy start marks the disk), nor are the records in
-# /var/lib/kamerplanter/disks/ or the update state. The disk receiving the
-# data must be blank, carry nothing but lost+found, or be the disk of an
-# earlier move of this appliance; a disk holding data of its own is refused,
-# since one of the two would be lost. The move is recorded in move.env
-# (data_disk_move in /usr/lib/kamerplanter/env.sh); its STATE is
+# /var/lib/kamerplanter/disks/ or the update state. Right after its top is
+# emptied, before anything is copied, the disk receives the file move-id
+# (root, 0600): APPLIANCE_ID (appliance-id), MOVE_ID (of move.env, new for
+# every move) and WRITTEN. The disk receiving the data must be blank, carry
+# nothing but lost+found, or carry the move-id of this appliance and of a
+# move that never completed (the last move, while it is copying or failed,
+# also after a return from a failed health check); a disk without move-id
+# counts only while move-targets lists it (a move an older release began). A
+# former data disk that held a complete copy, a disk with another
+# appliance's move-id or one that cannot be read, and a disk holding data of
+# its own are refused unless the naming forces it (DATA_DISK_FORCE, once per
+# device as for a format, recorded in forced before the disk is emptied;
+# move_target), since one of the two would be lost. The move is recorded in
+# move.env (data_disk_move in /usr/lib/kamerplanter/env.sh, MOVE_ID the
+# last field); its STATE is
 #   copying       the copy is being made. The system disk is in use, and the
 #                 disk's locations are never bound in this state: a start
 #                 that finds it (a reset during the copy) empties them and
@@ -634,21 +652,94 @@ move_transition() {
     esac
 }
 
-# move_target UUID KNOWN [ENTRY...]: whether a named disk that is adopted, not
-# formatted, may receive the system disk's data. UUID is its identity, KNOWN
-# the identities of the disks earlier moves of this appliance went to
-# (move-targets), one per line: what such a disk holds is a copy of this
-# appliance's own data. Each ENTRY is a name at the top of its file system
-# other than lost+found, one argument per name (top_entries, read through
-# list): a name may hold a newline, and is shown as one name, the newline
-# replaced (shown), never as two (#176). Prints ok, or "refuse REASON".
+# uuid_ok VALUE: whether VALUE is a UUID (8-4-4-4-12 hex digits, either case).
+uuid_ok() { [[ $1 =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; }
+
+# move_id_of ROOT: what the file move-id at the top of the file system
+# mounted at ROOT says (R8 of project/requirements/data-disk-switch.md):
+# "APPLIANCE MOVE", both UUIDs in lower case; none when there is no such
+# file; unreadable when it is a symbolic link or no regular file, is larger
+# than 256 bytes, cannot be read, or does not hold APPLIANCE_ID and MOVE_ID
+# once each as UUIDs. The disk may have been prepared elsewhere: the file is
+# never followed, and nothing of it is printed but the two checked values.
+move_id_of() {
+    local f=$1/move-id size content line app='' move='' apps=0 moves=0
+    if [ ! -e "$f" ] && [ ! -L "$f" ]; then echo none; return 0; fi
+    if [ -L "$f" ] || [ ! -f "$f" ]; then echo unreadable; return 0; fi
+    size=$(stat -c %s -- "$f" 2>/dev/null) || size=
+    if [[ ! $size =~ ^[0-9]+$ ]] || [ "$size" -gt 256 ]; then echo unreadable; return 0; fi
+    content=$(head -c 256 -- "$f" 2>/dev/null) || { echo unreadable; return 0; }
+    while IFS= read -r line; do
+        case $line in
+            APPLIANCE_ID=*) app=${line#APPLIANCE_ID=} apps=$((apps + 1)) ;;
+            MOVE_ID=*) move=${line#MOVE_ID=} moves=$((moves + 1)) ;;
+        esac
+    done <<<"$content"
+    if [ "$apps" = 1 ] && [ "$moves" = 1 ] && uuid_ok "$app" && uuid_ok "$move"; then
+        echo "${app,,} ${move,,}"
+    else
+        echo unreadable
+    fi
+}
+
+# move_target UUID KNOWN OURS DISK_APPLIANCE DISK_MOVE REUSABLE FORCE
+# [ENTRY...]: whether a named disk that is adopted, not formatted, may be
+# emptied to receive the system disk's data (R8). UUID is its identity, KNOWN
+# the lines of move-targets: the disk of a move that is not over, which an
+# older release began before disks carried a move-id. OURS is the ID of this
+# appliance (appliance-id), DISK_APPLIANCE and DISK_MOVE what the disk's
+# move-id says (move_id_of: both empty without one, "unreadable" for one
+# that cannot be read), REUSABLE the move IDs of moves that never completed
+# (the last move while it is copying or failed), one per line, and FORCE 1
+# when the naming forces it and the force of this device is not used yet.
+# Each ENTRY is a name at the top of its file system other than lost+found,
+# one argument per name (top_entries, read through list): a name may hold a
+# newline, and is shown as one name, the newline replaced (shown), never as
+# two (#176). UUIDs compare case-blind. Prints ok; force when only the force
+# lets the disk be emptied (it is recorded as used then); or "refuse REASON".
 move_target() {
-    local uuid=$1 known=$2 entry names=''
-    shift 2
+    local uuid=${1,,} known=$2 ours=${3,,} app=${4,,} move=${5,,} reusable=$6 force=$7 entry names=''
+    shift 7
     if [ $# -eq 0 ]; then echo ok; return; fi
-    if [ -n "$uuid" ] && grep -Fqxi -- "$uuid" <<<"$known"; then echo ok; return; fi
-    for entry in "$@"; do names+="${names:+, }$(shown "$entry")"; done
-    echo "refuse it holds data of its own ($names)"
+    if [ -n "$app" ]; then
+        if uuid_ok "$ours" && [ "$app" = "$ours" ] && uuid_ok "$move" && grep -Fqxi -- "$move" <<<"$reusable"; then
+            echo ok
+            return
+        fi
+    elif [ -n "$uuid" ] && grep -Fqxi -- "$uuid" <<<"$known"; then
+        echo ok
+        return
+    fi
+    if [ "$force" = 1 ]; then echo force; return; fi
+    if uuid_ok "$ours" && [ "$app" = "$ours" ]; then
+        echo "refuse it is a former disk of this appliance: a move onto it is over (it completed, or a later move began), so it may hold a complete copy of the data"
+    elif [ "$app" = unreadable ]; then
+        echo "refuse it carries a move-id that cannot be read"
+    elif [ -n "$app" ]; then
+        echo "refuse it holds data that another appliance moved onto it"
+    else
+        for entry in "$@"; do names+="${names:+, }$(shown "$entry")"; done
+        echo "refuse it holds data of its own ($names)"
+    fi
+}
+
+# targets_migrate STATE UUID < move-targets: the lines of move-targets to
+# keep: the UUID of move.env (UUID, compared case-blind) once, while its move
+# is not over (STATE copying, moved or falling-back), nothing else. A move
+# begun before disks carried a move-id is recognised by that line alone; a
+# disk of a move that is verified or failed counts as former (R8, #21).
+targets_migrate() {
+    local state=$1 uuid=${2,,} line kept=0
+    case $state in
+        copying | moved | falling-back) ;;
+        *) cat >/dev/null; return 0 ;;
+    esac
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ "$kept" = 0 ] && [ -n "$uuid" ] && [ "${line,,}" = "$uuid" ]; then
+            printf '%s\n' "$line"
+            kept=1
+        fi
+    done
 }
 
 # naming_ignored STATE IGNORED NAME: whether the naming NAME is not used,
@@ -1594,13 +1685,38 @@ set_up() {
                     die "$name ($dev) is not used as $role disk: its LUKS2 container holds ${fs_type:-an unknown signature}${fs_label:+ labelled $(shown "$fs_label")}, not ext4 labelled $label"
             fi
             if [ -n "$held" ]; then
-                local fs=$dev entries=() verdict
+                local fs=$dev entries=() verdict disk_app='' disk_move='' usable_force=0 used=''
                 if [ "$action" = unlock ]; then fs=$mapper; fi
-                list entries target_entries "$fs" || die "$name ($dev) could not be looked into; nothing is moved onto it"
-                verdict=$(move_target "$uuid" "$(cat "$records/move-targets" 2>/dev/null || true)" ${entries[@]+"${entries[@]}"})
-                [ "$verdict" = ok ] ||
-                    die "$name ($dev) is not used as data disk: the system disk holds Kamerplanter data (${held//$'\n'/, }), and ${verdict#refuse }; moving one onto the other would lose data" \
-                        "name a blank disk to move the data onto, or remove the naming ($key, in $naming_file or $user, or the credential $cred) to keep the data on the system disk, then run: systemctl restart kamerplanter.target"
+                list entries target_entries "$fs" && [ ${#entries[@]} -gt 0 ] ||
+                    die "$name ($dev) could not be looked into; nothing is moved onto it"
+                # The first field is what the disk's move-id says (R8).
+                case ${entries[0]} in
+                    none) ;;
+                    unreadable) disk_app=unreadable disk_move=unreadable ;;
+                    *) read -r disk_app disk_move <<<"${entries[0]}" ;;
+                esac
+                entries=("${entries[@]:1}")
+                if [ "$force" = 1 ]; then
+                    if [ "$forced_before" = 0 ]; then usable_force=1; else used="; the force of this device was used already"; fi
+                fi
+                verdict=$(move_target "$uuid" "$(cat "$records/move-targets" 2>/dev/null || true)" "$(appliance_id)" \
+                    "$disk_app" "$disk_move" "$(move_reusable)" "$usable_force" ${entries[@]+"${entries[@]}"})
+                case $verdict in
+                    ok) ;;
+                    force)
+                        # Recorded before the disk is emptied (move_in), so a
+                        # crash cannot make the force apply a second time.
+                        install -d -m 0700 "$records"
+                        { cat "$records/forced" 2>/dev/null || true; echo "$ident"; } | replace "$records/forced" ||
+                            die "$name ($dev) is not used as data disk: the forced emptying could not be recorded in $records/forced; nothing is moved onto it" \
+                                "check $records on the system disk (free space, and that $records/forced is no directory), then run: systemctl restart kamerplanter.target"
+                        log_event forced "$name ($dev) is emptied for the move, as the naming forced: it holds data, and no move of this appliance that never completed went to it"
+                        ;;
+                    *)
+                        die "$name ($dev) is not used as data disk: the system disk holds Kamerplanter data (${held//$'\n'/, }), and ${verdict#refuse }$used; moving one onto the other would lose data" \
+                            "name a blank disk to move the data onto; or, if what it holds may be destroyed, force it once with: /usr/libexec/kamerplanter/disks name data $name force (or the credential $cred-force=1); or remove the naming ($key, in $naming_file or $user, or the credential $cred) to keep the data on the system disk; then run: systemctl restart kamerplanter.target"
+                        ;;
+                esac
             fi
             ;;
         format | wipe)
@@ -1905,8 +2021,9 @@ refresh_window() {
 # Moving the system disk's data onto the data disk (E11; "Moving" above).
 
 self=/usr/libexec/kamerplanter/disks
-# The fields of move.env, in the order they are written.
-move_fields=(STATE UUID NAMED STARTED MOVED VERIFIED CLEANED FAILED REASON IGNORED_NAME)
+# The fields of move.env, in the order they are written; MOVE_ID last, so
+# that a record of an older release, which lacks it, reads the same (R8).
+move_fields=(STATE UUID NAMED STARTED MOVED VERIFIED CLEANED FAILED REASON IGNORED_NAME MOVE_ID)
 # The Kamerplanter containers, which must be stopped while data is moved.
 service_units=(arangodb valkey backend celery-worker celery-beat frontend)
 # The installed deployments of the system image, each with its own /etc.
@@ -1956,32 +2073,113 @@ move_advance() {
 
 now() { date -u +%FT%TZ; }
 
+# new_uuid: a random UUID from the kernel.
+new_uuid() {
+    local id
+    id=$(cat /proc/sys/kernel/random/uuid) && uuid_ok "$id" || return 1
+    printf '%s' "$id"
+}
+
+# appliance_id: the ID of this appliance (appliance-id), in lower case; empty
+# when none is recorded or the record cannot be read as one. Not
+# /etc/machine-id: /etc is per deployment, and an image may carry one.
+appliance_id() {
+    local f=$records/appliance-id id
+    [ -f "$f" ] && [ ! -L "$f" ] || return 0
+    id=$(head -c 64 -- "$f" 2>/dev/null) || return 0
+    id=${id%%$'\n'*}
+    if uuid_ok "$id"; then printf '%s' "${id,,}"; fi
+}
+
+# appliance_id_ensure: prints the ID of this appliance, recording a new one
+# durably when there is none yet. Fails when a record is there that cannot be
+# read as one (it is not replaced: every disk that carries the old ID would
+# count as another appliance's), or when it cannot be written.
+appliance_id_ensure() {
+    local f=$records/appliance-id id
+    id=$(appliance_id)
+    if [ -n "$id" ]; then printf '%s' "$id"; return 0; fi
+    if [ -e "$f" ] || [ -L "$f" ]; then return 1; fi
+    id=$(new_uuid) || return 1
+    install -d -m 0700 "$records" || return 1
+    printf '%s\n' "$id" | replace "$f" || return 1
+    log_event appliance-id "recorded $id as the ID of this appliance in $f; every move target carries it in its move-id" >&2
+    printf '%s' "$id"
+}
+
+# move_reusable: the move ID of a move that never completed (STATE copying or
+# failed), whose disk may be emptied again without a force (R8); empty
+# otherwise, and for a move an older release began, which has none.
+move_reusable() {
+    case $(move_get STATE) in
+        copying | failed) move_get MOVE_ID ;;
+    esac
+}
+
+# write_move_id ROOT APPLIANCE MOVE: writes the file move-id at ROOT, the
+# top of the disk, durably (replace): root, 0600 (umask).
+write_move_id() {
+    printf 'APPLIANCE_ID=%s\nMOVE_ID=%s\nWRITTEN=%s\n' "$2" "$3" "$(now)" | replace "$1/move-id"
+}
+
+# prune_targets: move-targets keeps only the disk of a move that is not over
+# (targets_migrate); the disks of moves that are verified or failed are
+# recognised by their move-id from now on (R8, #21). Run at every start of the
+# data disk, which migrates the file of an older release once, and whenever a
+# move is verified or failed. The format stays: one UUID per line. A file
+# that cannot be read or written is said and left as it is; the services
+# start all the same, since it only ever makes a disk count as former.
+prune_targets() {
+    local f=$records/move-targets old kept line gone=()
+    [ -f "$f" ] && [ ! -L "$f" ] || return 0
+    old=$(cat -- "$f") || { echo "$f could not be read; it is pruned at a later start" >&2; return 0; }
+    kept=$(targets_migrate "$(move_get STATE)" "$(move_get UUID)" <<<"$old")
+    [ "$kept" != "$old" ] || return 0
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if [ -z "$kept" ] || [ "${line,,}" != "${kept,,}" ]; then gone+=("$(shown "$line")"); fi
+    done <<<"$old"
+    if ! { if [ -n "$kept" ]; then printf '%s\n' "$kept"; fi; } | replace "$f"; then
+        echo "$f could not be written; it is pruned at a later start" >&2
+        return 0
+    fi
+    log_event move-targets-pruned "the disks of moves that are over count as former disks now, recognised by their move-id: ${gone[*]:-a repeated line}" ||
+        echo "the pruning of $f could not be logged" >&2
+}
+
 # move_begin UUID: records that the system disk's data is moved onto the disk
-# with UUID, before the disk is recorded as set up (ROLE.env).
+# with UUID, before the disk is recorded as set up (ROLE.env), under a new
+# move ID (R8), and the ID of this appliance if it has none yet.
 move_begin() {
-    local state
+    local state mid
     state=$(move_get STATE)
     [ -n "$(move_transition "${state:-none}" start)" ] ||
         die "a move onto a data disk is recorded as $state already ($data_disk_move), but no data disk is set up" \
             "restore $record from a backup, or delete $data_disk_move to start over, then run: systemctl restart kamerplanter.target"
+    appliance_id_ensure >/dev/null ||
+        die "the ID of this appliance in $records/appliance-id cannot be read or written; $(written_note), and nothing is moved" \
+            "check $records on the system disk (free space; a record that is no regular file holding one UUID: delete it, then every earlier move target needs the force), then run: systemctl restart kamerplanter.target"
+    mid=$(new_uuid) || die "no move ID could be made (/proc/sys/kernel/random/uuid); $(written_note), and nothing is moved"
     if ! grep -Fqxi -- "$1" "$records/move-targets" 2>/dev/null; then
         { cat "$records/move-targets" 2>/dev/null || true; echo "$1"; } | replace "$records/move-targets" ||
             die "the move onto $name could not be recorded in $records/move-targets; $(written_note)" \
                 "check $records on the system disk (free space, and that $records/move-targets is no directory), then run: systemctl restart kamerplanter.target"
     fi
-    move_write --new STATE=copying UUID="$1" NAMED="$name" STARTED="$(now)" ||
+    move_write --new STATE=copying UUID="$1" NAMED="$name" STARTED="$(now)" MOVE_ID="$mid" ||
         die "the move onto $name could not be recorded in $data_disk_move; $(written_note), and nothing is moved" \
             "check $records on the system disk (free space, and that $data_disk_move is no directory), then run: systemctl restart kamerplanter.target"
     log_event move-started "the system disk holds Kamerplanter data (${held//$'\n'/, }); it is copied onto $name before any service starts"
 }
 
-# target_entries DEVICE: top_entries of the ext4 file system on DEVICE,
-# mounted read-only for the look; each name ended by a NUL, as top_entries
-# prints them, so the caller reads them through list.
+# target_entries DEVICE: what its move-id says (move_id_of), then
+# top_entries of the ext4 file system on DEVICE, mounted read-only for the
+# look; each ended by a NUL, as top_entries prints the names, so the caller
+# reads them through list and takes the first apart.
 target_entries() {
     local dir=/run/kamerplanter-probe-$role rc=0
     install -d -m 0700 "$dir"
     mount -t ext4 -o ro,nosuid,nodev,noexec "$1" "$dir" || { rmdir "$dir"; return 1; }
+    printf '%s\0' "$(move_id_of "$dir")"
     top_entries "$dir" || rc=1
     umount "$dir" || rc=1
     rmdir "$dir" || true
@@ -2084,6 +2282,7 @@ abandon_move() {
     rm -f -- "$record"
     sync "$records"
     move_advance abandon FAILED="$(now)" REASON="$reason" IGNORED_NAME="$named"
+    prune_targets
     log_event move-failed "the move onto ${named:-the data disk} stopped: $reason; the data disk is not set up, and the services start from the copy on the system disk, which is unchanged"
     forget_key
     report "the data stays on the system disk: the move onto the data disk ${named:-} failed ($reason)" \
@@ -2099,7 +2298,7 @@ abandon_move() {
 # that set -e holds for every step, the record above all: the disk's
 # locations are bound only once it says moved (cmd_start).
 move_in() {
-    local place dir path running entry need free left=()
+    local place dir path running entry need free mid app left=()
     running=$(services_running)
     if [ -n "$running" ]; then
         undo
@@ -2129,6 +2328,19 @@ move_in() {
         rm -rf -- "${mnt:?}/$entry" || { move_failed "the copy left on the disk could not be removed"; return 0; }
     done
     sync -f "$mnt" || { move_failed "the disk could not be synced"; return 0; }
+    # R8: the disk carries the IDs of this appliance and of this move before
+    # anything is copied, so a later naming tells a move that never completed
+    # from a former data disk. A move an older release began has no move ID
+    # and writes none.
+    mid=$(move_get MOVE_ID)
+    if [ -n "$mid" ]; then
+        app=$(appliance_id_ensure) || {
+            undo
+            die "the ID of this appliance in $records/appliance-id cannot be read or written; nothing is copied onto the $label disk" \
+                "check $records on the system disk (free space; a record that is no regular file holding one UUID: delete it, then every earlier move target needs the force), then run: systemctl restart kamerplanter.target"
+        }
+        write_move_id "$mnt" "$app" "$mid" || { move_failed "the move-id could not be written onto the disk"; return 0; }
+    fi
     need=$(move_bytes) || { undo; die "the size of the data on the system disk could not be determined; nothing is moved"; }
     # Room for the copy, and 10 % and 32 MiB more for the databases to go on.
     need=$((need * 11 / 10 + 32 * 1024 * 1024))
@@ -2176,6 +2388,7 @@ fall_back() {
     rm -f -- "$record"
     sync "$records"
     move_advance returned FAILED="$(now)" IGNORED_NAME="$named"
+    prune_targets
     log_event move-fallback "returned to the copy on the system disk, since the services failed the health check from the data disk: ${reason:-no reason recorded}; the data disk ${named:-} is not set up any more, and is not used again until it is named anew"
 }
 
@@ -2202,6 +2415,7 @@ lift_naming() {
         copying)
             move_advance abandon FAILED="$(now)" REASON="the naming was withdrawn before the copy began"
             log_event move-failed "the naming was withdrawn before the copy began; the data stays on the system disk"
+            prune_targets
             ;;
     esac
 }
@@ -2236,6 +2450,7 @@ cmd_move() {
         healthy)
             move_advance healthy VERIFIED="$(now)"
             log_event move-healthy "the services passed the health check from the data disk; the copy on the system disk is deleted once UPDATE_BACKUP_KEEP_DAYS have passed"
+            prune_targets
             ;;
         unhealthy)
             move_advance unhealthy REASON="$reason"
@@ -2373,7 +2588,7 @@ empty_dir() {
 
 # move_status: the lines of `disks status` about a move.
 move_status() {
-    local state keep due verified
+    local state keep due verified aid
     state=$(move_get STATE)
     case $state in
         copying) echo "  move from the system disk: copying since $(move_get STARTED); until it is complete the system disk is in use" ;;
@@ -2392,6 +2607,11 @@ move_status() {
             if [ -n "$(move_get IGNORED_NAME)" ]; then echo "  $(move_get IGNORED_NAME) is not used until it is named anew"; fi
             ;;
     esac
+    # R8: the IDs the disk of the move carries in its move-id.
+    if [ -n "$state" ] && [ -n "$(move_get MOVE_ID)" ]; then
+        aid=$(appliance_id)
+        echo "  move ID $(move_get MOVE_ID), appliance ID ${aid:-none recorded} (in move-id at the top of the disk)"
+    fi
 }
 
 cmd_start() {
@@ -2403,6 +2623,8 @@ cmd_start() {
     first_use=0 mounted_now=0 opened_now=0 bound=() new_dirs=() created=() used_key=
     # E11: the services failed the health check after a move.
     if [ "$role" = data ] && [ "$(move_get STATE)" = falling-back ]; then fall_back; fi
+    # R8: move-targets lists only the disk of a move that is not over.
+    if [ "$role" = data ]; then prune_targets; fi
     # After a return to the system copy, whose user file names disks again.
     naming
     # E14: a stored key goes with the encrypted disk it unlocks.

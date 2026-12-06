@@ -20,7 +20,7 @@ With a data disk, the system and your data have separate lives: you can reinstal
 | Disk | Holds |
 |---|---|
 | System disk | The operating system; the update record and its state in `/var/lib/kamerplanter/update/`; the disk records and the stored keys in `/var/lib/kamerplanter/disks/` |
-| Data disk `kp-data` | `/etc/kamerplanter/` (your file `kamerplanter.env` and `secrets.env`); the records in `/var/lib/kamerplanter/pinned/`; the ArangoDB and Valkey volumes; the release marker; pre-update backups when no backup disk takes them |
+| Data disk `kp-data` | `/etc/kamerplanter/` (your file `kamerplanter.env` and `secrets.env`); the records in `/var/lib/kamerplanter/pinned/`; the ArangoDB and Valkey volumes; the release marker; after a move, the file `move-id`; pre-update backups when no backup disk takes them |
 | Backup disk `kp-backup` | Pre-update backups |
 
 The paths stay the same with a data disk. The appliance mounts it at `/var/mnt/kamerplanter-data` and binds its directories onto `/etc/kamerplanter`, `/var/lib/kamerplanter/pinned`, and the two volumes, so you keep editing `/etc/kamerplanter/kamerplanter.env` as before. The backup disk is mounted at `/var/mnt/kamerplanter-backup`. Both are mounted `nosuid,nodev,noexec`, after a file system check, before any Kamerplanter service starts.
@@ -113,7 +113,7 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL
 
 An appliance that already holds data on its system disk moves it onto a newly named data disk once:
 
-1. Attach a blank disk. A disk that holds nothing but `lost+found`, or the disk of an earlier move of this appliance, works as well; a disk that holds data of its own is refused, since one of the two would be lost.
+1. Attach a blank disk. A disk that holds nothing but `lost+found` works as well, and so does the disk of an earlier move of this appliance that never completed (see below); any other disk that holds something is refused, since one of the two would be lost.
 2. Name it with `/usr/libexec/kamerplanter/disks name data /dev/disk/by-id/…`, or in `/etc/kamerplanter/kamerplanter.env` as `DATA_DISK=…`.
 3. Run:
 
@@ -139,6 +139,20 @@ The record of the move has these states, shown by `/usr/libexec/kamerplanter/dis
 | `failed` | The data is on the system disk again; the disk isn't set up |
 
 After a failed move the same naming is ignored, so the appliance doesn't try again on every boot. To try again, remove the naming, reboot once (or run `systemctl restart kamerplanter-data-disk.service`), then name the disk again.
+
+### Which disks a move empties
+
+Before it copies anything, the move empties the disk's top and writes the file `move-id` there (root, mode 0600). It holds the ID of this appliance, which the appliance keeps in `/var/lib/kamerplanter/disks/appliance-id`, and an ID of its own for this move, which `/usr/libexec/kamerplanter/disks status` shows. The file is neither bound nor copied anywhere, and releases that came before it ignore it. A disk that carries `kp-data` already is adopted rather than formatted, and emptied for a move only when one of these holds:
+
+| The disk holds | Then |
+|---|---|
+| nothing but `lost+found` | It's used |
+| the `move-id` of this appliance's last move, which is `copying` or `failed` (also after a return from a failed health check) | It's emptied and used: the copy on it never went into use |
+| the `move-id` of an earlier move of this appliance that completed, or that a later move replaced | Refused: it's a former data disk and may hold a complete copy of your data |
+| the `move-id` of another appliance, or one that can't be read | Refused |
+| anything else | Refused; the message names what it found |
+
+A refused disk is emptied anyway when you force it: `disks name data PATH force` (or `DATA_DISK_FORCE=1`, or the credential `kamerplanter.data-disk-force`), once per device, as for a format. Do this only when what the disk holds may be lost. A move that a release before this one began on a disk without `move-id` still finishes as before. The list of disks a move goes to, `/var/lib/kamerplanter/disks/move-targets`, holds a disk only until its move is `verified` or `failed`; the first start after the update removes the older entries and records that in `log.jsonl` (`move-targets-pruned`).
 
 ## A new system with an existing data disk
 
@@ -273,5 +287,7 @@ The appliance closes what it can, but some risks stay with the design or with th
 **Deleted keys and copies may stay on flash.** The appliance overwrites the stored key, the provisioned copies of it, and the secrets and records of the system disk's copy of moved data before it deletes them; the rest of that copy, the databases, it only deletes. On an SSD, a USB stick, or a copy-on-write file system the old blocks may remain readable all the same, because the medium writes elsewhere and frees the old blocks only later. **What to do:** follow [Retiring a disk](#retiring-a-disk); wipe or destroy a medium before it leaves your hands, the system disk included.
 
 **An old copy of the encrypted disk is accepted.** LUKS2 as the appliance sets it up encrypts, but doesn't detect when the content is replaced as a whole. Someone with physical access who copied the encrypted disk earlier can write that copy back. It opens with the stored key, under the same UUID, and the appliance uses the older database, secrets, and release marker it holds. **What to do:** keep the machine and its disks physically secure, and check the data after the appliance was out of your hands.
+
+**A disk is recognised by a file on it.** Whether a disk is the target of this appliance's last move that never completed is read from the `move-id` on it. A disk that was such a target and was then used elsewhere without being formatted keeps that file, and is emptied when you name it here again. On an unencrypted disk anyone who knows both IDs can write the file. If `/var/lib/kamerplanter/disks/appliance-id` is lost, every earlier target counts as another appliance's, and only the force empties it. **What to do:** before you name a disk again after a failed move, check what it holds; format a disk before you use it elsewhere.
 
 **The key lies on the system disk.** The appliance keeps the key of an encrypted disk in plain text on the system disk and doesn't seal it in the TPM, so whoever has the whole machine, or the system disk and the data disk, can open the data disk. See [What encryption protects against](#encryption). **What to do:** treat the system disk as holding the key; keep your own copy of the key off the appliance, and protect the machine as a whole.

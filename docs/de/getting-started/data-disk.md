@@ -20,7 +20,7 @@ Mit einem Datenträger haben System und Daten getrennte Lebenszyklen: Du kannst 
 | Platte | Enthält |
 |---|---|
 | Systemplatte | Das Betriebssystem; das Update-Protokoll und seinen Zustand in `/var/lib/kamerplanter/update/`; die Datenträger-Aufzeichnungen und die gespeicherten Schlüssel in `/var/lib/kamerplanter/disks/` |
-| Datenträger `kp-data` | `/etc/kamerplanter/` (deine Datei `kamerplanter.env` und `secrets.env`); die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`; die Volumes von ArangoDB und Valkey; die Release-Markierung; Datenbank-Kopien vor Updates, wenn kein Sicherungs-Datenträger sie aufnimmt |
+| Datenträger `kp-data` | `/etc/kamerplanter/` (deine Datei `kamerplanter.env` und `secrets.env`); die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`; die Volumes von ArangoDB und Valkey; die Release-Markierung; nach einem Umzug die Datei `move-id`; Datenbank-Kopien vor Updates, wenn kein Sicherungs-Datenträger sie aufnimmt |
 | Sicherungs-Datenträger `kp-backup` | Datenbank-Kopien vor Updates |
 
 Die Pfade bleiben mit einem Datenträger dieselben. Die Appliance hängt ihn unter `/var/mnt/kamerplanter-data` ein und bindet seine Verzeichnisse auf `/etc/kamerplanter`, `/var/lib/kamerplanter/pinned` und die beiden Volumes, sodass du `/etc/kamerplanter/kamerplanter.env` wie bisher bearbeitest. Der Sicherungs-Datenträger wird unter `/var/mnt/kamerplanter-backup` eingehängt. Beide werden nach einer Dateisystemprüfung mit `nosuid,nodev,noexec` eingehängt, bevor ein Kamerplanter-Dienst startet.
@@ -113,7 +113,7 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL
 
 Eine Appliance, die bereits Daten auf ihrer Systemplatte hält, zieht sie einmalig auf einen neu benannten Datenträger um:
 
-1. Schließe eine leere Platte an. Eine Platte, die nichts als `lost+found` hält, oder die Platte eines früheren Umzugs dieser Appliance geht ebenso; eine Platte mit eigenen Daten wird abgelehnt, da eins von beidem verloren ginge.
+1. Schließe eine leere Platte an. Eine Platte, die nichts als `lost+found` hält, geht ebenso, und auch die Platte eines früheren Umzugs dieser Appliance, der nie abgeschlossen wurde (siehe unten); jede andere Platte, die etwas hält, wird abgelehnt, da eins von beidem verloren ginge.
 2. Benenne sie mit `/usr/libexec/kamerplanter/disks name data /dev/disk/by-id/…` oder in `/etc/kamerplanter/kamerplanter.env` als `DATA_DISK=…`.
 3. Führe aus:
 
@@ -139,6 +139,20 @@ Die Aufzeichnung des Umzugs hat diese Zustände, angezeigt von `/usr/libexec/kam
 | `failed` | Die Daten liegen wieder auf der Systemplatte; der Datenträger ist nicht eingerichtet |
 
 Nach einem gescheiterten Umzug wird dieselbe Benennung übergangen, damit die Appliance es nicht bei jedem Start erneut versucht. Für einen neuen Versuch entferne die Benennung, starte einmal neu (oder führe `systemctl restart kamerplanter-data-disk.service` aus) und benenne die Platte dann erneut.
+
+### Welche Platten ein Umzug leert { #which-disks-a-move-empties }
+
+Bevor er etwas kopiert, leert der Umzug die oberste Ebene der Platte und schreibt dort die Datei `move-id` (root, Rechte 0600). Sie hält die ID dieser Appliance, die die Appliance in `/var/lib/kamerplanter/disks/appliance-id` aufbewahrt, und eine eigene ID dieses Umzugs, die `/usr/libexec/kamerplanter/disks status` anzeigt. Die Datei wird nirgends eingebunden oder hinkopiert, und Releases, die vor ihr erschienen sind, übergehen sie. Eine Platte, die `kp-data` bereits trägt, wird übernommen statt formatiert und für einen Umzug nur geleert, wenn eins hiervon zutrifft:
+
+| Die Platte hält | Dann |
+|---|---|
+| nichts als `lost+found` | Sie wird verwendet |
+| die `move-id` des letzten Umzugs dieser Appliance, der `copying` oder `failed` ist (auch nach einer Rückkehr nach nicht bestandener Gesundheitsprüfung) | Sie wird geleert und verwendet: Die Kopie darauf war nie in Gebrauch |
+| die `move-id` eines früheren Umzugs dieser Appliance, der abgeschlossen wurde oder den ein späterer Umzug abgelöst hat | Abgelehnt: Sie ist ein ehemaliger Datenträger und kann eine vollständige Kopie deiner Daten halten |
+| die `move-id` einer anderen Appliance oder eine, die sich nicht lesen lässt | Abgelehnt |
+| etwas anderes | Abgelehnt; die Meldung nennt, was sie gefunden hat |
+
+Eine abgelehnte Platte wird trotzdem geleert, wenn du es erzwingst: `disks name data PATH force` (oder `DATA_DISK_FORCE=1`, oder das Credential `kamerplanter.data-disk-force`), einmal je Gerät, wie bei einer Formatierung. Tu das nur, wenn verloren gehen darf, was die Platte hält. Ein Umzug, den ein Release vor diesem auf einer Platte ohne `move-id` begonnen hat, wird weiter wie bisher abgeschlossen. Die Liste der Platten, auf die ein Umzug geht, `/var/lib/kamerplanter/disks/move-targets`, hält eine Platte nur, bis ihr Umzug `verified` oder `failed` ist; der erste Start nach dem Update entfernt die älteren Einträge und vermerkt das in `log.jsonl` (`move-targets-pruned`).
 
 ## Ein neues System mit einem vorhandenen Datenträger
 
@@ -273,5 +287,7 @@ Die Appliance schließt, was sie kann, aber einige Risiken bleiben mit dem Entwu
 **Gelöschte Schlüssel und Kopien können auf Flash-Speicher bleiben.** Die Appliance überschreibt den gespeicherten Schlüssel, die mitgegebenen Kopien davon sowie die Secrets und Aufzeichnungen der Kopie umgezogener Daten auf der Systemplatte, bevor sie sie löscht; den Rest dieser Kopie, die Datenbanken, löscht sie nur. Auf einer SSD, einem USB-Stick oder einem Copy-on-Write-Dateisystem können die alten Blöcke trotzdem lesbar bleiben, weil das Medium an anderer Stelle schreibt und die alten Blöcke erst später freigibt. **Was zu tun ist:** Folge [Eine Platte außer Dienst stellen](#retiring-a-disk); lösche ein Medium sicher oder zerstöre es, bevor es aus der Hand gegeben wird, die Systemplatte eingeschlossen.
 
 **Eine alte Kopie der verschlüsselten Platte wird angenommen.** LUKS2, wie die Appliance es einrichtet, verschlüsselt, erkennt aber nicht, wenn der Inhalt als Ganzes ersetzt wird. Wer mit Zugang zur Hardware die verschlüsselte Platte früher kopiert hat, kann diese Kopie zurückschreiben. Sie öffnet sich mit dem gespeicherten Schlüssel, unter derselben UUID, und die Appliance verwendet die ältere Datenbank, die älteren Secrets und die ältere Release-Markierung darauf. **Was zu tun ist:** Halte die Maschine und ihre Platten unter Verschluss, und prüfe die Daten, nachdem die Appliance aus deinen Händen war.
+
+**Eine Platte wird an einer Datei auf ihr erkannt.** Ob eine Platte das Ziel des letzten, nie abgeschlossenen Umzugs dieser Appliance ist, liest die Appliance aus der `move-id` darauf. Eine Platte, die ein solches Ziel war und danach anderswo verwendet wurde, ohne formatiert zu werden, behält diese Datei und wird geleert, wenn du sie hier erneut benennst. Auf einer unverschlüsselten Platte kann jeder, der beide IDs kennt, die Datei schreiben. Geht `/var/lib/kamerplanter/disks/appliance-id` verloren, gilt jedes frühere Ziel als das einer anderen Appliance, und nur das Erzwingen leert es. **Was zu tun ist:** Prüfe, was eine Platte hält, bevor du sie nach einem gescheiterten Umzug erneut benennst; formatiere eine Platte, bevor du sie anderswo verwendest.
 
 **Der Schlüssel liegt auf der Systemplatte.** Die Appliance hält den Schlüssel einer verschlüsselten Platte im Klartext auf der Systemplatte und bindet ihn nicht an das TPM; wer die ganze Maschine hat, oder die Systemplatte und den Datenträger, kann den Datenträger öffnen. Siehe [Wovor Verschlüsselung schützt](#encryption). **Was zu tun ist:** Betrachte die Systemplatte als Trägerin des Schlüssels; bewahre deine eigene Kopie des Schlüssels außerhalb der Appliance auf, und schütze die Maschine als Ganzes.

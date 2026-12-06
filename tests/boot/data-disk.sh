@@ -19,8 +19,15 @@
 # Steps, in order, each needing the ones before it unless it says otherwise:
 #   build    the release image and its disk (d0)
 #   none     no data disk; the baseline of SELinux denials (d1)
+#   first-reuse  on that running appliance, a move onto a disk too small for
+#            the data, which fails and leaves its move-id; that disk named
+#            again (emptied without a force), with another appliance's
+#            move-id (refused, then taken with the force); a stale line of
+#            move-targets pruned (d17, R8 of
+#            project/requirements/data-disk-switch.md)
 #   move     moving that running appliance onto a newly named disk, the health
-#            check from it, and the deletion of the system disk's copy (d4)
+#            check from it, the move-id on the disk, and the deletion of the
+#            system disk's copy (d4)
 #   data     a fresh appliance with a blank data disk (d2)
 #   replace  a fresh appliance of the same release on the same disk: data,
 #            logins and encrypted fields kept (d3)
@@ -58,7 +65,7 @@ PASSWORD=Data-Disk-Test-1234
 MNT=/var/mnt/kamerplanter-data
 VOLUME=/var/lib/containers/storage/volumes/arangodb_data/_data
 # Where each test disk is attached: its serial and file.
-declare -A SERIAL=([data]=kpdata [move]=kpmove [luks]=kpluks [backup]=kpbackup)
+declare -A SERIAL=([data]=kpdata [move]=kpmove [luks]=kpluks [backup]=kpbackup [small]=kpsmall)
 
 by_id() { echo "/dev/disk/by-id/virtio-${SERIAL[$1]}"; }
 disk_file() { echo "$PWD/$WORK/$1.qcow2"; }
@@ -306,6 +313,128 @@ step_none() {
     fi
 }
 
+# disk_move_id ROLE: the move-id at the top of the disk of ROLE, mounted
+# read-only for the look while it is not in use, as "APPLIANCE MOVE MODE",
+# or "none".
+disk_move_id() {
+    guest "d=\$(mktemp -d) && mount -o ro $(by_id "$1") \$d && {
+        if [ -f \$d/move-id ]; then
+            echo \$(sed -n s/^APPLIANCE_ID=//p \$d/move-id) \$(sed -n s/^MOVE_ID=//p \$d/move-id) \$(stat -c %a \$d/move-id)
+        else echo none; fi
+        umount \$d; rmdir \$d; }"
+}
+# ids: this appliance's ID, the move ID and the state of the move record, and
+# the lines of move-targets (comma-separated), separated by |; read with
+# IFS='|' read -r APP MOVE STATE TARGETS.
+ids() {
+    guest '. /usr/lib/kamerplanter/env.sh; r=/var/lib/kamerplanter/disks
+        echo "$(cat $r/appliance-id 2>/dev/null)|$(data_disk_move_field MOVE_ID)|$(data_disk_move_field STATE)|$(paste -sd, $r/move-targets 2>/dev/null)"'
+}
+# restart_disk: the disk unit restarted, as an operator does after a naming;
+# prints its state afterwards, once systemd has no job left (settled): a
+# restart issued while the services still start would merge into their start
+# jobs, and a move needs them stopped.
+restart_disk() {
+    local waited=0
+    guest 'systemctl restart kamerplanter-data-disk.service >/dev/null 2>&1; systemctl is-active kamerplanter-data-disk.service'
+    until settled || ((waited >= REBOOT_TIMEOUT)); do
+        sleep 5
+        waited=$((waited + 5))
+    done
+}
+
+# R8 (#21 finding 2): a move onto a disk too small for the data fails and
+# leaves its move-id; named again, the disk is emptied without the force; with
+# another appliance's move-id it is refused, and taken with the force; a stale
+# line of move-targets goes at the first start. Every move here is abandoned,
+# so the appliance runs on from its system disk for d4.
+step_first_reuse() {
+    vm_alive || { record d17 SKIP - "needs the running VM of d1"; return 1; }
+    local start=$SECONDS small stale=01234567-89ab-4def-8123-456789abcdef id1 id2 id3 problems=() unit
+    local app mid st targets dapp dmid dmode
+    small=$(by_id small)
+    # 16 MiB: less than the 32 MiB margin alone, so every move onto it fails
+    # for lack of room, after the disk received its move-id.
+    blank_disk small 16M
+    attach small || { record d17 FAIL - "the disk could not be attached"; return 1; }
+    guest "udevadm settle; test -e $small" || { fail d17 "$small did not appear"; return 1; }
+    # A line an older release left in move-targets for a move that is over.
+    guest "echo $stale >>/var/lib/kamerplanter/disks/move-targets"
+
+    # 1. Too small: formatted, its top emptied, the move-id written, abandoned.
+    guest "/usr/libexec/kamerplanter/disks name data $small" >"$OUT/d17.txt" 2>&1
+    unit=$(restart_disk)
+    IFS='|' read -r app mid st targets <<<"$(ids)"
+    read -r dapp dmid dmode <<<"$(disk_move_id small)"
+    id1=$mid
+    [ "$unit" = active ] || problems+=("too small: the disk unit is $unit, not active (the services start from the system disk)")
+    [ "$st" = failed ] || problems+=("too small: the move is $st, not failed")
+    guest '. /usr/lib/kamerplanter/env.sh; data_disk_move_field REASON' | grep -q 'bytes free' ||
+        problems+=("too small: the move failed for another reason than room")
+    [ -n "$app" ] && [ -n "$mid" ] && [ "$dapp $dmid $dmode" = "$app $mid 600" ] ||
+        problems+=("too small: the move-id on the disk ($dapp $dmid $dmode) is not this appliance's and this move's ($app $mid, mode 600)")
+    [ -z "$targets" ] || problems+=("too small: move-targets still lists $targets")
+    guest 'grep -F "\"move-targets-pruned\"" /var/lib/kamerplanter/disks/log.jsonl' | grep -q "$stale" ||
+        problems+=("the stale line of move-targets was not logged as pruned")
+
+    # 2. Named anew (the naming withdrawn for a start, then set again): the
+    # disk of this appliance's failed move is emptied without a force.
+    guest "/usr/libexec/kamerplanter/disks name data none" >>"$OUT/d17.txt" 2>&1
+    restart_disk >/dev/null
+    guest "d=\$(mktemp -d) && mount $small \$d && touch \$d/LEFT_BEFORE && umount \$d && rmdir \$d"
+    guest "/usr/libexec/kamerplanter/disks name data $small" >>"$OUT/d17.txt" 2>&1
+    unit=$(restart_disk)
+    IFS='|' read -r app mid st targets <<<"$(ids)"
+    read -r dapp dmid dmode <<<"$(disk_move_id small)"
+    id2=$mid
+    [ "$unit" = active ] || problems+=("named anew: the disk unit is $unit, not active")
+    [ "$st" = failed ] && [ -n "$id2" ] && [ "$id2" != "$id1" ] ||
+        problems+=("named anew: no new move began (state $st, move ID $id1 then $id2)")
+    [ "$dapp $dmid" = "$app $id2" ] || problems+=("named anew: the disk carries $dapp $dmid, not $app $id2")
+    guest "d=\$(mktemp -d) && mount -o ro $small \$d && ! test -e \$d/LEFT_BEFORE; rc=\$?; umount \$d; rmdir \$d; exit \$rc" ||
+        problems+=("named anew: what lay on the disk was not emptied")
+
+    # 3. Another appliance's move-id: refused, nothing written; with the
+    # force (once per device) emptied all the same.
+    guest "/usr/libexec/kamerplanter/disks name data none" >>"$OUT/d17.txt" 2>&1
+    restart_disk >/dev/null
+    guest "d=\$(mktemp -d) && mount $small \$d &&
+        sed -i \"s/^APPLIANCE_ID=.*/APPLIANCE_ID=\$(cat /proc/sys/kernel/random/uuid)/\" \$d/move-id && umount \$d && rmdir \$d"
+    local foreign
+    foreign=$(disk_move_id small)
+    guest "/usr/libexec/kamerplanter/disks name data $small" >>"$OUT/d17.txt" 2>&1
+    unit=$(restart_disk)
+    IFS='|' read -r app mid st targets <<<"$(ids)"
+    [ "$unit" != active ] || problems+=("foreign: the disk of another appliance was taken without the force")
+    guest 'journalctl -b -u kamerplanter-data-disk.service --no-pager -o cat' | grep -q 'another appliance moved onto it' ||
+        problems+=("foreign: the refusal does not name another appliance")
+    [ "$mid" = "$id2" ] && [ "$(disk_move_id small)" = "$foreign" ] ||
+        problems+=("foreign: something was written although the disk was refused (move ID $mid, disk $(disk_move_id small))")
+    guest "/usr/libexec/kamerplanter/disks name data $small force" >>"$OUT/d17.txt" 2>&1
+    unit=$(restart_disk)
+    IFS='|' read -r app mid st targets <<<"$(ids)"
+    read -r dapp dmid dmode <<<"$(disk_move_id small)"
+    id3=$mid
+    [ "$unit" = active ] || problems+=("forced: the disk unit is $unit, not active")
+    [ "$st" = failed ] && [ -n "$id3" ] && [ "$id3" != "$id2" ] && [ "$dapp $dmid" = "$app $id3" ] ||
+        problems+=("forced: the disk was not emptied for a new move (state $st, move ID $id3, disk $dapp $dmid)")
+    guest 'grep -F "\"forced\"" /var/lib/kamerplanter/disks/log.jsonl && test -s /var/lib/kamerplanter/disks/forced' >/dev/null ||
+        problems+=("forced: the force was not recorded as used")
+    [ -z "$targets" ] || problems+=("forced: move-targets still lists $targets")
+
+    # Back to the system disk alone for d4: no naming, the small disk blank.
+    guest "/usr/libexec/kamerplanter/disks name data none" >>"$OUT/d17.txt" 2>&1
+    restart_disk >/dev/null
+    guest "wipefs --all --quiet $small; udevadm settle; systemctl start kamerplanter.target" >/dev/null 2>&1
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/d17.status.txt" 2>&1
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services are not up from the system disk afterwards")
+    if [ ${#problems[@]} -gt 0 ]; then
+        fail d17 "$(printf '%s; ' "${problems[@]}")"
+        return 1
+    fi
+    record d17 PASS "$((SECONDS - start))s" "a move onto a disk too small failed with this appliance's move-id on it (0600); named anew it was emptied without the force; with another appliance's move-id refused, then emptied once with the force (recorded); a stale move-targets line pruned and logged (R8)"
+}
+
 # R18 (4): the running appliance of d1 is moved onto a newly named disk
 # (E11), checked from it, and the system disk's copy deleted.
 step_move() {
@@ -348,8 +477,18 @@ step_move() {
         fail d4 "the copy on the disk lost the extended attribute or the hard link of the system disk's volume (#79)"
         return 1
     fi
+    # R8: the disk carries this appliance's ID and the move's, at its top only;
+    # move-targets is empty once the move is verified.
+    local app mid st targets disk_id
+    IFS='|' read -r app mid st targets <<<"$(ids)"
+    disk_id=$(guest "echo \$(sed -n s/^APPLIANCE_ID=//p $MNT/move-id) \$(sed -n s/^MOVE_ID=//p $MNT/move-id) \$(stat -c '%a %U' $MNT/move-id)")
+    if [ -z "$app" ] || [ -z "$mid" ] || [ "$disk_id" != "$app $mid 600 root" ] || [ -n "$targets" ] ||
+        guest 'test -e /etc/kamerplanter/move-id'; then
+        fail d4 "move-id on the disk [$disk_id], expected [$app $mid 600 root]; move-targets [$targets], expected empty; or move-id copied into /etc/kamerplanter"
+        return 1
+    fi
     placed_checks d4 moved || return 1
-    record d4 PASS "$((SECONDS - start))s" "running appliance moved onto newly named $(by_id move) by a restart of the disk unit, healthy from it (verified), same secrets and volume data, extended attributes and hard links compared and kept, binds and labels in place (E11)"
+    record d4 PASS "$((SECONDS - start))s" "running appliance moved onto newly named $(by_id move) by a restart of the disk unit, healthy from it (verified), same secrets and volume data, extended attributes and hard links compared and kept, binds and labels in place (E11); move-id of this appliance and move at the top only, move-targets empty (R8)"
     # The copy on the system disk goes UPDATE_BACKUP_KEEP_DAYS after the
     # check, at the daily run of the fetch unit (cleanup); the check is moved
     # four days back instead of waiting (the 1 set above counts as the
@@ -701,11 +840,11 @@ step_retire() {
 kill_vm 2>/dev/null
 : >"$RESULTS"
 steps=("$@")
-[ ${#steps[@]} -gt 0 ] || steps=(build none move data replace missing downgrade luks backup retire)
+[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks backup retire)
 for step in "${steps[@]}"; do
-    # Only move continues on the VM a step before it left running.
-    if [ "$step" != move ] && vm_alive; then stop_vm; fi
-    "step_$step"
+    # Only first-reuse and move continue on the VM a step before left running.
+    if [ "$step" != move ] && [ "$step" != first-reuse ] && vm_alive; then stop_vm; fi
+    "step_${step//-/_}"
     rc=$?
     [ "$rc" = 0 ] && continue
     kill_vm 2>/dev/null
