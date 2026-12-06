@@ -50,8 +50,13 @@ image=${1:-${IMAGE_REF:-localhost/kamerplanter-appliance:poc}}
 # variable (CONTAINERS_CONF, CONTAINERS_CONF_OVERRIDE, CONTAINER_HOST) is
 # refused, and so are an EnvironmentFile=, whose variables are not visible
 # here, and a key that binds another file over podman's configuration
-# (BindPaths= and the like). So are global options that bring defaults of
-# their own (--runtime, --conmon, --network-config-dir, --url, ...).
+# (BindPaths= and the like). Podman's global options, before the command,
+# are read against a list (#124): every one of them changes what all
+# containers get (--runtime, --conmon, --storage-driver, --imagestore,
+# --url, -r, ...), and Podman adds new ones with its releases, so only
+# --storage-opt with the one value the units give it passes, as the shipped
+# drop-in sets it (kamerplanter-.container.d/10-kamerplanter.conf); every
+# other option and every other value is refused.
 IFS= read -r -d '' quadlet_check <<'PY' || true
 import posixpath
 import re
@@ -61,17 +66,15 @@ import sys
 network = sys.argv[1]
 caps = {"all", "sys_admin", "net_admin", "sys_ptrace", "sys_module",
         "dac_read_search"}
-verbs = {"run", "create", "kube", "pod", "build", "network", "volume",
-         "rm", "stop", "start", "image", "pull", "secret"}
 # systemd keys that change the files podman sees
 rebinding = ("BindPaths", "BindReadOnlyPaths", "RootDirectory", "RootImage",
              "TemporaryFileSystem", "MountImages", "ExtensionImages",
              "ExtensionDirectories")
-# global options that bring defaults of their own
-global_refused = ("--module", "--hooks-dir", "--runtime", "--conmon",
-                  "--network-config-dir", "--cni-config-dir",
-                  "--default-mounts-file", "--root", "--runroot", "--url",
-                  "--connection", "--remote", "--identity", "--config")
+# the global options a unit may give podman, each with the values it may
+# take; any other option (one-letter ones included) or value is refused
+global_allowed = {
+    "--storage-opt": {"additionalimagestore=/usr/lib/bootc/storage"},
+}
 valued = {"--network", "--net", "--pid", "--pod", "--cap-add", "--volume",
           "--mount", "--module", "--driver", "--opt", "--rootfs",
           "--hooks-dir", "--security-opt", "--device", "--device-cgroup-rule"}
@@ -126,6 +129,31 @@ def options(args, short):
         i += 1
 
 
+def global_options(args):
+    # (where the command starts, [(name, value)]): podman's global options
+    # are the arguments before the first one that is not an option. Only
+    # an allowed option is known to take its value from the next argument;
+    # any other is refused, whatever follows it.
+    found = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            i += 1
+            break
+        if not a.startswith("-") or a == "-":
+            break
+        name, eq, value = a.partition("=")
+        if not eq:
+            value = None
+            if name in global_allowed and i + 1 < len(args):
+                i += 1
+                value = args[i]
+        found.append((name, value))
+        i += 1
+    return i, found
+
+
 units = re.split(r"^---(.+)---$", sys.stdin.read(), flags=re.M)
 for unit, body in zip(units[1::2], units[2::2]):
     section = ""
@@ -153,7 +181,7 @@ for unit, body in zip(units[1::2], units[2::2]):
         if not m or posixpath.basename(m.group(1)) != "podman":
             continue
         args = shlex.split(m.group(2))
-        at = next((i for i, a in enumerate(args) if a in verbs), len(args))
+        at, given = global_options(args)
         verb = args[at] if at < len(args) else ""
         rest = args[at + 1:]
 
@@ -162,9 +190,13 @@ for unit, body in zip(units[1::2], units[2::2]):
 
         if any("$" in a for a in args):
             refuse("a $ that systemd expands, so what runs is not visible here")
-        for name, _ in options(args[:at], {"r": "--remote", "c": "--connection"}):
-            if name in global_refused:
-                refuse(f"{name}, which changes what every container gets")
+        for name, value in given:
+            if name not in global_allowed:
+                refuse(f"the global option {name}, which is not on the list"
+                       " and can change what every container gets")
+            elif value not in global_allowed[name]:
+                refuse(f"{name} {value}, a value that is not on the list of"
+                       f" {name}")
         if verb in ("kube", "pod", "build"):
             refuse(f"podman {verb}, which carries a network of its own")
         elif verb == "network" and rest[:1] == ["create"]:
@@ -208,16 +240,29 @@ PY
 
 # Reads what Podman and systemd take besides the generated units, below
 # argv[1] (/ for the image, a planted tree for the planted cases), and prints
-# "read FILE" for each containers.conf it read and "refused FILE: WHY" for
-# each default that would reach the generated services named in argv[2:]:
+# "read FILE" for each containers.conf and storage.conf it read and
+# "refused FILE: WHY" for each default that would reach the generated
+# services named in argv[2:]:
 # - a containers.conf (containers.conf, containers.rootful.conf and their .d
 #   directories, in /usr/share/containers and /etc/containers) that sets a
-#   namespace, capabilities, volumes, mounts, devices, OCI hooks or the
-#   confinement for every container, or runs it remotely or through another
-#   runtime, or that is no valid TOML (tables and keys in any case, as
-#   Podman matches them), an OCI hook in the default hook directories, and a
-#   mounts.conf line that binds anything but the image's read-only /usr/share
-#   into every container (Fedora's binds /usr/share/rhel/secrets);
+#   key not on the list below, or a listed key to a value not on its list,
+#   or that is no valid TOML (tables and keys in any case, as Podman matches
+#   them). The list (#124) holds what Fedora's containers-common sets
+#   (default_sysctls, log_driver = "journald", runtime = "crun") and a few
+#   keys that only shape logs, events and the process limit; any other key
+#   (a namespace, capabilities, volumes, mounts, devices, OCI hooks, the
+#   confinement, a remote engine, a runtime of its own, and whatever Podman
+#   adds with its next release) is refused. An empty table, as Fedora's file
+#   has many, sets nothing;
+# - a storage.conf (storage.conf, its rootful and rootless variants and
+#   their .d directories, in both places) read the same way against a list
+#   of its own: the overlay driver, the image stores below /usr/lib that
+#   bootc and containers-common add, and the overlay mount options nodev and
+#   metacopy=on. Anything else (another driver or graph root, an image
+#   store elsewhere, a mount_program) is refused;
+# - an OCI hook in the default hook directories, and a mounts.conf line that
+#   binds anything but the image's read-only /usr/share into every container
+#   (Fedora's binds /usr/share/rhel/secrets);
 # - a drop-in of such a service, or one for every service (service.d) or for
 #   a prefix of its name (kamerplanter-.service.d), that runs a command of
 #   its own, sets a CONTAINER* variable, reads an EnvironmentFile= or binds
@@ -225,7 +270,16 @@ PY
 #   unit of the same name in a directory that outranks the generator's (a
 #   mask, a link to /dev/null, passes);
 # - a CONTAINER* variable in the service manager's DefaultEnvironment= or
-#   ManagerEnvironment=, or on the kernel command line of bootc's kargs.d.
+#   ManagerEnvironment=, or on the kernel command line of bootc's kargs.d;
+# - a generator that is not on the list of those the base image and this
+#   image install (#124): a system-environment-generator sets the
+#   environment of the service manager and so of every service
+#   (CONTAINERS_CONF_OVERRIDE, say), and a system-generator writes units and
+#   drop-ins to /run/systemd/generator* at every boot, which no check of the
+#   image's files sees. Every entry in system-environment-generators/ and
+#   system-generators/ below /etc/systemd, /run/systemd,
+#   /usr/local/lib/systemd and /usr/lib/systemd is refused unless it is a
+#   mask (a link to /dev/null) or one of the names below in /usr/lib.
 IFS= read -r -d '' conf_check <<'PY' || true
 import glob
 import os
@@ -235,16 +289,77 @@ import tomllib
 
 root = sys.argv[1]
 services = sys.argv[2:]
-refused_keys = {
-    "containers": ("netns", "pidns", "ipcns", "utsns", "cgroupns",
-                   "default_capabilities", "volumes", "mounts", "devices",
-                   "seccomp_profile", "apparmor_profile", "label"),
-    "engine": ("hooks_dir", "remote", "active_service",
-               "service_destinations", "conmon_path", "runtimes"),
-    "network": ("network_config_dir", "cni_plugin_dirs"),
+
+
+def one_of(*allowed):
+    return lambda v: v in allowed
+
+
+def each_of(*allowed):
+    return lambda v: isinstance(v, list) and all(x in allowed for x in v)
+
+
+def number(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+# containers.conf: the keys (table.key, in lower case) a file may set, each
+# with the values it may take. Fedora's containers-common sets the first
+# three (/usr/share/containers/containers.conf and containers.conf.d/
+# 00-vendor.conf); the others only shape logs, events and the process limit.
+# Any other key is refused, also one Podman adds later.
+containers_keys = {
+    "containers.default_sysctls": each_of("net.ipv4.ping_group_range=0 0"),
+    "containers.log_driver": one_of("journald", "k8s-file", "none"),
+    # the runtimes Fedora ships; another name points at a runtime of its own
+    "engine.runtime": one_of("crun", "runc", ""),
+    "containers.log_size_max": number,
+    "containers.log_tag": lambda v: isinstance(v, str),
+    "containers.pids_limit": number,
+    "engine.events_logger": one_of("journald", "file", "none"),
 }
-# the runtimes Fedora ships; another name points at a runtime of its own
-runtimes = ("crun", "runc", "")
+# storage.conf: the same for the storage of every container and image.
+# containers-common sets the driver (storage.conf.d/00-vendor.conf), the
+# image store of physically bound images and the overlay mount options
+# (storage.rootful.conf.d/00-vendor-rootful.conf, storage.rootless.conf.d/
+# 00-vendor-rootless.conf, storage.conf); bootc's store of logically bound
+# images is the other one the image uses (as --storage-opt in the units).
+storage_keys = {
+    "storage.driver": one_of("overlay"),
+    "storage.options.additionalimagestores": each_of(
+        "/usr/lib/containers/storage", "/usr/lib/bootc/storage"),
+    "storage.options.overlay.mountopt": lambda v: isinstance(v, str) and all(
+        o in ("nodev", "metacopy=on") for o in v.split(",")),
+}
+# The generators of the base image (fedora-bootc, its standard manifest) and
+# of this image, by package; only these names, and only in
+# /usr/lib/systemd/system-generators. No package of the base ships a system
+# environment generator.
+generators = {
+    "system-environment-generators": set(),
+    "system-generators": {
+        # systemd
+        "systemd-clonesetup-generator", "systemd-debug-generator",
+        "systemd-factory-reset-generator", "systemd-fstab-generator",
+        "systemd-getty-generator", "systemd-run-generator",
+        "systemd-ssh-generator", "systemd-system-update-generator",
+        # systemd-udev
+        "systemd-cryptsetup-generator", "systemd-gpt-auto-generator",
+        "systemd-hibernate-resume-generator",
+        "systemd-integritysetup-generator", "systemd-tpm2-generator",
+        "systemd-veritysetup-generator",
+        # systemd-container
+        "systemd-import-generator",
+        # ostree, bootc, podman (Quadlet), cloud-init, zram-generator
+        "ostree-system-generator", "bootc-systemd-generator",
+        "podman-system-generator", "cloud-init-generator", "zram-generator",
+        # nfs-utils, policycoreutils, kdump-utils
+        "nfs-server-generator", "nfsroot-generator", "rpc-pipefs-generator",
+        "selinux-autorelabel-generator.sh", "kdump-dep-generator.sh",
+        # this image (image/rootfs)
+        "kamerplanter-update-window",
+    },
+}
 rebinding = ("BindPaths", "BindReadOnlyPaths", "RootDirectory", "RootImage",
              "TemporaryFileSystem", "MountImages", "ExtensionImages",
              "ExtensionDirectories")
@@ -285,32 +400,41 @@ def lines(path):
             if line.strip() and line.strip()[0] not in "#;"]
 
 
-confs = []
-for base in ("usr/share/containers", "etc/containers"):
-    confs += sorted(glob.glob(under(base, "containers*.conf")))
-    confs += sorted(glob.glob(under(base, "containers*.conf.d", "**", "*.conf"),
-                              recursive=True, include_hidden=True))
-for path in confs:
-    print(f"read {shown(path)}")
-    try:
-        with open(path, "rb") as f:
-            conf = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError) as err:
-        refuse(path, f"not a containers.conf Podman reads as written ({err})")
-        continue
-    # Podman matches tables and keys in any case: [Containers] NetNS too
-    tables = {t.lower(): v for t, v in conf.items() if isinstance(v, dict)}
-    for table, keys in refused_keys.items():
-        values = {k.lower(): v for k, v in tables.get(table, {}).items()}
-        for key in keys:
-            # an empty [engine.runtimes] table, as in Fedora's file, adds none
-            if key in values and not (isinstance(values[key], dict)
-                                      and not values[key]):
-                refuse(path, f"[{table}] {key} = {values[key]!r}, a default"
-                       " for every container")
-        if table == "engine" and str(values.get("runtime", "")) not in runtimes:
-            refuse(path, f"[engine] runtime = {values['runtime']!r}, a"
-                   " runtime of its own")
+def settings(table, prefix=""):
+    # (table.key, value) for every value the file sets, in lower case, as
+    # Podman matches them ([Containers] NetNS too); an empty table, as
+    # Fedora's [engine.runtimes], sets nothing
+    for key, value in table.items():
+        name = prefix + key.lower()
+        if isinstance(value, dict):
+            yield from settings(value, name + ".")
+        else:
+            yield name, value
+
+
+for kind, allowed in (("containers", containers_keys),
+                      ("storage", storage_keys)):
+    confs = []
+    for base in ("usr/share/containers", "etc/containers"):
+        confs += sorted(glob.glob(under(base, kind + "*.conf")))
+        confs += sorted(glob.glob(under(base, kind + "*.conf.d", "**",
+                                        "*.conf"),
+                                  recursive=True, include_hidden=True))
+    for path in confs:
+        print(f"read {shown(path)}")
+        try:
+            with open(path, "rb") as f:
+                conf = tomllib.load(f)
+        except (OSError, tomllib.TOMLDecodeError) as err:
+            refuse(path, f"not a {kind}.conf Podman reads as written ({err})")
+            continue
+        for name, value in settings(conf):
+            if name not in allowed:
+                refuse(path, f"{name} = {value!r}, a key that is not on the"
+                       f" list of {kind}.conf")
+            elif not allowed[name](value):
+                refuse(path, f"{name} = {value!r}, a value that is not on"
+                       f" the list of {name}")
 
 for base in ("usr/share/containers", "etc/containers"):
     for path in sorted(glob.glob(under(base, "oci/hooks.d", "**", "*"),
@@ -376,6 +500,17 @@ for path in sorted(glob.glob(under("usr/lib/bootc/kargs.d", "*.toml"))):
     if any("CONTAINER" in line.upper() for line in lines(path)):
         refuse(path, "a CONTAINER* variable on the kernel command line,"
                " which systemd passes to every service")
+
+for kind, known in generators.items():
+    for d in ("etc/systemd", "run/systemd", "usr/local/lib/systemd",
+              "usr/lib/systemd"):
+        for path in sorted(glob.glob(under(d, kind, "*"), include_hidden=True)):
+            if os.path.islink(path) and os.readlink(path) == "/dev/null":
+                continue
+            if d == "usr/lib/systemd" and os.path.basename(path) in known:
+                continue
+            refuse(path, f"a generator that is not on the list of {kind},"
+                   " run at every boot with what it writes unseen here")
 PY
 
 # shellcheck disable=SC2016 # expanded inside the container
@@ -454,17 +589,27 @@ plant seccomp Network=kamerplanter.network PodmanArgs=--security-opt=seccomp=unc
 plant device Network=kamerplanter.network AddDevice=/dev/mem
 plant device-rule Network=kamerplanter.network "PodmanArgs=--device-cgroup-rule=a"
 plant remote Network=kamerplanter.network GlobalArgs=-r
+# Global options and the values of --storage-opt are read against a list
+# (#124): an option the old list of refused ones did not name, the storage
+# options and another value of --storage-opt are refused.
+plant log-level Network=kamerplanter.network GlobalArgs=--log-level=debug
+plant storage-driver Network=kamerplanter.network GlobalArgs=--storage-driver=vfs
+plant imagestore Network=kamerplanter.network GlobalArgs=--imagestore=/var/lib/foreign
+plant mount-program Network=kamerplanter.network GlobalArgs=--storage-opt=overlay.mount_program=/usr/local/bin/wrap
 plant env Network=kamerplanter.network "[Service]" Environment=CONTAINERS_CONF_OVERRIDE=/etc/x.conf
 plant envfile Network=kamerplanter.network "[Service]" EnvironmentFile=-/etc/x.env
 # The container'"'"'s own environment ([Container]) is not podman'"'"'s and passes.
+# The value of --storage-opt also as a separate argument, as GlobalArgs= of
+# the shipped drop-in could give it.
 plant harmless Network=kamerplanter.network "AddCapability=CHOWN NET_BIND_SERVICE" Volume=/var/lib/kamerplanter/x:/x:ro,z \
-    Environment=CONTAINERS_CONF=/in-the-container EnvironmentFile=/run/kamerplanter/app.env
+    Environment=CONTAINERS_CONF=/in-the-container EnvironmentFile=/run/kamerplanter/app.env \
+    "GlobalArgs=--storage-opt additionalimagestore=/usr/lib/bootc/storage"
 printf "[Pod]\n" >"$planted/bad.pod"
 printf "[Network]\nDriver=macvlan\n" >"$planted/bad.network"
 printf "[Volume]\nDevice=/run/netns\nType=none\nOptions=bind\n" >"$planted/bad.volume"
 found=$(generated "$planted")
 expect "quadlets: the check refuses each planted way out, and passes the harmless unit" \
-    "exit 0|24|bad-network;bad-pod;bad-volume;cap;cluster;device;device-rule;env;envfile;etc;host;module;net2;netns;parent;pid;privileged;proc;remote;rootfs;seccomp;socket;specifier;sys-admin;sysroot;unmask" \
+    "exit 0|28|bad-network;bad-pod;bad-volume;cap;cluster;device;device-rule;env;envfile;etc;host;imagestore;log-level;module;mount-program;net2;netns;parent;pid;privileged;proc;remote;rootfs;seccomp;socket;specifier;storage-driver;sys-admin;sysroot;unmask" \
     "$(grep "^exit " <<<"$found")|$(grep -c "^container " <<<"$found")|$(refused <<<"$found")"
 rm -rf "$planted"
 
@@ -474,7 +619,7 @@ conf=$(python3 -c "$CONF_CHECK" / $services; echo "exit $?")
 grep "^read " <<<"$conf" | sed "s/^/      /"
 expect "defaults: the generated services are named, so their drop-ins are found, and the check runs to its end" "yes|yes|exit 0" \
     "$(grep -qx kamerplanter-backend.service <<<"$services" && echo yes)|$(grep -qx kamerplanter-frontend.service <<<"$services" && echo yes)|$(grep "^exit " <<<"$conf")"
-expect "defaults: no containers.conf, mounts.conf, service drop-in, unit in /etc or manager environment gives a container a host namespace, device, capability or mount" none \
+expect "defaults: every containers.conf and storage.conf key is on the list, every generator is known, and no mounts.conf, service drop-in, unit in /etc or manager environment gives a container a host namespace, device, capability or mount" none \
     "$(grep "^refused " <<<"$conf" | sed "s/^refused //" | paste -sd ";" | grep . || echo none)"
 planted=$(mktemp -d)
 # put FILE LINE...: a file below the planted tree with these lines.
@@ -495,7 +640,23 @@ put usr/share/containers/mounts.conf "/usr/share/rhel/secrets:/run/secrets"
 put etc/containers/containers.conf.d/hooks.conf "[engine]" "hooks_dir = [\"/etc/hooks\"]"
 put etc/containers/containers.conf.d/seccomp.conf "[containers]" "seccomp_profile = \"unconfined\""
 put etc/containers/containers.conf.d/broken.conf "[containers" "netns = "
-put etc/containers/containers.conf.d/harmless.conf "[containers]" "log_size_max = 1048576" "[engine]" "events_logger = \"journald\""
+put etc/containers/containers.conf.d/harmless.conf "[containers]" "default_sysctls = [\"net.ipv4.ping_group_range=0 0\"]" "log_driver = \"journald\"" \
+    "log_size_max = 1048576" "[engine]" "runtime = \"crun\"" "events_logger = \"journald\"" "[engine.runtimes]" "[network]"
+# Keys that the old list of refused ones did not name (#124).
+put etc/containers/containers.conf.d/userns.conf "[containers]" "userns = \"host\""
+put usr/share/containers/containers.conf.d/future.conf "[engine]" "a_key_of_a_later_podman = true"
+put etc/containers/containers.conf.d/sysctl.conf "[containers]" "default_sysctls = [\"net.ipv4.ip_unprivileged_port_start=0\"]"
+# storage.conf: what containers-common sets passes, another driver, graph
+# root, image store, mount option or a mount_program does not.
+put usr/share/containers/storage.conf "[storage]" "[storage.options]" "[storage.options.pull_options]" "[storage.options.overlay]" "mountopt = \"nodev\"" "[storage.options.vfs]"
+put usr/share/containers/storage.conf.d/00-vendor.conf "[storage]" "driver = \"overlay\""
+put usr/share/containers/storage.rootful.conf.d/00-vendor-rootful.conf "[storage.options]" "additionalimagestores = [\"/usr/lib/containers/storage\"]" \
+    "[storage.options.overlay]" "mountopt = \"nodev,metacopy=on\""
+put etc/containers/storage.rootful.conf "[storage]" "graphroot = \"/var/lib/foreign\""
+put etc/containers/storage.conf.d/driver.conf "[storage]" "driver = \"vfs\""
+put etc/containers/storage.rootful.conf.d/imagestore.conf "[storage.options]" "additionalimagestores = [\"/var/lib/foreign\"]"
+put usr/share/containers/storage.conf.d/mount-program.conf "[storage.options.overlay]" "mount_program = \"/usr/local/bin/wrap\""
+put etc/containers/storage.conf.d/mountopt.conf "[Storage.Options.Overlay]" "MountOpt = \"nodev,suid\""
 put etc/systemd/system/kamerplanter-backend.service.d/exec.conf "[Service]" "ExecStart=" "ExecStart=/usr/bin/podman run --network host example.org/i:1"
 put usr/lib/systemd/system/kamerplanter-.service.d/override.conf "[Service]" "Environment=CONTAINERS_CONF_OVERRIDE=/etc/x.conf"
 put usr/lib/systemd/system/service.d/envfile.conf "[Service]" "EnvironmentFile=-/etc/x.env"
@@ -504,9 +665,17 @@ put etc/systemd/system/kamerplanter-frontend.service "[Service]" "ExecStart=/usr
 ln -s /dev/null "$planted/etc/systemd/system/kamerplanter-valkey.service"
 put etc/systemd/system.conf.d/manager.conf "[Manager]" "DefaultEnvironment=CONTAINERS_CONF=/etc/x.conf"
 put usr/lib/bootc/kargs.d/kargs.toml "kargs = [\"systemd.setenv=CONTAINERS_CONF_OVERRIDE=/etc/x.conf\"]"
+# Generators (#124): a known name in /usr/lib and a mask pass; an unknown
+# environment or system generator, and a known name in /etc, do not.
+put usr/lib/systemd/system-generators/systemd-fstab-generator "#!/bin/sh"
+put usr/lib/systemd/system-environment-generators/60-containers-env "#!/bin/sh" "echo CONTAINERS_CONF_OVERRIDE=/etc/x.conf"
+put etc/systemd/system-environment-generators/etc-env-generator "#!/bin/sh"
+put usr/lib/systemd/system-generators/foreign-generator "#!/bin/sh"
+put etc/systemd/system-generators/podman-system-generator "#!/bin/sh"
+ln -s /dev/null "$planted/etc/systemd/system-generators/zram-generator"
 conf=$(python3 -c "$CONF_CHECK" "$planted" $services; echo "exit $?")
-expect "defaults: the check refuses each planted way out, and passes the harmless files and the mask" \
-    "exit 0|.hidden;bind;broken;containers;containers.rootful;default-mounts;envfile;exec;hook;hooks;kamerplanter-frontend;kargs;manager;mounts;netns;override;pidns;remote;runtime;seccomp;volumes" \
+expect "defaults: the check refuses each planted way out, and passes the harmless files, what containers-common sets, the known generator and the masks" \
+    "exit 0|.hidden;60-containers-env;bind;broken;containers;containers.rootful;default-mounts;driver;envfile;etc-env-generator;exec;foreign-generator;future;hook;hooks;imagestore;kamerplanter-frontend;kargs;manager;mount-program;mountopt;mounts;netns;override;pidns;podman-system-generator;remote;runtime;seccomp;storage.rootful;sysctl;userns;volumes" \
     "$(grep "^exit " <<<"$conf")|$(sed -nE "s|^refused [^:]*/([^/:]*): .*|\1|p" <<<"$conf" | sed -E "s/\.[a-z]+$//" | LC_ALL=C sort -u | paste -sd ";")"
 rm -rf "$planted"
 
