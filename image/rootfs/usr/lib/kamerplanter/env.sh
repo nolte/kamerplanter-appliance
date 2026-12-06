@@ -325,10 +325,13 @@ recorded_sum() {
     fi
 }
 
-# The switch of the data disk to another disk (spec/distribution-requirements/
-# E17), recorded on the system disk by the disk service
-# (/usr/libexec/kamerplanter/disks, `disks move data DISK`, which explains the
-# states). STATE is requested, copying, moved, verified, falling-back or
+# The switch of the data disk to another disk, or back onto the system disk
+# (TARGET system; spec/distribution-requirements/ E17), recorded on the
+# system disk by the disk service (/usr/libexec/kamerplanter/disks, `disks
+# move data DISK|system`, which explains the states). After a switch onto the
+# system disk no data disk is set up (no data_disk_record), and the record of
+# the first move is kept apart from data_disk_move. STATE is requested,
+# copying, moved, verified, falling-back or
 # failed; the switch is unsettled from requested to falling-back, and the
 # update tool refuses to apply or return to a release meanwhile (E18).
 # former-disks lists the disks a switch left, one "UUID KIND MOVE_ID SINCE

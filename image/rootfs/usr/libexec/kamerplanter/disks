@@ -15,12 +15,12 @@
 #   disks retire backup  as root: stop using the backup disk now and forget
 #                        it: its naming, its record, its stored key, and the
 #                        records of the pre-update backups on it
-#   disks move data DISK [--force] [--key-file FILE] [--unencrypted]
+#   disks move data DISK|system [--force] [--key-file FILE] [--unencrypted]
 #                        as root: switch the data disk to DISK (by-id or
-#                        by-uuid path): the data, the pre-update backups on
-#                        it and the release marker are copied while the
-#                        services are stopped; the old disk stays as it is
-#                        (see Switching)
+#                        by-uuid path) or back onto the system disk: the data
+#                        and the pre-update backups on it are copied while
+#                        the services are stopped; the old disk stays as it
+#                        is (see Switching)
 #
 # Run by the update tool (/usr/bin/kamerplanter-update), not by the user:
 #   disks move healthy | unhealthy REASON | missing REASON
@@ -242,6 +242,31 @@
 #                 is; its stored key is deleted. A copy that cannot be made
 #                 (too little room, a write error, a backup that does not
 #                 match) ends here too, the old disk in use as before.
+# `disks move data system` switches back onto the system disk (#22 item B):
+# the same checks, with the room that of /var, and none of a disk; from an
+# encrypted data disk only with --unencrypted, and never with --key-file
+# (R7). While copying, the four paths of data_disk_places on the system disk
+# (nothing is bound onto them while the unit starts) are emptied, then
+# filled from the data disk (move_copy disk-to-system: the volumes with cp
+# -a and the attributes of their directories, etc and pinned file by file),
+# compared, and relabelled (restorecon -R); the disk naming in the copied
+# user file is commented out, since that file names disks again on the
+# system disk. The pre-update backups go to the system disk's backup place
+# (system_backup_base, R6), and /etc/kamerplanter is written into every
+# other installed deployment (deploy-etc, in a mount namespace of its own;
+# never /boot), so a rollback finds the secrets of the data. The release
+# marker is not copied: no data disk carries it any more. The commit
+# unmounts and closes the old disk, deletes data.env (kept as
+# switch-from.env), DATA_DISK and its force from naming.env, keeps the old
+# disk's key as keys/switch-from.key, sets LOCATION=system-disk in the
+# records of the backups taken along, and renames move.env to
+# move-before-switch-MOVE_ID.env, so that neither the cleanup of the first
+# move nor a later first move reads it; then the record says moved, and the
+# services start from the system disk. Verified: the old disk becomes a
+# former data disk as above. Failed, before or after the commit (OQ-5 of
+# the plan): the records name the old disk again, and the copy on the
+# system disk is deleted: the four paths, the backups taken along, and
+# /etc/kamerplanter in every other deployment (deploy-etc clear).
 # A disk that goes missing during the switch is no failed start (E12): the
 # copy starts over, or the check waits, once it is back. Every step is
 # recorded in log.jsonl (events switch-*).
@@ -844,7 +869,7 @@ switch_transition() {
 
 # switch_refusal TARGET PENDING MOVE SWITCH DATA FROM_ENCRYPTION KEYED
 # UNENCRYPTED: why `disks move data TARGET` is refused before anything is
-# looked at on the disk TARGET (R2, R7 of
+# looked at on the disk TARGET, a disk's path or system (R2, R7 of
 # project/requirements/data-disk-switch.md); empty when it may go on.
 # PENDING is the status of pending_record (1: no update undecided), MOVE and
 # SWITCH the states of move.env and switch.env (empty without one), DATA ok,
@@ -853,10 +878,6 @@ switch_transition() {
 # 1 with --unencrypted.
 switch_refusal() {
     local target=$1 pending=$2 move=${3:-none} switch=${4:-none} data=$5 from=$6 keyed=$7 unencrypted=$8
-    if [ "$target" = system ]; then
-        echo "a switch onto the system disk is not supported by this release; name another disk"
-        return
-    fi
     if [ "$pending" != 1 ]; then
         echo "an update is not decided yet (see: kamerplanter-update status); switch the data disk once it is decided"
         return
@@ -876,6 +897,10 @@ switch_refusal() {
     esac
     if [ "$keyed" = 1 ] && [ "$unencrypted" = 1 ]; then
         echo "--key-file and --unencrypted exclude each other"
+    elif [ "$target" = system ] && [ "$keyed" = 1 ]; then
+        echo "the system disk is not encrypted by the appliance, so --key-file does not apply to it"
+    elif [ "$target" = system ] && [ "$from" = luks2 ] && [ "$unencrypted" != 1 ]; then
+        echo "the data disk is encrypted, and the system disk is not: confirm that the data goes onto the unencrypted system disk with --unencrypted"
     elif [ "$from" = luks2 ] && [ "$keyed" != 1 ] && [ "$unencrypted" != 1 ]; then
         echo "the data disk is encrypted, and no key is given for the new disk: give one with --key-file FILE, or confirm that the data goes onto an unencrypted disk with --unencrypted"
     fi
@@ -2123,20 +2148,23 @@ lay_out() {
     sync -f "$mnt"
 }
 
-# unname_user_file FILE: comments out the disk naming (naming_keys) in FILE,
-# the user file as it is copied onto the data disk, with a line that says
-# why. There it names no disk (see Naming), so left as it was, the disk
-# service would report it as ignored at every start. Nothing changes in a
+# unname_user_file FILE [NOTE]: comments out the disk naming (naming_keys) in
+# FILE, the user file as it is copied onto the data disk, with a line that
+# says why (NOTE, else that it lies on the data disk). There it names no disk
+# (see Naming), so left as it was, the disk service would report it as
+# ignored at every start. Copied back onto the system disk by a switch, it
+# would name disks again, and a disk it named would be set up at the next
+# start: there NOTE says it came from the data disk. Nothing changes in a
 # file without such a line. Fails, leaving FILE as it was, when it cannot be
 # rewritten.
 unname_user_file() {
-    local re
+    local re note=${2:-This file lies on the data disk, where it names no disk; name disks on the system disk: /usr/libexec/kamerplanter/disks name ROLE PATH [force]}
     re="^[[:space:]]*($(IFS='|'; echo "${naming_keys[*]}"))="
     [ -f "$1" ] && [ ! -L "$1" ] || return 0
     grep -Eq -- "$re" "$1" || return 0
-    awk -v re="$re" '
+    awk -v re="$re" -v note="# $note" '
         $0 ~ re {
-            if (!noted) print "# This file lies on the data disk, where it names no disk; name disks on the system disk: /usr/libexec/kamerplanter/disks name ROLE PATH [force]"
+            if (!noted) print note
             noted = 1
             print "# " $0
             next
@@ -2470,12 +2498,21 @@ move_bytes() {
 # copy_place DIRECTORY SRC DST: copies the location DIRECTORY (data_disk_places)
 # from SRC to DST (move_endpoints): a volume whole, with owners, modes, links,
 # extended attributes and times, into DST, which is not there yet; of etc and
-# pinned the regular files only, which is all they hold, into DST.
+# pinned the regular files only, which is all they hold, into DST. A volume
+# whose DST is an empty directory already (its path on the system disk, which
+# Podman's volume record points to, emptied by system_places_empty) is copied
+# into it, and the directory gets exactly the extended attributes of SRC
+# (xattrs_like, as the update tool restores a volume).
 copy_place() {
     local dir=$1 src=$2 dst=$3 f others=()
     [ -d "$src" ] || return 0
     case $dir in
         volumes/*)
+            if [ -d "$dst" ] && [ ! -L "$dst" ]; then
+                xattrs_like "$src" "$dst" system.posix_acl_default && cp -a --reflink=auto -- "$src/." "$dst/" &&
+                    xattrs_like "$src" "$dst" || return 1
+                return 0
+            fi
             install -d -m 0700 "${dst%/*}" || return 1
             cp -a -- "$src" "$dst" || return 1
             ;;
@@ -2559,24 +2596,25 @@ move_in() {
 
 # move_copy KIND SRC_MNT DST_MNT: the copy of a move of KIND (move_endpoints)
 # onto the data disk mounted at DST_MNT, from the system disk (system-to-disk,
-# SRC_MNT "") or from the data disk mounted at SRC_MNT (disk-to-disk). Empties
-# the target disk's locations and the release marker, then copies, compares
-# and syncs, comments out the disk naming in the copied user file
-# (unname_user_file); records the first move as moved, while a switch
-# (disk-to-disk, switch.env) is committed by its caller (switch_run). When the
-# move is abandoned instead (abandon_move, switch_abandon), the record says
-# failed, and nothing is placed.
+# SRC_MNT "") or from the data disk mounted at SRC_MNT (disk-to-disk), or from
+# the data disk onto the system disk (disk-to-system, DST_MNT ""). Empties
+# the target disk's locations and the release marker (on the system disk the
+# four paths only, system_places_empty), then copies, compares and syncs,
+# comments out the disk naming in the copied user file (unname_user_file);
+# records the first move as moved, while a switch (disk-to-disk,
+# disk-to-system, switch.env) is committed by its caller (switch_run). When
+# the move is abandoned instead (abandon_move, switch_abandon), the record
+# says failed, and nothing is placed.
 # Called as a command of its own, never in a condition, so that set -e holds
 # for every step, the record above all: the disk's locations are bound only
-# once it says moved (cmd_start). A copy onto the system disk
-# (disk-to-system) empties and fills the locations themselves, not the top of
-# a disk, and is not made here: it fails before anything is touched.
+# once it says moved (cmd_start).
 move_copy() {
     local kind=$1 src_mnt=$2 dst_mnt=$3 place dir path ends src dst running entry need free mid app left=()
-    local extra=0 from_disk="system disk" to_disk
+    local extra=0 from_disk="system disk" to_disk why=''
     case $kind in
         system-to-disk) to_disk="$label disk" ;;
         disk-to-disk) from_disk="data disk" to_disk="new disk" ;;
+        disk-to-system) from_disk="data disk" to_disk="system disk" ;;
         *) echo "move_copy: a copy of kind $kind is not made here" >&2; return 1 ;;
     esac
     running=$(services_running)
@@ -2599,6 +2637,16 @@ move_copy() {
             fi
         done
     fi
+    # Onto the system disk: its four paths are emptied and filled in place
+    # (Podman's record of a volume points to its path), each checked first:
+    # no mount on it, no symbolic link, a directory where it is there.
+    if [ "$kind" = disk-to-system ]; then
+        if ! system_places_empty; then
+            switch_failed "$why"
+            return 0
+        fi
+        log_event switch-emptied "the paths of the data on the system disk are emptied (what an earlier move left there included); the data of the data disk is copied into them"
+    fi
     # A copy left by a reset, or an earlier move onto this disk, starts over:
     # everything at the top of the disk but lost+found goes, the release
     # marker too.
@@ -2606,24 +2654,31 @@ move_copy() {
     # names are read whole, into an array (list): read line by line, a name
     # with a newline named other entries, lost+found among them, and stayed
     # itself (#176).
-    list left top_entries "$dst_mnt" || { copy_failed "the top of the disk could not be read"; return 0; }
-    if [ ${#left[@]} -gt 0 ]; then
-        if [ "$kind" = disk-to-disk ]; then
-            log_event switch-restarted "the copy left on the new disk by an interrupted switch, or what it held before, is removed; the copy starts over from the data disk"
-        else
-            log_event move-restarted "the copy left on the disk by an interrupted or an earlier move is removed; the copy starts over from the system disk"
+    if [ "$kind" != disk-to-system ]; then
+        list left top_entries "$dst_mnt" || { copy_failed "the top of the disk could not be read"; return 0; }
+        if [ ${#left[@]} -gt 0 ]; then
+            if [ "$kind" = disk-to-disk ]; then
+                log_event switch-restarted "the copy left on the new disk by an interrupted switch, or what it held before, is removed; the copy starts over from the data disk"
+            else
+                log_event move-restarted "the copy left on the disk by an interrupted or an earlier move is removed; the copy starts over from the system disk"
+            fi
         fi
+        for entry in ${left[@]+"${left[@]}"}; do
+            [ -n "$entry" ] || continue
+            rm -rf -- "${dst_mnt:?}/$entry" || { copy_failed "the copy left on the disk could not be removed"; return 0; }
+        done
+        sync -f "$dst_mnt" || { copy_failed "the disk could not be synced"; return 0; }
     fi
-    for entry in ${left[@]+"${left[@]}"}; do
-        [ -n "$entry" ] || continue
-        rm -rf -- "${dst_mnt:?}/$entry" || { copy_failed "the copy left on the disk could not be removed"; return 0; }
-    done
-    sync -f "$dst_mnt" || { copy_failed "the disk could not be synced"; return 0; }
     # R8: the disk carries the IDs of this appliance and of this move before
     # anything is copied, so a later naming tells a move that never completed
     # from a former data disk. A move an older release began has no move ID
-    # and writes none. A switch carries its own move ID (switch.env).
-    if [ "$kind" = disk-to-disk ]; then mid=$(switch_get MOVE_ID); else mid=$(move_get MOVE_ID); fi
+    # and writes none. A switch carries its own move ID (switch.env); the
+    # system disk gets none.
+    case $kind in
+        disk-to-disk) mid=$(switch_get MOVE_ID) ;;
+        disk-to-system) mid= ;;
+        *) mid=$(move_get MOVE_ID) ;;
+    esac
     if [ -n "$mid" ]; then
         app=$(appliance_id_ensure) || {
             undo
@@ -2634,12 +2689,14 @@ move_copy() {
     fi
     need=$(move_bytes "$kind" "$src_mnt" "$dst_mnt") || { undo; die "the size of the data on the $from_disk could not be determined; nothing is moved"; }
     # A switch takes the pre-update backups on the data disk along (R6).
-    if [ "$kind" = disk-to-disk ]; then
+    if [ "$kind" != system-to-disk ]; then
         extra=$(switch_backup_bytes "$src_mnt") || { undo; die "the size of the pre-update backups on the data disk could not be determined; nothing is moved"; }
     fi
-    # Room for the copy, and 10 % and 32 MiB more for the databases to go on.
+    # Room for the copy, and 10 % and 32 MiB more for the databases to go on;
+    # on the system disk that of /var, on whose file system the data and the
+    # backups lie (/etc as well, on this image).
     need=$(switch_need "$need" "$extra")
-    free=$(($(stat -f -c '%a * %S' "$dst_mnt")))
+    free=$(($(stat -f -c '%a * %S' "${dst_mnt:-/var}")))
     if [ "$free" -lt "$need" ]; then
         copy_abandon "the $to_disk has $free bytes free, $need are needed"
         return 0
@@ -2651,18 +2708,31 @@ move_copy() {
         read -r src dst <<<"$ends"
         copy_place "$dir" "$src" "$dst" || { copy_failed "$path could not be copied"; return 0; }
     done
-    sync -f "$dst_mnt" || { copy_failed "the copy could not be synced"; return 0; }
+    if [ -n "$dst_mnt" ]; then sync -f "$dst_mnt"; else sync; fi || { copy_failed "the copy could not be synced"; return 0; }
     for place in "${data_disk_places[@]}"; do
         read -r dir path <<<"$place"
         ends=$(move_endpoints "$kind" "$dir" "$path" "$src_mnt" "$dst_mnt")
         read -r src dst <<<"$ends"
         same_place "$dir" "$src" "$dst" || { copy_failed "the copy of $path differs from the original"; return 0; }
     done
-    if ! unname_user_file "$dst_mnt/etc/kamerplanter.env" || ! sync -f "$dst_mnt"; then
+    if [ "$kind" = disk-to-system ]; then
+        # The user file names disks again on the system disk: a naming kept
+        # in it on the data disk would set a disk up at the next start.
+        if ! unname_user_file "$user" "This file was copied from the data disk onto the system disk, and the disk naming it held is not used; name disks with: /usr/libexec/kamerplanter/disks name ROLE PATH [force]"; then
+            copy_failed "the disk naming in the copy of the user file could not be commented out"
+            return 0
+        fi
+        if ! system_places_label; then
+            copy_failed "the copy on the system disk could not be given its SELinux labels ($why)"
+            return 0
+        fi
+    elif ! unname_user_file "$dst_mnt/etc/kamerplanter.env" || ! sync -f "$dst_mnt"; then
         copy_failed "the disk naming in the copy of the user file could not be commented out"
         return 0
     fi
-    if [ "$kind" = disk-to-disk ]; then
+    if [ "$kind" = disk-to-system ]; then
+        log_event switch-copied "the data of the data disk is on the system disk, compared, synced and labelled; the pre-update backups and /etc/kamerplanter of the other deployments follow, then the system disk takes its place"
+    elif [ "$kind" = disk-to-disk ]; then
         log_event switch-copied "the data of the data disk is on the new disk, compared and synced; the pre-update backups and the release marker follow, then the new disk takes its place"
     else
         move_advance copied MOVED="$(now)"
@@ -2675,8 +2745,40 @@ move_copy() {
 # not be made, or for which the disk has too little room: for the first move
 # move_failed and abandon_move, for a switch switch_failed and
 # switch_abandon. Read the kind of move_copy that calls them.
-copy_failed() { if [ "$kind" = disk-to-disk ]; then switch_failed "$1"; else move_failed "$1"; fi; }
-copy_abandon() { if [ "$kind" = disk-to-disk ]; then switch_abandon "$1"; else abandon_move "$1"; fi; }
+copy_failed() { if [ "$kind" != system-to-disk ]; then switch_failed "$1"; else move_failed "$1"; fi; }
+copy_abandon() { if [ "$kind" != system-to-disk ]; then switch_abandon "$1"; else abandon_move "$1"; fi; }
+
+# system_places_empty: empties the paths of data_disk_places on the system
+# disk (empty_dir), for a copy onto it or once a switch onto it failed. Each
+# must not be a mount point (a bind of the data disk would be emptied in its
+# place) nor a symbolic link, and must be a directory where it is there; a
+# path that is not there is left to the copy. Fails, with why set and
+# nothing more emptied, at the first that is not so or cannot be emptied.
+system_places_empty() {
+    local place dir path
+    for place in "${data_disk_places[@]}"; do
+        read -r dir path <<<"$place"
+        if [ -L "$path" ]; then why="$path is a symbolic link"; return 1; fi
+        [ -e "$path" ] || continue
+        if [ ! -d "$path" ]; then why="$path is not a directory"; return 1; fi
+        if mountpoint -q "$path"; then why="$path is a mount point"; return 1; fi
+        empty_dir "$path" || { why="$path could not be emptied"; return 1; }
+    done
+}
+
+# system_places_label: the SELinux labels of the paths of data_disk_places on
+# the system disk, as the policy wants them (restorecon -R; container_file_t
+# of a volume's _data is kept, a customizable type). Fails, with why set,
+# when restorecon fails.
+system_places_label() {
+    selinuxenabled 2>/dev/null || return 0
+    local place dir path paths=()
+    for place in "${data_disk_places[@]}"; do
+        read -r dir path <<<"$place"
+        if [ -e "$path" ]; then paths+=("$path"); fi
+    done
+    [ ${#paths[@]} -eq 0 ] || restorecon -R "${paths[@]}" || { why="restorecon -R failed"; return 1; }
+}
 
 # fall_back: the services failed the health check from the disk after a move
 # (state falling-back): the disk is unbound, unmounted and closed if it is
@@ -3102,17 +3204,29 @@ switch_data_record() {
 # backups the switch takes along (BACKUPS; their checksums, TAKEN and TO stay
 # as they are). Each only where it names the other disk, so running it again
 # changes nothing. Fails when a record cannot be written.
+# A switch onto the system disk (TARGET system) has no disk to name: to it,
+# data.env is deleted (switch-from.env keeps it), DATA_DISK and its force
+# leave naming.env, move.env becomes move_archive (so that neither the
+# cleanup of the first move nor a later one reads it), and the records of
+# the backups taken along say LOCATION=system-disk without a UUID; back from
+# it, each of these is undone.
 switch_records() {
-    local dir=$1 want other value d rec
+    local dir=$1 want other value d rec system=0
+    [ "$(switch_get TARGET)" != system ] || system=1
     if [ "$dir" = to ]; then
         want=$(switch_get TO_UUID) other=$(switch_get FROM_UUID) value=$(switch_get TARGET)
+        if [ "$system" = 1 ]; then value='' want=''; fi
     else
         want=$(switch_get FROM_UUID) other=$(switch_get TO_UUID) value=$(switch_get FROM_NAMING)
     fi
     want=${want,,} other=${other,,}
-    uuid_ok "$want" || return 1
+    if [ "$system" = 1 ] && [ "$dir" = to ]; then uuid_ok "$other" || return 1; else uuid_ok "$want" || return 1; fi
     switch_keys "$dir" || return 1
-    if [ "$(record_field UUID "$record" | tr '[:upper:]' '[:lower:]')" != "$want" ]; then
+    if [ "$system" = 1 ] && [ "$dir" = to ]; then
+        if [ -e "$record" ] || [ -L "$record" ]; then
+            [ -f "$switch_from" ] && rm -f -- "$record" && sync "$records" || return 1
+        fi
+    elif [ "$(record_field UUID "$record" | tr '[:upper:]' '[:lower:]')" != "$want" ]; then
         if [ "$dir" = to ]; then
             switch_data_record | replace "$record" || return 1
         else
@@ -3125,6 +3239,23 @@ switch_records() {
         if [ "$dir" = to ]; then cfg[DATA_DISK_FORCE]=; fi
         write_naming || return 1
     fi
+    if [ "$system" = 1 ]; then
+        switch_move_record "$dir" || return 1
+        for d in $(switch_get BACKUPS); do
+            backup_name_ok "$d" || continue
+            rec=$update_backups/$d
+            [ -f "$rec" ] && [ ! -L "$rec" ] || continue
+            if [ "$dir" = to ]; then
+                [ "$(record_field LOCATION "$rec")" = data-disk ] || continue
+                [ "$(record_field UUID "$rec" | tr '[:upper:]' '[:lower:]')" = "$other" ] || continue
+                record_set "$rec" LOCATION=system-disk UUID= || return 1
+            else
+                [ "$(record_field LOCATION "$rec")" = system-disk ] || continue
+                record_set "$rec" LOCATION=data-disk UUID="$want" || return 1
+            fi
+        done
+        return 0
+    fi
     [ -n "$other" ] || return 0
     for d in $(switch_get BACKUPS); do
         backup_name_ok "$d" || continue
@@ -3134,6 +3265,25 @@ switch_records() {
         [ "$(record_field UUID "$rec" | tr '[:upper:]' '[:lower:]')" = "$other" ] || continue
         record_set "$rec" UUID="$want" || return 1
     done
+}
+
+# move_archive: where a switch onto the system disk keeps move.env, the
+# record of the first move: move-before-switch-MOVE_ID.env, MOVE_ID that of
+# the switch, so that only the record that switch took is ever put back.
+move_archive() { printf '%s/move-before-switch-%s.env' "$records" "$(switch_get MOVE_ID)"; }
+
+# switch_move_record to|from: for a switch onto the system disk, move.env
+# goes to move_archive (to), or comes back from it (from), each only from the
+# state it leaves; a data disk without a move record (OQ-7) has neither.
+switch_move_record() {
+    local archive
+    archive=$(move_archive)
+    if [ "$1" = to ]; then
+        if [ -e "$data_disk_move" ] && [ ! -e "$archive" ]; then mv -fT -- "$data_disk_move" "$archive" || return 1; fi
+    else
+        if [ -e "$archive" ] && [ ! -e "$data_disk_move" ]; then mv -fT -- "$archive" "$data_disk_move" || return 1; fi
+    fi
+    sync "$records"
 }
 
 # switch_settle: at every start of the data disk, after the records were
@@ -3172,14 +3322,21 @@ switch_failed() {
 # the label kp-data-next, the records name the old disk, which stays in use
 # as it was, and the new disk's stored key is deleted.
 switch_end() {
-    local event=$1 reason=$2 target to_uuid
-    target=$(switch_get TARGET) to_uuid=$(switch_get TO_UUID)
+    local event=$1 reason=$2 target to_uuid why=''
+    target=$(switch_shown) to_uuid=$(switch_get TO_UUID)
     next_release || die "the new disk $target could not be unmounted or closed after the switch onto it failed ($reason)"
     if [ -n "$to_uuid" ]; then
         former_add "$to_uuid" target "$(switch_get MOVE_ID)" pending ||
             die "the new disk of the failed switch could not be recorded in $data_disk_former ($reason)"
     fi
     switch_records from || die "the records of the data disk could not be returned to the old disk after the switch failed ($reason)"
+    # OQ-5: what was copied onto the system disk goes (an encrypted data
+    # disk's data lies there unencrypted). Until it is gone, the switch is
+    # not recorded as failed, so the next start deletes it again.
+    if [ "$(switch_get TARGET)" = system ] && ! switch_system_clear; then
+        die "the copy on the system disk of the failed switch could not be deleted ($why); the switch onto it failed ($reason)" \
+            "see: journalctl -u $unit; then run: systemctl restart kamerplanter.target"
+    fi
     switch_advance "$event" FAILED="$(now)" REASON="$reason" ||
         die "the failed switch could not be recorded in $data_disk_switch ($reason)"
     rm -f -- "$switch_from"
@@ -3187,7 +3344,7 @@ switch_end() {
     shred_key "$keys/switch.key"
     prune_targets
     former_relabel
-    log_event switch-failed "the switch onto $target stopped: $reason; the data disk is used as before, and the new disk is left as it is"
+    log_event switch-failed "the switch onto $target stopped: $reason; the data disk is used as before, $(if [ "$(switch_get TARGET)" = system ]; then echo "and the copy on the system disk is deleted"; else echo "and the new disk is left as it is"; fi)"
     report "the data disk stays in use: the switch onto $target failed ($reason)" \
         "see: /usr/libexec/kamerplanter/disks status; correct the cause, then request the switch again"
 }
@@ -3219,12 +3376,22 @@ switch_backup_bytes() {
 # copy that does not match abandons the switch. Their records are re-pointed
 # only at the commit (switch_records). Called as a command of its own.
 switch_take_backups() {
-    local d src dst base=$next_mnt/update-backup format want sum
+    local d src dst base=$next_mnt/update-backup format want sum where="the new disk" problem
+    # Onto the system disk: its backup place (R6), where a copy an
+    # interrupted run left of the same backup goes first.
+    if [ "$(switch_get TARGET)" = system ]; then base=$system_backup_base where="the system disk"; fi
     for d in $(switch_get BACKUPS); do
         backup_name_ok "$d" || continue
         src=$mnt/update-backup/$d dst=$base/$d
+        if [ "$base" = "$system_backup_base" ]; then
+            problem=$(backup_entry_problem system-disk "$d")
+            if [ -n "$problem" ] || ! rm -rf --one-file-system -- "$dst"; then
+                switch_failed "the pre-update backup $d cannot be written to the system disk${problem:+: $problem}"
+                return 0
+            fi
+        fi
         if [ ! -d "$base" ]; then
-            mkdir -m 0700 -- "$base" || { switch_failed "update-backup could not be created on the new disk"; return 0; }
+            mkdir -m 0700 -- "$base" || { switch_failed "the place of the pre-update backups could not be created on $where"; return 0; }
         fi
         cp -a --reflink=auto -- "$src" "$dst" || { switch_failed "the pre-update backup $d could not be copied"; return 0; }
         read -r format want <<<"$(recorded_sum "$update_backups/$d")"
@@ -3232,9 +3399,13 @@ switch_take_backups() {
             switch_failed "the copy of the pre-update backup $d does not match the checksum recorded when it was taken"
             return 0
         fi
-        log_event switch-backup "the pre-update backup $d is on the new disk and matches its checksum"
+        log_event switch-backup "the pre-update backup $d is on $where and matches its checksum"
     done
-    sync -f "$next_mnt" || switch_failed "the pre-update backups could not be synced on the new disk"
+    if [ "$base" = "$system_backup_base" ]; then
+        sync -f "${system_backup_base%/*}" || switch_failed "the pre-update backups could not be synced on the system disk"
+    else
+        sync -f "$next_mnt" || switch_failed "the pre-update backups could not be synced on the new disk"
+    fi
 }
 
 # switch_copy_marker: the release marker goes with the data (OQ-2), so a
@@ -3286,13 +3457,63 @@ switch_commit() {
     find_and_mount
 }
 
+# switch_commit_system: the commit of a switch onto the system disk: the
+# copy, the backups and /etc/kamerplanter of the other deployments are on
+# the system disk. The old disk is unmounted and closed and stays as it is
+# (R4); the records name no data disk (switch_records to); then the record
+# says moved, the point from which the services run from the system disk.
+# A failure before that point abandons the switch (and deletes the copy);
+# the old disk is mounted again by cmd_start. Called as a command of its own.
+switch_commit_system() {
+    if ! umount "$mnt"; then switch_abandon "the old data disk could not be unmounted"; return 0; fi
+    mounted_now=0
+    if [ -b "$mapper" ] && ! cryptsetup close "$mapper_name"; then
+        switch_abandon "the old data disk could not be closed"
+        return 0
+    fi
+    switch_records to ||
+        die "the records could not be switched to the system disk; the next start returns them to the old disk and copies again" \
+            "check $records on the system disk (free space), then run: systemctl restart kamerplanter.target"
+    switch_advance copied MOVED="$(now)" ||
+        die "the switch onto the system disk could not be recorded as moved; the next start returns to the old disk and copies again"
+    log_event switch-moved "the data is on the system disk now, and no data disk is set up; the old disk ($(switch_get FROM_UUID)) is left as it is until the services passed the health check from the system disk"
+}
+
+# switch_run_system: switch_run for a switch onto the system disk: nothing
+# to prepare; the copy (move_copy disk-to-system), the backups, the other
+# deployments' /etc/kamerplanter, and the commit. Called as a command of its
+# own.
+switch_run_system() {
+    local why=''
+    if [ "$(switch_get STATE)" = requested ]; then
+        switch_advance start STARTED="$(now)" || die "the switch onto the system disk could not be recorded as copying"
+        log_event switch-started "the data of the data disk is copied onto the system disk before any service starts"
+    fi
+    move_copy disk-to-system "$mnt" ""
+    [ "$(switch_get STATE)" = copying ] || return 0
+    switch_take_backups
+    [ "$(switch_get STATE)" = copying ] || return 0
+    # A rollback finds the secrets of the data in its own /etc (the first
+    # move's cleanup emptied it there).
+    if ! switch_deploy_etc write; then
+        switch_failed "$why"
+        return 0
+    fi
+    switch_commit_system
+}
+
 # switch_run: a switch that is requested or copying, at the start of the data
 # disk, with the old disk mounted at mnt and nothing bound: prepares the new
 # disk, copies, takes the backups and the marker along, and commits. Ends
-# with the record moved (the new disk mounted at mnt), or failed (the old
-# disk still in use). Called as a command of its own.
+# with the record moved (the new disk mounted at mnt; for a switch onto the
+# system disk, switch_run_system, no disk), or failed (the old disk still in
+# use). Called as a command of its own.
 switch_run() {
     local state to_uuid
+    if [ "$(switch_get TARGET)" = system ]; then
+        switch_run_system
+        return 0
+    fi
     state=$(switch_get STATE)
     switch_target_up
     if [ -n "$switch_reason" ]; then
@@ -3348,12 +3569,63 @@ switch_fall_back() {
         cryptsetup close "$mapper_name" || die "$mapper could not be closed to return to the old data disk"
     fi
     switch_records from || die "the records of the data disk could not be returned to the old disk"
+    # OQ-5: the copy on the system disk goes, as at a failed copy.
+    local why=''
+    if [ "$(switch_get TARGET)" = system ] && ! switch_system_clear; then
+        die "the copy on the system disk could not be deleted to return to the old data disk ($why)" \
+            "see: journalctl -u $unit; then run: systemctl restart kamerplanter.target"
+    fi
     switch_advance returned FAILED="$(now)" || die "the return to the old data disk could not be recorded"
     rm -f -- "$switch_from"
     sync "$records"
     shred_key "$keys/switch.key"
     prune_targets
-    log_event switch-fallback "returned to the old data disk ($(switch_get FROM_UUID)), since the services failed the health check from $(switch_get TARGET): ${reason:-no reason recorded}; the new disk is left as it is"
+    log_event switch-fallback "returned to the old data disk ($(switch_get FROM_UUID)), since the services failed the health check from $(switch_shown): ${reason:-no reason recorded}; $(if [ "$(switch_get TARGET)" = system ]; then echo "the copy on the system disk is deleted"; else echo "the new disk is left as it is"; fi)"
+}
+
+# switch_shown: where the switch goes, for a message: the path of the new
+# disk, or "the system disk".
+switch_shown() {
+    local target
+    target=$(switch_get TARGET)
+    if [ "$target" = system ]; then echo "the system disk"; else echo "$target"; fi
+}
+
+# switch_system_clear: a switch onto the system disk that failed, before or
+# after its commit (OQ-5): the copy on the system disk is deleted: the paths
+# of data_disk_places (system_places_empty), the backups taken along in the
+# system disk's backup place whose record does not say system-disk (the
+# records name the old disk again), and /etc/kamerplanter of every other
+# installed deployment (deploy-etc clear). Sets why and fails when anything
+# of it cannot be deleted.
+switch_system_clear() {
+    local d problem
+    system_places_empty || return 1
+    for d in $(switch_get BACKUPS); do
+        backup_name_ok "$d" || continue
+        [ "$(record_field LOCATION "$update_backups/$d")" != system-disk ] || continue
+        [ -e "$system_backup_base/$d" ] || [ -L "$system_backup_base/$d" ] || continue
+        problem=$(backup_entry_problem system-disk "$d")
+        if [ -n "$problem" ]; then why="the copy of the pre-update backup $d: $problem"; return 1; fi
+        rm -rf --one-file-system -- "${system_backup_base:?}/$d" || { why="the copy of the pre-update backup $d could not be deleted"; return 1; }
+    done
+    switch_deploy_etc clear || return 1
+    sync
+    log_event switch-system-cleared "the copy on the system disk of the failed switch is deleted: the paths of the data, the pre-update backups taken along, and /etc/kamerplanter of the other deployments"
+}
+
+# switch_deploy_etc write|clear: /etc/kamerplanter of every installed
+# deployment but the booted one written from /etc/kamerplanter (write), or
+# emptied (clear), in a mount namespace of its own (cmd_deploy_etc), where
+# /sysroot is writable. Sets why and fails when that fails.
+switch_deploy_etc() {
+    local out rc=0
+    out=$(unshare --mount --propagation private -- "$self" deploy-etc "$1" 2>&1) || rc=$?
+    if [ "$rc" != 0 ]; then
+        why="/etc/kamerplanter of the other deployments could not be $(if [ "$1" = write ]; then echo written; else echo deleted; fi): ${out##*$'\n'}"
+        return 1
+    fi
+    log_event "switch-deployments-$1" "${out//$'\n'/, }"
 }
 
 # switch_checked EVENT REASON: the result of the health check after a switch
@@ -3373,7 +3645,7 @@ switch_checked() {
             former_drop "$(switch_get TO_UUID)" ||
                 echo "the new data disk could not be taken out of $data_disk_former; it is listed there as the disk of a failed switch" >&2
             switch_advance healthy VERIFIED="$(now)"
-            log_event switch-healthy "the services passed the health check from the new data disk $(switch_get TARGET); the old disk ($(switch_get FROM_UUID)) is a former data disk, kept as it is"
+            log_event switch-healthy "the services passed the health check from $(if [ "$(switch_get TARGET)" = system ]; then echo "the system disk"; else echo "the new data disk $(switch_get TARGET)"; fi); the old disk ($(switch_get FROM_UUID)) is a former data disk, kept as it is"
             rm -f -- "$switch_from"
             sync "$records"
             shred_key "$keys/switch-from.key"
@@ -3382,7 +3654,7 @@ switch_checked() {
             ;;
         unhealthy)
             switch_advance unhealthy REASON="$reason"
-            log_event switch-unhealthy "the services failed the health check from the new data disk: $reason; returning to the old disk"
+            log_event switch-unhealthy "the services failed the health check from $(if [ "$(switch_get TARGET)" = system ]; then echo "the system disk"; else echo "the new data disk"; fi): $reason; returning to the old disk"
             restart_unit
             ;;
         missing)
@@ -3396,7 +3668,7 @@ switch_checked() {
 # switch_status: the lines of `disks status` about a switch of the data disk.
 switch_status() {
     local state target
-    state=$(switch_get STATE) target=$(switch_get TARGET)
+    state=$(switch_get STATE) target=$(switch_shown)
     case $state in
         requested) echo "  switch onto $target: requested on $(switch_get REQUESTED); the copy runs when $unit starts next" ;;
         copying) echo "  switch onto $target: copying since $(switch_get STARTED); the old disk stays in use until it is complete" ;;
@@ -3405,7 +3677,7 @@ switch_status() {
         falling-back) echo "  the services failed the health check from $target ($(switch_get REASON)); returning to the old disk" ;;
         failed) echo "  a switch onto $target failed on $(switch_get FAILED): $(switch_get REASON); the data is on the old disk ($(switch_get FROM_UUID))" ;;
     esac
-    if [ -n "$state" ]; then echo "  switch move ID $(switch_get MOVE_ID) (in move-id at the top of the new disk)"; fi
+    if [ -n "$state" ] && [ "$(switch_get TARGET)" != system ]; then echo "  switch move ID $(switch_get MOVE_ID) (in move-id at the top of the new disk)"; fi
     former_status
 }
 
@@ -3489,7 +3761,9 @@ switch_refuse() {
 # disk, the system disk, not local, in use, or named elsewhere than in the
 # naming file (switch_sources), the key or its absence does not fit (R7),
 # the disk is too small, or it holds data it may not empty (R8; --force lifts
-# that once per device). TARGET system is refused (a later release).
+# that once per device). TARGET system switches back onto the system disk:
+# no disk is looked at, the room is that of /var, any credential that names
+# a data disk refuses, and --key-file never applies.
 cmd_switch() {
     [ "$(id -u)" = 0 ] || { echo "disks move data must be run as root" >&2; exit 1; }
     local target='' opt_force=0 key_file='' unencrypted=0 keyed=0
@@ -3532,87 +3806,99 @@ cmd_switch() {
     [ -z "$why" ] || switch_refuse "$why"
     why=$(owner_problem "$naming_file" "the naming file")
     [ -z "$why" ] || switch_refuse "$why"
-    # The disk named.
-    local dev src under
-    [ -e "$target" ] || switch_refuse "$target is not attached"
-    dev=$(readlink -f -- "$target")
-    [ -b "$dev" ] || switch_refuse "$target is not a block device"
-    src=$(findmnt -rnvo SOURCE -M "$mnt" | tail -n1)
-    under=$(lsblk -nrspo NAME -- "$src" 2>/dev/null || true)
-    if grep -Fqx -- "$dev" <<<"$under" || tree "$dev" 2>/dev/null | grep -Fqx -- "$src"; then
-        switch_refuse "$target is the data disk in use"
-    fi
-    probe "$dev"
-    local disk_type=$fs_type disk_label_now=$fs_label uuid=$fs_uuid backup_uuid
-    backup_uuid=$(record_field UUID "$records/backup.env")
-    if [ -n "$uuid" ] && [ "${uuid,,}" = "${backup_uuid,,}" ]; then switch_refuse "$target is the backup disk"; fi
-    load "$naming_file"
-    if [ -n "$(get BACKUP_DISK)" ] && [ "$(readlink -f -- "$(get BACKUP_DISK)" 2>/dev/null || true)" = "$dev" ]; then
-        switch_refuse "$target is named as the backup disk"
-    fi
-    if why=$(not_local "$dev"); then switch_refuse "$target ($dev): $why"; fi
-    if why=$(system_device "$dev"); then switch_refuse "$target ($dev): $why"; fi
-    if why=$(in_use "$dev"); then switch_refuse "$target ($dev): $why"; fi
-    # Nothing else may name the data disk: after the switch it would name
-    # the old one.
-    why=$(switch_sources "$target")
-    [ -z "$why" ] || switch_refuse "the data disk is also named by ${why//$'\n'/, }, which would name the old disk after the switch; remove that naming first"
-    # The key (R7, E14).
-    if [ "$keyed" = 1 ]; then
-        why=$(key_file_problem "$key_file")
-        [ -z "$why" ] || switch_refuse "the key in $(shown "$key_file") is not used: $why"
+    # The disk named, or the system disk: no disk to look at, its room that
+    # of /var, where the data and the backups go.
+    local dev src under action room=0 verdict='' sigs=()
+    if [ "$target" = system ]; then
+        dev=system action=system
+        room=$(stat -f -c '%a * %S' /var) || switch_refuse "the free space on the system disk (/var) could not be read"
+        room=$((room))
+        # Nothing may name a data disk afterwards: a credential would set the
+        # old disk up again, over the data on the system disk.
+        why=$(switch_sources system)
+        [ -z "$why" ] || switch_refuse "the data disk is also named by ${why//$'\n'/, }, which would name the old disk after the switch onto the system disk; remove that naming first"
     else
-        why=$(key_copies)
-        [ -z "$why" ] || switch_refuse "a key for the data disk is still supplied in ${why//$'\n'/, }; an unencrypted data disk with a key supplied is refused at the start, so remove it first"
+        # The disk named.
+        [ -e "$target" ] || switch_refuse "$target is not attached"
+        dev=$(readlink -f -- "$target")
+        [ -b "$dev" ] || switch_refuse "$target is not a block device"
+        src=$(findmnt -rnvo SOURCE -M "$mnt" | tail -n1)
+        under=$(lsblk -nrspo NAME -- "$src" 2>/dev/null || true)
+        if grep -Fqx -- "$dev" <<<"$under" || tree "$dev" 2>/dev/null | grep -Fqx -- "$src"; then
+            switch_refuse "$target is the data disk in use"
+        fi
+        probe "$dev"
+        local disk_type=$fs_type disk_label_now=$fs_label uuid=$fs_uuid backup_uuid
+        backup_uuid=$(record_field UUID "$records/backup.env")
+        if [ -n "$uuid" ] && [ "${uuid,,}" = "${backup_uuid,,}" ]; then switch_refuse "$target is the backup disk"; fi
+        load "$naming_file"
+        if [ -n "$(get BACKUP_DISK)" ] && [ "$(readlink -f -- "$(get BACKUP_DISK)" 2>/dev/null || true)" = "$dev" ]; then
+            switch_refuse "$target is named as the backup disk"
+        fi
+        if why=$(not_local "$dev"); then switch_refuse "$target ($dev): $why"; fi
+        if why=$(system_device "$dev"); then switch_refuse "$target ($dev): $why"; fi
+        if why=$(in_use "$dev"); then switch_refuse "$target ($dev): $why"; fi
+        # Nothing else may name the data disk: after the switch it would name
+        # the old one.
+        why=$(switch_sources "$target")
+        [ -z "$why" ] || switch_refuse "the data disk is also named by ${why//$'\n'/, }, which would name the old disk after the switch; remove that naming first"
+        # The key (R7, E14).
+        if [ "$keyed" = 1 ]; then
+            why=$(key_file_problem "$key_file")
+            [ -z "$why" ] || switch_refuse "the key in $(shown "$key_file") is not used: $why"
+        else
+            why=$(key_copies)
+            [ -z "$why" ] || switch_refuse "a key for the data disk is still supplied in ${why//$'\n'/, }; an unencrypted data disk with a key supplied is refused at the start, so remove it first"
+        fi
+        # What the disk holds, and the room on it.
+        local kept_by out ident forced_before=0 fs entries=() said app='' move='' usable=0 used=''
+        kept_by=$(kept "$dev") || switch_refuse "the devices on $target ($dev) cannot be listed"
+        out=$(signatures "$dev") || switch_refuse "the signatures on $target ($dev) cannot be read"
+        if [ -n "$out" ]; then mapfile -t sigs < <(awk '!seen[$0]++' <<<"$out"); fi
+        ident=$(identity_of "$dev")
+        if grep -Fqx -e "$ident" -e "$target" -- "$records/forced" 2>/dev/null; then forced_before=1; fi
+        action=$(setup_action kp-data-next "$disk_type" "$disk_label_now" "$kept_by" "$opt_force" "$forced_before" "$keyed" ${sigs[@]+"${sigs[@]}"})
+        case $action in
+            adopt | unlock)
+                fs=$dev
+                if [ "$action" = unlock ]; then
+                    cryptsetup open --readonly --type luks2 --key-file "$key_file" "$dev" kamerplanter-probe >/dev/null 2>&1 ||
+                        switch_refuse "$target carries kp-data-next encrypted, and the key in $(shown "$key_file") does not open it"
+                    udevadm settle --timeout="$wait_seconds" >/dev/null 2>&1 || true
+                    fs=/dev/mapper/kamerplanter-probe
+                    probe "$fs"
+                    [ "$fs_type" = ext4 ] || switch_refuse "$target holds ${fs_type:-nothing known} inside its LUKS2 container, not ext4"
+                fi
+                list entries target_entries "$fs" && [ ${#entries[@]} -gt 0 ] || switch_refuse "$target ($dev) could not be looked into"
+                room=$(probe_room "$fs") || switch_refuse "the free space on $target ($dev) could not be read"
+                if [ "$action" = unlock ]; then cryptsetup close kamerplanter-probe || switch_refuse "kamerplanter-probe could not be closed"; fi
+                said=${entries[0]}
+                entries=("${entries[@]:1}")
+                case $said in
+                    none) ;;
+                    unreadable) app=unreadable move=unreadable ;;
+                    *) read -r app move <<<"$said" ;;
+                esac
+                if [ "$opt_force" = 1 ]; then
+                    if [ "$forced_before" = 0 ]; then usable=1; else used="; the force of this device was used already"; fi
+                fi
+                verdict=$(move_target "$uuid" "$(cat "$records/move-targets" 2>/dev/null || true)" "$(appliance_id)" \
+                    "$app" "$move" "$(switch_reusable)" "$usable" ${entries[@]+"${entries[@]}"})
+                case $verdict in
+                    ok | force) ;;
+                    *) switch_refuse "$target: ${verdict#refuse }$used; if what it holds may be destroyed, request the switch with --force (once per disk)" ;;
+                esac
+                ;;
+            format | wipe)
+                local size
+                size=$(blockdev --getsize64 "$dev" 2>/dev/null) && [[ $size =~ ^[0-9]+$ ]] ||
+                    switch_refuse "the size of $target ($dev) cannot be read"
+                room=$(switch_blank_room "$size" "$keyed")
+                ;;
+            refuse\ *) switch_refuse "$target: ${action#refuse }; with --force its content is destroyed (once per disk)" ;;
+            *) switch_refuse "no decision for $target: $action" ;;
+        esac
     fi
-    # What the disk holds, and the room on it.
-    local kept_by out sigs=() ident forced_before=0 action room=0 fs entries=() said app='' move='' verdict='' usable=0 used=''
-    kept_by=$(kept "$dev") || switch_refuse "the devices on $target ($dev) cannot be listed"
-    out=$(signatures "$dev") || switch_refuse "the signatures on $target ($dev) cannot be read"
-    if [ -n "$out" ]; then mapfile -t sigs < <(awk '!seen[$0]++' <<<"$out"); fi
-    ident=$(identity_of "$dev")
-    if grep -Fqx -e "$ident" -e "$target" -- "$records/forced" 2>/dev/null; then forced_before=1; fi
-    action=$(setup_action kp-data-next "$disk_type" "$disk_label_now" "$kept_by" "$opt_force" "$forced_before" "$keyed" ${sigs[@]+"${sigs[@]}"})
-    case $action in
-        adopt | unlock)
-            fs=$dev
-            if [ "$action" = unlock ]; then
-                cryptsetup open --readonly --type luks2 --key-file "$key_file" "$dev" kamerplanter-probe >/dev/null 2>&1 ||
-                    switch_refuse "$target carries kp-data-next encrypted, and the key in $(shown "$key_file") does not open it"
-                udevadm settle --timeout="$wait_seconds" >/dev/null 2>&1 || true
-                fs=/dev/mapper/kamerplanter-probe
-                probe "$fs"
-                [ "$fs_type" = ext4 ] || switch_refuse "$target holds ${fs_type:-nothing known} inside its LUKS2 container, not ext4"
-            fi
-            list entries target_entries "$fs" && [ ${#entries[@]} -gt 0 ] || switch_refuse "$target ($dev) could not be looked into"
-            room=$(probe_room "$fs") || switch_refuse "the free space on $target ($dev) could not be read"
-            if [ "$action" = unlock ]; then cryptsetup close kamerplanter-probe || switch_refuse "kamerplanter-probe could not be closed"; fi
-            said=${entries[0]}
-            entries=("${entries[@]:1}")
-            case $said in
-                none) ;;
-                unreadable) app=unreadable move=unreadable ;;
-                *) read -r app move <<<"$said" ;;
-            esac
-            if [ "$opt_force" = 1 ]; then
-                if [ "$forced_before" = 0 ]; then usable=1; else used="; the force of this device was used already"; fi
-            fi
-            verdict=$(move_target "$uuid" "$(cat "$records/move-targets" 2>/dev/null || true)" "$(appliance_id)" \
-                "$app" "$move" "$(switch_reusable)" "$usable" ${entries[@]+"${entries[@]}"})
-            case $verdict in
-                ok | force) ;;
-                *) switch_refuse "$target: ${verdict#refuse }$used; if what it holds may be destroyed, request the switch with --force (once per disk)" ;;
-            esac
-            ;;
-        format | wipe)
-            local size
-            size=$(blockdev --getsize64 "$dev" 2>/dev/null) && [[ $size =~ ^[0-9]+$ ]] ||
-                switch_refuse "the size of $target ($dev) cannot be read"
-            room=$(switch_blank_room "$size" "$keyed")
-            ;;
-        refuse\ *) switch_refuse "$target: ${action#refuse }; with --force its content is destroyed (once per disk)" ;;
-        *) switch_refuse "no decision for $target: $action" ;;
-    esac
     # The pre-update backups on the data disk (R6): those that match their
     # checksum go along; a damaged one stays where it is, and is said now.
     local rec d dir format want sum n backup_bytes=0 moving=() damaged=() data_bytes need
@@ -3640,6 +3926,7 @@ cmd_switch() {
     # The statement (R2), then the question on a terminal.
     local to_text
     case $action in
+        system) to_text="the paths of the data on it are emptied (what an earlier move left there included) and filled from the data disk; the pre-update backups go to its backup place, and /etc/kamerplanter into every installed deployment" ;;
         adopt) to_text="its ext4 file system kp-data-next is emptied and used" ;;
         unlock) to_text="its LUKS2 container kp-data-next is opened with the key given, emptied and used" ;;
         format) to_text="it is formatted" ;;
@@ -3649,8 +3936,12 @@ cmd_switch() {
     {
         echo "Switching the data disk:"
         echo "  from  kp-data ($from_uuid), $(if [ "$from_enc" = luks2 ]; then echo "encrypted (LUKS2)"; else echo unencrypted; fi)"
-        echo "  onto  $target ($dev), $(if [ "$keyed" = 1 ]; then echo "encrypted (LUKS2) with the key in $(shown "$key_file")"; else echo unencrypted; fi); $to_text"
-        echo "  data  $data_bytes bytes; ${#moving[@]} pre-update backup(s), $backup_bytes bytes, go along; room on the new disk: about $room bytes, $need needed"
+        if [ "$target" = system ]; then
+            echo "  onto  the system disk, unencrypted; $to_text"
+        else
+            echo "  onto  $target ($dev), $(if [ "$keyed" = 1 ]; then echo "encrypted (LUKS2) with the key in $(shown "$key_file")"; else echo unencrypted; fi); $to_text"
+        fi
+        echo "  data  $data_bytes bytes; ${#moving[@]} pre-update backup(s), $backup_bytes bytes, go along; room on the $(if [ "$target" = system ]; then echo "system disk (/var)"; else echo "new disk"; fi): about $room bytes, $need needed"
         if [ ${#damaged[@]} -gt 0 ]; then
             echo "  not taken along, as they do not match their checksum or cannot be read: ${damaged[*]}; they stay on the old disk and can no longer be restored"
         fi
@@ -3660,9 +3951,20 @@ cmd_switch() {
         if [ "$keyed" = 1 ] && [ -e "$records/backup.env" ] && ! encrypted "$records/backup.env"; then
             echo "  the unencrypted backup disk is no longer used once the data disk is encrypted (E16)"
         fi
-        echo "The services stop while the data is copied, and start from the new disk."
-        echo "The old disk stays attached and unchanged until they passed the health check"
-        echo "from the new one; then it is labelled kp-data-former and kept as it is."
+        if [ "$target" = system ] && [ "$from_enc" = luks2 ] && [ -e "$records/backup.env" ] && ! encrypted "$records/backup.env"; then
+            echo "  the unencrypted backup disk is used again once no encrypted data disk is set up (E16)"
+        fi
+        if [ "$target" = system ]; then
+            echo "The services stop while the data is copied, and start from the system disk;"
+            echo "no data disk is set up then. The old disk stays attached and unchanged until"
+            echo "they passed the health check; then it is labelled kp-data-former and kept as"
+            echo "it is. When they fail it, they return to the old disk, and the copy on the"
+            echo "system disk is deleted."
+        else
+            echo "The services stop while the data is copied, and start from the new disk."
+            echo "The old disk stays attached and unchanged until they passed the health check"
+            echo "from the new one; then it is labelled kp-data-former and kept as it is."
+        fi
         if [ "$from_enc" = luks2 ]; then echo "Its key is deleted from the system disk then: keep a copy of it if you need it."; fi
     } >&2
     if [ -t 0 ]; then
@@ -3686,11 +3988,11 @@ cmd_switch() {
         FROM_UUID="$from_uuid" FROM_ENCRYPTION="${from_enc:-none}" FROM_NAMING="$(get DATA_DISK)" \
         UNENCRYPTED="$unencrypted" FORCED="$opt_force" REUSE_ID="$reuse" BACKUPS="${moving[*]}" \
         REQUESTED="$(now)" || switch_refuse "the request could not be recorded in $data_disk_switch"
-    log_event switch-requested "onto $target: ${#moving[@]} pre-update backup(s) go along${damaged[*]:+, damaged and left: ${damaged[*]}}; the copy runs when $unit restarts"
+    log_event switch-requested "onto $(switch_shown): ${#moving[@]} pre-update backup(s) go along${damaged[*]:+, damaged and left: ${damaged[*]}}; the copy runs when $unit restarts"
     # The unit copies with the services stopped (A2); the locks are let go
     # first, since it takes the disk service's lock.
     exec 9>&- 8>&-
-    echo "restarting $unit: the services stop, the data is copied onto $target, and they start again" >&2
+    echo "restarting $unit: the services stop, the data is copied onto $(switch_shown), and they start again" >&2
     systemctl restart "$unit" || echo "$unit failed; see: systemctl status $unit" >&2
     systemctl start --no-block kamerplanter.target || true
     switch_status
@@ -3792,13 +4094,7 @@ cmd_clean_underneath() {
     role_vars data
     # Only in a mount namespace of its own: here the binds of the running
     # system would be taken away.
-    local ns_self ns_init
-    ns_self=$(readlink /proc/self/ns/mnt 2>/dev/null || true)
-    ns_init=$(readlink /proc/1/ns/mnt 2>/dev/null || true)
-    if [ -z "$ns_self" ] || [ -z "$ns_init" ] || [ "$ns_self" = "$ns_init" ]; then
-        echo "clean-underneath runs only in a mount namespace of its own (disks cleanup)" >&2
-        exit 1
-    fi
+    own_namespace clean-underneath "disks cleanup"
     # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
     . /usr/lib/kamerplanter/env.sh
     if [ "$(move_get STATE)" != verified ] || ! mountpoint -q "$mnt"; then
@@ -3835,6 +4131,92 @@ cmd_clean_underneath() {
         esac
     done
     if [ ${#emptied[@]} -eq 0 ]; then echo "nothing was left of it"; else printf '%s\n' "${emptied[@]}"; fi
+}
+
+# deploy_etc_dirs LIVE: /etc/kamerplanter of every installed deployment
+# (deployments) other than the directory LIVE (the booted deployment's, which
+# /etc/kamerplanter is), one per line, whether it is there yet or not. A
+# deployment without an etc directory is left out. Fails, saying which on
+# stderr, when one is a symbolic link or no directory: root would write
+# through it.
+deploy_etc_dirs() {
+    local live etc d
+    live=$(stat -c '%d:%i' -- "$1" 2>/dev/null) || live=
+    for etc in "$deployments"/*/deploy/*/etc; do
+        [ -d "$etc" ] && [ ! -L "$etc" ] || continue
+        d=$etc/kamerplanter
+        if [ -L "$d" ] || { [ -e "$d" ] && [ ! -d "$d" ]; }; then
+            echo "$d is not a directory" >&2
+            return 1
+        fi
+        if [ -d "$d" ] && [ -n "$live" ] && [ "$(stat -c '%d:%i' -- "$d")" = "$live" ]; then continue; fi
+        printf '%s\n' "$d"
+    done
+}
+
+# deploy_etc_fill SRC DST: DST, /etc/kamerplanter of another deployment,
+# made a copy of SRC, the one in use: emptied (empty_dir), every regular file
+# of SRC copied with its owner, mode and SELinux label (cp -a), compared, and
+# the directory given the owner, mode and label of SRC. Fails at the first
+# step that fails.
+deploy_etc_fill() {
+    local src=$1 dst=$2 files=() f
+    if [ ! -d "$dst" ]; then install -d -m 0700 -- "$dst" || return 1; fi
+    empty_dir "$dst" || return 1
+    list files find "$src" -mindepth 1 -maxdepth 1 -type f -printf '%P\0' || return 1
+    for f in ${files[@]+"${files[@]}"}; do
+        cp -a -- "$src/$f" "$dst/$f" && cmp -s -- "$src/$f" "$dst/$f" || return 1
+    done
+    chown --reference="$src" -- "$dst" && chmod --reference="$src" -- "$dst" || return 1
+    if selinuxenabled 2>/dev/null; then chcon --reference="$src" -- "$dst" || return 1; fi
+}
+
+# own_namespace COMMAND CALLER: ends COMMAND, which CALLER runs, unless it
+# runs in a mount namespace of its own, where unmounting or remounting does
+# not reach the system.
+own_namespace() {
+    local ns_self ns_init
+    ns_self=$(readlink /proc/self/ns/mnt 2>/dev/null || true)
+    ns_init=$(readlink /proc/1/ns/mnt 2>/dev/null || true)
+    if [ -z "$ns_self" ] || [ -z "$ns_init" ] || [ "$ns_self" = "$ns_init" ]; then
+        echo "$1 runs only in a mount namespace of its own ($2)" >&2
+        exit 1
+    fi
+}
+
+# cmd_deploy_etc write|clear: in a mount namespace of its own
+# (switch_deploy_etc, a switch onto the system disk): /etc/kamerplanter of
+# every installed deployment but the booted one (deploy_etc_dirs) is written
+# from /etc/kamerplanter (write: a rollback then runs on the secrets of the
+# data, which the first move's cleanup emptied there; a staged deployment
+# takes /etc from the booted one), or emptied (clear: the switch failed,
+# OQ-5), with /sysroot writable in this namespace only; /boot is never
+# touched. Only while nothing is bound onto /etc/kamerplanter. Prints each
+# directory written or emptied.
+cmd_deploy_etc() {
+    role_vars data
+    own_namespace deploy-etc "disks move data system"
+    # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
+    . /usr/lib/kamerplanter/env.sh
+    local action=${1-} out d dirs=() emptied=()
+    case $action in write | clear) ;; *) usage ;; esac
+    if mountpoint -q /etc/kamerplanter; then echo "/etc/kamerplanter is a mount point; the deployments are not changed" >&2; exit 1; fi
+    [ -d "$deployments" ] || { echo "no installed deployments under $deployments"; return 0; }
+    if mountpoint -q /sysroot && [[ ,$(findmnt -rno OPTIONS -M /sysroot | tail -n1), == *,ro,* ]]; then
+        mount -o remount,bind,rw /sysroot || { echo "/sysroot could not be made writable" >&2; exit 1; }
+    fi
+    out=$(deploy_etc_dirs /etc/kamerplanter) || exit 1
+    if [ -n "$out" ]; then mapfile -t dirs <<<"$out"; fi
+    for d in ${dirs[@]+"${dirs[@]}"}; do
+        if [ "$action" = write ]; then
+            deploy_etc_fill /etc/kamerplanter "$d" || { echo "$d could not be written" >&2; exit 1; }
+            emptied+=("$d")
+        elif [ -d "$d" ]; then
+            clean_filled "$d"
+        fi
+    done
+    sync
+    if [ ${#emptied[@]} -eq 0 ]; then echo "no other deployment's /etc/kamerplanter to $action"; else printf '%s\n' "${emptied[@]}"; fi
 }
 
 # clean_filled DIR: for cmd_clean_underneath, whose array emptied it adds DIR
@@ -3948,6 +4330,9 @@ cmd_start() {
         if [ "$role" = data ]; then lift_naming; fi
         clear_report
         echo "no $role disk is set up or named"
+        # E17: switched onto the system disk, the health check decides; at
+        # runtime nothing else starts it.
+        if [ "$role" = data ] && [ "$(switch_get STATE)" = moved ]; then request_check; fi
         return 0
     fi
     if [ "$role" = data ]; then
@@ -3957,6 +4342,15 @@ cmd_start() {
         case $(switch_get STATE) in
             requested | copying) switch_run ;;
         esac
+        # Switched onto the system disk (moved): no data disk to place; the
+        # user file there may hold another maintenance window.
+        if [ ! -e "$record" ]; then
+            refresh_window
+            clear_report
+            echo "no data disk is set up any more: the data is on the system disk"
+            if [ "$(switch_get STATE)" = moved ]; then request_check; fi
+            return 0
+        fi
         if [ -e "$record" ] && ! mountpoint -q "$mnt"; then find_and_mount; fi
         # The disk's locations are bound only once a move into them is
         # complete (E11).
@@ -4340,6 +4734,7 @@ main() {
             ;;
         cleanup) shift; cmd_cleanup "$@" ;;
         clean-underneath) cmd_clean_underneath ;;
+        deploy-etc) shift; cmd_deploy_etc "$@" ;;
         name) shift; cmd_name "$@" ;;
         retire) shift; cmd_retire "$@" ;;
         *) usage ;;

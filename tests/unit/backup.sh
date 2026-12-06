@@ -630,6 +630,38 @@ switch_sandbox "$knows" verified "$pending_former"
 tool status >/dev/null
 expect "switch verified: the status text names the switch and the disk whose label is pending" "yes|yes" \
     "$(said "Data disk switch: onto /dev/disk/by-id/virtio-new")|$(said "former disk:  aaaaaaaa-1111-4111-8111-111111111111 (former data disk")"
+# A switch onto the system disk (#22 item B): no data disk is set up while
+# the services are checked from the system disk; a failed check returns to
+# the old disk (never "missing": no disk can be), and the backups the switch
+# took onto the system disk are left alone until it is settled.
+system_switch_sandbox() {
+    new_sandbox "$knows"
+    printf 'STATE=%s\nTARGET=system\nBACKUPS=%s\n' "$1" "$OLD" >"$SB/var/lib/kamerplanter/disks/switch.env"
+}
+system_switch_sandbox moved
+expect "switch onto the system disk, moved: unhealthy returns to the old disk" "0|move unhealthy unlocked" \
+    "$(UNHEALTHY=1 tool health)|$(lines "$SB/disks-calls")"
+system_switch_sandbox moved
+expect "switch onto the system disk, moved: healthy is recorded" "0|move healthy unlocked" \
+    "$(tool health)|$(lines "$SB/disks-calls")"
+system_switch_sandbox moved
+printf 'LOCATION=system-disk\nUUID=\nSHA256=s\nTAKEN=2000-01-01T00:00:00Z\n' >"$st/backups/$OLD"
+mkdir -p "$st/backup/$OLD"
+: >"$SB/out"
+expect "switch onto the system disk, moved: its backups cannot be read now, no data disk, the status names the system disk" \
+    "0|it was taken onto the system disk by a switch of the data disk that is not settled yet|null|system" \
+    "$(tool status --json)|$(jq -r '.backups[0].problem' "$SB/out")|$(jq -c .dataDisk "$SB/out")|$(jq -r .dataDiskSwitch.disk "$SB/out")"
+expect "switch onto the system disk, moved: a cleanup keeps its backups" "yes|yes" \
+    "$(tool fetch >/dev/null; [ -d "$st/backup/$OLD" ] && echo yes || echo no)|$([ -e "$st/backups/$OLD" ] && echo yes || echo no)"
+: >"$SB/out"
+tool status >/dev/null
+expect "switch onto the system disk: the status text says so" yes "$(said "Data disk switch: onto the system disk on")"
+system_switch_sandbox verified
+printf 'LOCATION=system-disk\nUUID=\nSHA256=s\nTAKEN=2999-01-01T00:00:00Z\n' >"$st/backups/$OLD"
+mkdir -p "$st/backup/$OLD"
+: >"$SB/out"
+expect "switch onto the system disk, verified: its backups are read as any on the system disk" "0|null" \
+    "$(tool status --json)|$(jq -c '.backups[0].problem' "$SB/out")"
 
 # A manual rollback to a release before keyed pins (#103), which checks only
 # the unkeyed pins, is refused once one of them is gone, unless forced: that
