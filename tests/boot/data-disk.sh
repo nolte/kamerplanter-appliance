@@ -35,6 +35,8 @@
 #   downgrade  an older system on the disk: refused, then allowed (d6)
 #   luks     an encrypted data disk with its key from a credential (d7)
 #   backup   a backup disk next to the data disk (d8)
+#   recovery on the appliance of backup, the notice while no recovery
+#            passphrase is set, then `disks recovery set` (r1, E19)
 #   retire   retiring that backup disk, then a reboot without it (d9)
 #   luks-switch  the encrypted disk of luks switched onto a blank disk with a
 #            new key (d14, E17)
@@ -873,6 +875,97 @@ step_retire() {
     stop_vm
 }
 
+# --- the recovery passphrase (E19, #232) -----------------------------------
+
+# A throwaway passphrase of a throwaway VM; it goes to the guest on stdin only.
+RECOVERY_PASSPHRASE='recovery test passphrase 1234'
+RECOVERY_RECORD=/var/lib/kamerplanter/disks/recovery.env
+RECOVERY_NOTICE='no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)'
+# passphrase_in WHAT: whether the guest's WHAT (a file, or journal for the
+# journal of this boot) holds the passphrase, which grep reads through a pipe.
+passphrase_in() {
+    local source="cat -- '$1'"
+    [ "$1" != journal ] || source='journalctl -b --no-pager -o cat'
+    printf '%s\n' "$RECOVERY_PASSPHRASE" | guest "p=\$(cat); $source 2>/dev/null | grep -qF -f <(printf '%s\n' \"\$p\")"
+}
+# recovery_opens PASSPHRASE: whether the recorded wrapped identity opens with
+# PASSPHRASE on the guest, through its age and age-passphrase.py, to the
+# public key recorded (env.sh, as `disks recovery set` checks it).
+recovery_opens() {
+    printf '%s\n' "$1" | guest "p=\$(cat); . /usr/lib/kamerplanter/env.sh
+        r=\$(recovery_recipient \"\$p\" \"\$(record_field WRAPPED $RECOVERY_RECORD)\") &&
+            [ \"\$r\" = \"\$(record_field RECIPIENT $RECOVERY_RECORD)\" ]"
+}
+
+# Extra: the recovery passphrase (r1; R1, R2 of
+# project/requirements/data-disk-recovery.md). The appliance of d3 with the
+# data disk and the backup disk of d8 (set up by its record). Without a
+# passphrase, the notice in disks status, in kamerplanter-update status (text
+# and JSON) and on the console, and nothing of the recovery anywhere; then
+# `disks recovery set` with the passphrase as a line on stdin: the record,
+# root 0600, holds neither the passphrase nor an identity, and opens with the
+# passphrase (not with another) on the appliance; the passphrase is not in
+# the journal; the notice is gone; a second set is refused and changes
+# nothing; no copy is written yet.
+step_recovery() {
+    [ -f "$WORK/d3.qcow2" ] && [ -f "$(disk_file backup)" ] || { record r1 SKIP - "needs the backup disk of d8"; return 1; }
+    reset_extras
+    with_disk data
+    with_disk backup
+    start_vm r1 bios virtio-scsi virtio off "$WORK/d3.qcow2" || { record r1 FAIL - "qemu did not start"; return 1; }
+    local secs status out sum problems=()
+    secs=$(boot_up r1 "$REBOOT_TIMEOUT") || return 1
+    health_done 1500 || problems+=("kamerplanter-update-health.service still runs after 1500s, or its state cannot be read")
+    status=$(guest /usr/libexec/kamerplanter/disks status 2>&1)
+    echo "$status" >"$OUT/r1.status.txt"
+    grep -q '^backup disk: kp-backup, UUID .*, mounted at /var/mnt/kamerplanter-backup' <<<"$status" ||
+        problems+=("the backup disk of d8 is not mounted (see r1.status.txt)")
+    grep -qxF "recovery: $RECOVERY_NOTICE" <<<"$status" || problems+=("disks status lacks the notice (see r1.status.txt)")
+    guest 'kamerplanter-update status' 2>&1 | grep -qxF "Recovery:       $RECOVERY_NOTICE" ||
+        problems+=("kamerplanter-update status lacks the notice")
+    out=$(guest 'kamerplanter-update status --json | jq -c .recovery' 2>&1)
+    [ "$out" = '{"passphrase":false,"set":null,"copies":[],"exported":null,"problem":null}' ] ||
+        problems+=("kamerplanter-update status --json says $out about the recovery")
+    guest "grep -qxF '  recovery: no passphrase set (see: disks recovery set)' /run/issue.d/50-kamerplanter.issue" ||
+        problems+=("the console message lacks the notice")
+    guest "! test -e $RECOVERY_RECORD && ! test -e /var/mnt/kamerplanter-backup/recovery && ! test -e $MNT/recovery" ||
+        problems+=("a recovery record or a recovery directory exists before a passphrase is set")
+    # Set, with the passphrase as a line on stdin (no terminal).
+    out=$(printf '%s\n' "$RECOVERY_PASSPHRASE" | guest '/usr/libexec/kamerplanter/disks recovery set 2>&1; echo "rc=$?"')
+    echo "$out" >"$OUT/r1-set.status.txt"
+    grep -qx 'rc=0' <<<"$out" || problems+=("disks recovery set failed (see r1-set.status.txt)")
+    ! grep -qF "$RECOVERY_PASSPHRASE" <<<"$out" || problems+=("disks recovery set printed the passphrase")
+    [ "$(guest "stat -c '%U %a' $RECOVERY_RECORD" 2>&1)" = "root 600" ] || problems+=("$RECOVERY_RECORD is not root's with mode 0600")
+    guest "grep -q '^SCHEME=age-wrapped-1\$' $RECOVERY_RECORD && ! grep -q AGE-SECRET-KEY $RECOVERY_RECORD" ||
+        problems+=("$RECOVERY_RECORD names another scheme, or holds an identity")
+    ! passphrase_in "$RECOVERY_RECORD" || problems+=("$RECOVERY_RECORD holds the passphrase")
+    ! passphrase_in /var/lib/kamerplanter/disks/log.jsonl || problems+=("the log of the disks holds the passphrase")
+    ! passphrase_in journal || problems+=("the journal holds the passphrase")
+    recovery_opens "$RECOVERY_PASSPHRASE" || problems+=("the wrapped identity does not open with the passphrase to the public key recorded")
+    ! recovery_opens "another passphrase 5678" || problems+=("the wrapped identity opens with another passphrase")
+    status=$(guest /usr/libexec/kamerplanter/disks status 2>&1)
+    echo "$status" >"$OUT/r1-after.status.txt"
+    grep -qx 'recovery: passphrase set on [0-9T:Z-]*' <<<"$status" || problems+=("disks status does not say the passphrase is set (see r1-after.status.txt)")
+    [ "$(guest 'kamerplanter-update status --json | jq -r .recovery.passphrase' 2>&1)" = true ] ||
+        problems+=("kamerplanter-update status --json does not say the passphrase is set")
+    ! guest "grep -q '^  recovery:' /run/issue.d/50-kamerplanter.issue" || problems+=("the console message still names the recovery")
+    # A second set changes nothing.
+    sum=$(guest "sha256sum <$RECOVERY_RECORD")
+    out=$(printf '%s\n' "another passphrase 5678" | guest '/usr/libexec/kamerplanter/disks recovery set 2>&1; echo "rc=$?"')
+    echo "$out" >>"$OUT/r1-set.status.txt"
+    { grep -qx 'rc=1' <<<"$out" && grep -qF 'a recovery passphrase is set already' <<<"$out"; } ||
+        problems+=("a second disks recovery set was not refused (see r1-set.status.txt)")
+    [ "$(guest "sha256sum <$RECOVERY_RECORD")" = "$sum" ] || problems+=("the refused second set changed $RECOVERY_RECORD")
+    guest "! test -e /var/mnt/kamerplanter-backup/recovery && ! test -e $MNT/recovery" || problems+=("a recovery directory was written")
+    wait_up 120 >/dev/null || problems+=("the services did not keep running")
+    if [ ${#problems[@]} -gt 0 ]; then
+        fail r1 "$(IFS=';'; echo "${problems[*]}")"
+        return 1
+    fi
+    record r1 PASS "${secs}s" "without a recovery passphrase the notice in disks status, kamerplanter-update status (text, JSON) and on the console; disks recovery set from stdin: record root 0600 without passphrase or identity, opens with the passphrase only, passphrase not in the journal, notice gone, a second set refused"
+    stop_vm
+}
+
 # --- switching the data disk to another disk (E17, E18) --------------------
 
 # The fields of the switch record and the records it changes, as the disk
@@ -1344,7 +1437,7 @@ step_system_older() {
 kill_vm 2>/dev/null
 : >"$RESULTS"
 steps=("$@")
-[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup retire
+[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup recovery retire
     switch fallback reuse refuse older system system-older)
 for step in "${steps[@]}"; do
     # Only first-reuse, move, refuse and system-older continue on the VM a

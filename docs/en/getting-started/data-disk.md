@@ -3,7 +3,7 @@ title: Data disk and backup disk
 audience: [self-hoster]
 content_mode: explanation
 track: user-docs
-last_updated: 2026-11-15
+last_updated: 2026-12-06
 ---
 
 # Data disk and backup disk
@@ -19,7 +19,7 @@ With a data disk, the system and your data have separate lives: you can reinstal
 
 | Disk | Holds |
 |---|---|
-| System disk | The operating system; the update record and its state in `/var/lib/kamerplanter/update/`; the disk records and the stored keys in `/var/lib/kamerplanter/disks/` |
+| System disk | The operating system; the update record and its state in `/var/lib/kamerplanter/update/`; the disk records and the stored keys in `/var/lib/kamerplanter/disks/`; once you set a [recovery passphrase](#recovering-after-a-lost-data-disk), its record `recovery.env` there: the public key and the private key locked with the passphrase, never the passphrase itself |
 | Data disk `kp-data` | `/etc/kamerplanter/` (your file `kamerplanter.env` and `secrets.env`); the records in `/var/lib/kamerplanter/pinned/`; the ArangoDB and Valkey volumes; the release marker; after a move, the file `move-id`; pre-update backups when no backup disk takes them |
 | Backup disk `kp-backup` | Pre-update backups |
 
@@ -101,7 +101,10 @@ data disk: kp-data, UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10, mounted at /var/m
   /var/lib/containers/storage/volumes/arangodb_data: on the disk (volumes/arangodb_data)
   /var/lib/containers/storage/volumes/valkey_data: on the disk (volumes/valkey_data)
 backup disk: not set up
+recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
 ```
+
+The last line says whether a [recovery passphrase](#recovering-after-a-lost-data-disk) is set. Once it is, it reads `recovery: passphrase set on` and the time.
 
 After a [switch to another disk](#switching-the-data-disk), the data disk's entry also shows the state of the switch, its move ID, and each former disk:
 
@@ -113,7 +116,7 @@ After a [switch to another disk](#switching-the-data-disk), the data disk's entr
 
 A former disk whose label could not be written yet, because it was not attached, is marked `its label is written once it is attached`.
 
-`kamerplanter-update status` shows the data disk and its release marker, the state of a move or of a switch with the former disks (`dataDiskSwitch` in `--json`), and where each pre-update backup is. Every set-up, key operation, and step of a move or a switch is also recorded in `/var/lib/kamerplanter/disks/log.jsonl`. To recognise a disk on another machine, look for its label:
+`kamerplanter-update status` shows the data disk and its release marker, the state of a move or of a switch with the former disks (`dataDiskSwitch` in `--json`), where each pre-update backup is, and the same line about the recovery passphrase (`Recovery:`, `recovery` in `--json`). Every set-up, key operation, and step of a move or a switch is also recorded in `/var/lib/kamerplanter/disks/log.jsonl`. To recognise a disk on another machine, look for its label:
 
 ```bash
 lsblk -o NAME,SIZE,FSTYPE,LABEL
@@ -222,6 +225,43 @@ attach it (file system UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10), then run: sys
 `kamerplanter-update status` reports the data disk as not in place. Plug the disk back in, then run `systemctl restart kamerplanter.target`, or reboot.
 
 A missing backup disk stops nothing: the pre-update backup goes to the next location.
+
+## Recovering after a lost data disk
+
+A data disk can fail or get lost. What it holds goes with it: your file `kamerplanter.env`, the generated secrets in `secrets.env`, and the records in `/var/lib/kamerplanter/pinned/`. The backup disk holds only the database copies taken before updates, and a database restored without its secrets is of little use: its encrypted fields stay unreadable. So today an appliance whose data disk is lost can't be brought back as it was.
+
+A **recovery passphrase** is the first step towards changing that. It's the one secret that the appliance never keeps, and that a recovery needs. This release lets you set it; copies of the configuration and secrets locked with it, and recovering from them, aren't part of this release. Full recovery is planned for later releases. Until a passphrase is set, `disks status` and `kamerplanter-update status` show:
+
+```text
+recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
+```
+
+and the console shows `recovery: no passphrase set (see: disks recovery set)` above the login prompt.
+
+Nothing else depends on it: without a passphrase the appliance runs, checks, and updates exactly as before.
+
+### Setting the recovery passphrase
+
+As root, on the console or over SSH:
+
+```bash
+/usr/libexec/kamerplanter/disks recovery set
+```
+
+The command asks for the passphrase twice, without showing it. It needs at least 12 and at most 1024 characters and no control characters; use a long phrase of several words. Without a terminal, for example from a script, the command reads the passphrase as the first line of its standard input instead. Never put it on a command line or into an environment variable, where other programs and the shell history can read it; the command takes it from neither.
+
+The appliance then creates a new key pair and locks the private key with your passphrase, in the standard format of the tool [age](https://age-encryption.org), so that `age -d` on any machine opens it with the passphrase alone. Before it keeps anything, it checks that the passphrase opens the key again and that the key matches. It keeps the public key and the locked private key in `/var/lib/kamerplanter/disks/recovery.env` on the system disk, readable by root only, and never the passphrase or the unlocked key. Locking and checking take a few seconds and about 256 MiB of memory.
+
+The passphrase can't be changed in this release: a second `disks recovery set` is refused and changes nothing.
+
+### What to keep, and what is lost without it
+
+Keep these off the appliance, for example in a password manager:
+
+- **The recovery passphrase.** The appliance doesn't store it, and nobody can reset it. If you forget it, nothing locked with it can be opened again, and the appliance is in the same position as without a passphrase.
+- **The key of an encrypted backup disk**, if you [encrypted](#encryption) one. The appliance keeps that key on the system disk; on new hardware the backup disk only opens with your own copy of it.
+
+Without a recovery passphrase, or without these copies, a lost data disk takes the configuration, the secrets, and the pins with it. You keep only what the backup disk holds, the database copies taken before updates, and their encrypted fields can't be read without the secrets.
 
 ## An older release on a newer data disk
 

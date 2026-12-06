@@ -3,7 +3,7 @@ title: Datenträger und Sicherungs-Datenträger
 audience: [self-hoster]
 content_mode: explanation
 track: user-docs
-last_updated: 2026-11-15
+last_updated: 2026-12-06
 ---
 
 # Datenträger und Sicherungs-Datenträger
@@ -19,7 +19,7 @@ Mit einem Datenträger haben System und Daten getrennte Lebenszyklen: Du kannst 
 
 | Platte | Enthält |
 |---|---|
-| Systemplatte | Das Betriebssystem; das Update-Protokoll und seinen Zustand in `/var/lib/kamerplanter/update/`; die Datenträger-Aufzeichnungen und die gespeicherten Schlüssel in `/var/lib/kamerplanter/disks/` |
+| Systemplatte | Das Betriebssystem; das Update-Protokoll und seinen Zustand in `/var/lib/kamerplanter/update/`; die Datenträger-Aufzeichnungen und die gespeicherten Schlüssel in `/var/lib/kamerplanter/disks/`; sobald du eine [Wiederherstellungs-Passphrase](#recovering-after-a-lost-data-disk) setzt, dort ihre Aufzeichnung `recovery.env`: der öffentliche Schlüssel und der mit der Passphrase verschlossene private Schlüssel, nie die Passphrase selbst |
 | Datenträger `kp-data` | `/etc/kamerplanter/` (deine Datei `kamerplanter.env` und `secrets.env`); die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`; die Volumes von ArangoDB und Valkey; die Release-Markierung; nach einem Umzug die Datei `move-id`; Datenbank-Kopien vor Updates, wenn kein Sicherungs-Datenträger sie aufnimmt |
 | Sicherungs-Datenträger `kp-backup` | Datenbank-Kopien vor Updates |
 
@@ -101,7 +101,10 @@ data disk: kp-data, UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10, mounted at /var/m
   /var/lib/containers/storage/volumes/arangodb_data: on the disk (volumes/arangodb_data)
   /var/lib/containers/storage/volumes/valkey_data: on the disk (volumes/valkey_data)
 backup disk: not set up
+recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
 ```
+
+Die letzte Zeile sagt, ob eine [Wiederherstellungs-Passphrase](#recovering-after-a-lost-data-disk) gesetzt ist. Ist sie es, lautet sie `recovery: passphrase set on` mit der Zeit.
 
 Nach einem [Wechsel auf eine andere Platte](#switching-the-data-disk) zeigt der Eintrag des Datenträgers auch den Stand des Wechsels, seine Umzugs-ID und jede ehemalige Platte:
 
@@ -113,7 +116,7 @@ Nach einem [Wechsel auf eine andere Platte](#switching-the-data-disk) zeigt der 
 
 Eine ehemalige Platte, deren Label noch nicht geschrieben werden konnte, weil sie nicht angeschlossen war, ist mit `its label is written once it is attached` vermerkt.
 
-`kamerplanter-update status` zeigt den Datenträger und seine Release-Markierung, den Stand eines Umzugs oder eines Wechsels mit den ehemaligen Platten (`dataDiskSwitch` in `--json`) und wo jede Datenbank-Kopie vor einem Update liegt. Jede Einrichtung, jeder Schritt mit einem Schlüssel und jeder Schritt eines Umzugs oder Wechsels wird außerdem in `/var/lib/kamerplanter/disks/log.jsonl` festgehalten. Um eine Platte an einer anderen Maschine wiederzuerkennen, sieh nach ihrem Label:
+`kamerplanter-update status` zeigt den Datenträger und seine Release-Markierung, den Stand eines Umzugs oder eines Wechsels mit den ehemaligen Platten (`dataDiskSwitch` in `--json`), wo jede Datenbank-Kopie vor einem Update liegt, und dieselbe Zeile zur Wiederherstellungs-Passphrase (`Recovery:`, `recovery` in `--json`). Jede Einrichtung, jeder Schritt mit einem Schlüssel und jeder Schritt eines Umzugs oder Wechsels wird außerdem in `/var/lib/kamerplanter/disks/log.jsonl` festgehalten. Um eine Platte an einer anderen Maschine wiederzuerkennen, sieh nach ihrem Label:
 
 ```bash
 lsblk -o NAME,SIZE,FSTYPE,LABEL
@@ -222,6 +225,43 @@ attach it (file system UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10), then run: sys
 `kamerplanter-update status` meldet den Datenträger als nicht eingehängt (`not in place`). Stecke die Platte wieder an und führe dann `systemctl restart kamerplanter.target` aus, oder starte neu.
 
 Ein fehlender Sicherungs-Datenträger hält nichts an: Die Datenbank-Kopie vor einem Update geht an den nächsten Ort.
+
+## Nach einem verlorenen Datenträger wiederherstellen { #recovering-after-a-lost-data-disk }
+
+Ein Datenträger kann ausfallen oder verloren gehen. Was er hält, geht mit ihm: deine Datei `kamerplanter.env`, die erzeugten Secrets in `secrets.env` und die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`. Der Sicherungs-Datenträger hält nur die Datenbank-Kopien vor Updates, und eine Datenbank, die ohne ihre Secrets zurückgespielt wird, nützt wenig: Ihre verschlüsselten Felder bleiben unlesbar. Eine Appliance, deren Datenträger verloren ist, lässt sich heute daher nicht wieder so herstellen, wie sie war.
+
+Eine **Wiederherstellungs-Passphrase** ist der erste Schritt, das zu ändern. Sie ist das eine Secret, das die Appliance nie aufbewahrt und das eine Wiederherstellung braucht. Dieses Release lässt dich sie setzen; Kopien der Konfiguration und der Secrets, die mit ihr verschlossen sind, und die Wiederherstellung daraus gehören nicht zu diesem Release. Die vollständige Wiederherstellung ist für spätere Releases geplant. Solange keine Passphrase gesetzt ist, zeigen `disks status` und `kamerplanter-update status`:
+
+```text
+recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
+```
+
+und die Konsole zeigt `recovery: no passphrase set (see: disks recovery set)` über der Anmeldung.
+
+Sonst hängt nichts davon ab: Ohne Passphrase läuft, prüft und aktualisiert sich die Appliance genau wie bisher.
+
+### Die Wiederherstellungs-Passphrase setzen
+
+Als root, auf der Konsole oder über SSH:
+
+```bash
+/usr/libexec/kamerplanter/disks recovery set
+```
+
+Der Befehl fragt zweimal nach der Passphrase, ohne sie anzuzeigen. Sie braucht mindestens 12 und höchstens 1024 Zeichen und keine Steuerzeichen; nimm einen langen Satz aus mehreren Wörtern. Ohne Terminal, etwa aus einem Skript, liest der Befehl die Passphrase stattdessen als erste Zeile seiner Standardeingabe. Schreibe sie nie in eine Befehlszeile oder in eine Umgebungsvariable, wo andere Programme und die Shell-History sie lesen können; der Befehl nimmt sie aus keinem von beiden.
+
+Die Appliance erzeugt dann ein neues Schlüsselpaar und verschließt den privaten Schlüssel mit deiner Passphrase, im Standardformat des Werkzeugs [age](https://age-encryption.org), sodass `age -d` auf jeder Maschine ihn allein mit der Passphrase öffnet. Bevor sie etwas aufbewahrt, prüft sie, dass die Passphrase den Schlüssel wieder öffnet und dass der Schlüssel passt. Sie bewahrt den öffentlichen Schlüssel und den verschlossenen privaten Schlüssel in `/var/lib/kamerplanter/disks/recovery.env` auf der Systemplatte auf, nur für root lesbar, und nie die Passphrase oder den geöffneten Schlüssel. Verschließen und Prüfen dauern ein paar Sekunden und brauchen etwa 256 MiB Arbeitsspeicher.
+
+Die Passphrase lässt sich in diesem Release nicht ändern: Ein zweites `disks recovery set` wird abgelehnt und ändert nichts.
+
+### Was du aufbewahrst, und was ohne es verloren ist
+
+Bewahre dies außerhalb der Appliance auf, etwa in einem Passwort-Manager:
+
+- **Die Wiederherstellungs-Passphrase.** Die Appliance speichert sie nicht, und niemand kann sie zurücksetzen. Vergisst du sie, lässt sich nichts mehr öffnen, was mit ihr verschlossen ist, und die Appliance steht da wie ohne Passphrase.
+- **Den Schlüssel eines verschlüsselten Sicherungs-Datenträgers**, falls du einen [verschlüsselt](#encryption) hast. Die Appliance bewahrt diesen Schlüssel auf der Systemplatte auf; auf neuer Hardware öffnet sich der Sicherungs-Datenträger nur mit deiner eigenen Kopie davon.
+
+Ohne Wiederherstellungs-Passphrase oder ohne diese Kopien nimmt ein verlorener Datenträger die Konfiguration, die Secrets und die Aufzeichnungen mit. Dir bleibt nur, was der Sicherungs-Datenträger hält, die Datenbank-Kopien vor Updates, und deren verschlüsselte Felder lassen sich ohne die Secrets nicht lesen.
 
 ## Ein älteres Release auf einem neueren Datenträger
 

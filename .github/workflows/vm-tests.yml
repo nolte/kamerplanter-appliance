@@ -687,7 +687,9 @@ jobs:
   # disks but not the switch (the variant pre-switch, its scripts fetched
   # below) on the disks the switch left. system switches the data disk of
   # data back onto the system disk (d13), then runs the scripts of that
-  # release on what the switch left there (d16-system). A chain stays within
+  # release on what the switch left there (d16-system). recovery sets the
+  # recovery passphrase (r1, #232) on the appliance of backup, after the
+  # notice its absence shows. A chain stays within
   # the job's 120 minutes: the switch chain waits out one health check of 4
   # minutes (d11).
   data-disk:
@@ -730,6 +732,11 @@ jobs:
           - name: back onto the system disk
             id: system
             steps: build none data system system-older
+            dev-disk: false
+          # The recovery passphrase (#232): r1 on the appliance of d8.
+          - name: recovery
+            id: recovery
+            steps: build none data replace backup recovery
             dev-disk: false
     steps:
       # The consent again, right after the build (#180); the comment above

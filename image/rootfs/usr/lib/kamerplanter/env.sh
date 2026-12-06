@@ -18,7 +18,8 @@
 # update being checked (pending_record), and holds the release comparison and
 # the release marker of the data disk (release_version below), and the
 # locations of the pre-update backup with the decisions about them
-# (backup_locations below).
+# (backup_locations below), and the record of the recovery passphrase with
+# the age calls around it (recovery_record below).
 declare -A cfg cfg_from
 cfg_invalid=()
 cfg_ignored=()
@@ -938,4 +939,159 @@ restore_problem() {
     esac
     [ -n "$3" ] && [ "${3,,}" = "${4,,}" ] ||
         echo "it is on $where with the identity ${3:-unknown}, but the disk set up there now is ${4:-unknown}"
+}
+
+# The recovery passphrase (spec/distribution-requirements/ E19,
+# project/requirements/data-disk-recovery.md R1, R2). `disks recovery set`
+# (/usr/libexec/kamerplanter/disks) generates a random age identity (a key
+# pair) and wraps its private half with the passphrase in age's own
+# passphrase format (a scrypt recipient, the standard age v1 file), so that
+# stock age opens it with the passphrase alone (age -d). Kept on the system
+# disk, root only, in recovery_record: SCHEME (recovery_scheme), RECIPIENT
+# (the public key, which no status shows), WRAPPED (the wrapped identity, the
+# age file in base64 on one line), SET (when) and GENERATION. Never the
+# passphrase, never the identity unwrapped.
+#
+# age reads a passphrase only from its terminal, so age_passphrase below runs
+# it on a pseudo-terminal of its own (age-passphrase.py beside this file),
+# with the passphrase as the first line of its standard input. The passphrase
+# travels from the shell only through printf, a builtin, into a pipe, and the
+# unwrapped identity only through pipes and /dev/fd: neither is ever written
+# to a file, passed as an argument of a command, put in the environment, or
+# printed. age's scrypt takes about 256 MiB of memory and a second or so,
+# each time the identity is wrapped or unwrapped.
+#
+# While no record is there, the statuses and the console say so
+# (recovery_notice), and nothing else depends on it (R2).
+recovery_record=/var/lib/kamerplanter/disks/recovery.env
+recovery_scheme=age-wrapped-1
+age_passphrase_helper=/usr/lib/kamerplanter/age-passphrase.py
+recovery_passphrase_min=12
+recovery_passphrase_max=1024
+recovery_notice='no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)'
+
+# recovery_passphrase_problem PASSPHRASE [AGAIN]: why PASSPHRASE is not taken
+# as a recovery passphrase; empty when it is. AGAIN, when given, is the
+# second entry, which must be the same. A control character is refused: the
+# terminal age reads it from would take it for an edit or a signal. Never
+# names the passphrase.
+recovery_passphrase_problem() {
+    if [[ $1 == *[[:cntrl:]]* ]]; then
+        echo "it holds a control character"
+    elif [ "${#1}" -lt "$recovery_passphrase_min" ]; then
+        echo "it is shorter than $recovery_passphrase_min characters"
+    elif [ "${#1}" -gt "$recovery_passphrase_max" ]; then
+        echo "it is longer than $recovery_passphrase_max characters"
+    elif [ $# -ge 2 ] && [ "$1" != "$2" ]; then
+        echo "the two entries differ"
+    fi
+}
+
+# recovery_read_passphrase NAME: reads a new recovery passphrase into the
+# variable NAME. On a terminal it asks twice, without echo; without one it
+# reads one line from standard input (a trailing CR dropped), as a script or
+# a test hands it over. Never from an argument, the environment or a file
+# named on a command line. Fails, with the reason on stderr, when there is
+# none or recovery_passphrase_problem refuses it.
+recovery_read_passphrase() {
+    local entry='' entry_again='' why
+    if [ -t 0 ]; then
+        IFS= read -rs -p "Recovery passphrase (at least $recovery_passphrase_min characters): " entry || true
+        echo >&2
+        why=$(recovery_passphrase_problem "$entry")
+        if [ -z "$why" ]; then
+            IFS= read -rs -p "The same passphrase again: " entry_again || true
+            echo >&2
+            why=$(recovery_passphrase_problem "$entry" "$entry_again")
+        fi
+    else
+        if ! IFS= read -r entry && [ -z "$entry" ]; then
+            echo "no passphrase on standard input; nothing is changed" >&2
+            return 1
+        fi
+        entry=${entry%$'\r'}
+        why=$(recovery_passphrase_problem "$entry")
+    fi
+    if [ -n "$why" ]; then
+        echo "the passphrase is not taken: $why; nothing is changed" >&2
+        return 1
+    fi
+    printf -v "$1" '%s' "$entry"
+}
+
+# age_passphrase ARGS...: age ARGS with the passphrase as the first line of
+# standard input; the rest of standard input is age's input. age asks for
+# the passphrase on a pseudo-terminal, where the helper types it.
+age_passphrase() { python3 -I "$age_passphrase_helper" age "$@"; }
+
+# recovery_recipient_ok VALUE: whether VALUE is an age public key (X25519:
+# age1 and 58 characters of Bech32).
+recovery_recipient_ok() { [[ $1 =~ ^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$ ]]; }
+
+# recovery_wrap PASSPHRASE: prints a new random age identity wrapped with
+# PASSPHRASE: the age file (scrypt recipient) in base64 on one line. The
+# identity goes from age-keygen into the pipe to age only.
+recovery_wrap() {
+    { printf '%s\n' "$1"; age-keygen 2>/dev/null; } | age_passphrase -p | base64 -w0
+}
+
+# recovery_unwrap PASSPHRASE WRAPPED: writes the identity that WRAPPED
+# (recovery_wrap) holds to stdout, which must be a pipe or /dev/fd; fails
+# when PASSPHRASE does not open it.
+recovery_unwrap() {
+    { printf '%s\n' "$1"; printf '%s' "$2" | base64 -d; } | age_passphrase -d
+}
+
+# recovery_recipient PASSPHRASE WRAPPED: prints the public key of the
+# identity WRAPPED holds; fails when PASSPHRASE does not open it, or what it
+# holds is no age identity. age-keygen's messages are dropped: one about what
+# it was given might quote it.
+recovery_recipient() {
+    local recipient
+    recipient=$(recovery_unwrap "$1" "$2" | age-keygen -y 2>/dev/null) || return 1
+    recovery_recipient_ok "$recipient" || return 1
+    printf '%s' "$recipient"
+}
+
+# recovery_round_trip PASSPHRASE WRAPPED RECIPIENT: whether a random test
+# message encrypted to RECIPIENT decrypts with the identity WRAPPED holds,
+# unwrapped with PASSPHRASE into a pipe that age reads as its identity file.
+recovery_round_trip() {
+    local probe back
+    probe=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n') && [ -n "$probe" ] || return 1
+    back=$(printf '%s' "$probe" | age -r "$3" | age -d -i <(recovery_unwrap "$1" "$2" 2>/dev/null) 2>/dev/null) || return 1
+    [ "$back" = "$probe" ]
+}
+
+# recovery_record_problem FILE: why the recovery record FILE cannot be used;
+# empty when it can. Reads the record only; never shows a value of it.
+recovery_record_problem() {
+    if [ -L "$1" ] || [ ! -f "$1" ]; then
+        echo "$1 is not a regular file"
+    elif [ ! -r "$1" ]; then
+        echo "$1 cannot be read"
+    elif [ "$(record_field SCHEME "$1")" != "$recovery_scheme" ]; then
+        echo "$1 names no scheme this release knows"
+    elif ! recovery_recipient_ok "$(record_field RECIPIENT "$1")"; then
+        echo "$1 holds no public key"
+    elif ! [[ $(record_field WRAPPED "$1") =~ ^[A-Za-z0-9+/]+={0,2}$ ]]; then
+        echo "$1 holds no wrapped key"
+    fi
+}
+
+# recovery_status: what `disks status` and `kamerplanter-update status` say
+# about the recovery passphrase, after "recovery: ": recovery_notice while
+# no record is there, when it was set, or why the record cannot be used.
+recovery_status() {
+    local problem
+    if [ ! -e "$recovery_record" ] && [ ! -L "$recovery_record" ]; then
+        printf '%s' "$recovery_notice"
+        return 0
+    fi
+    problem=$(recovery_record_problem "$recovery_record")
+    if [ -n "$problem" ]; then
+        printf 'the recovery record cannot be used: %s' "$problem"
+    else
+        printf 'passphrase set on %s' "$(record_field SET "$recovery_record")"
+    fi
 }
