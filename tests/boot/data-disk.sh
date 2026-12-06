@@ -93,7 +93,22 @@ attach() {
         "device_add virtio-blk-pci,drive=h$1,id=hdev$1,serial=${SERIAL[$1]}"
 }
 
-fail() { diagnose "$1"; record "$1" FAIL - "$2"; }
+# fail NAME TEXT: records the failure with what explains it: the diagnosis of
+# run.sh, and the journal of the disk service and the update units with the
+# records of the disks (NAME-disks.diagnose.txt, a name the artifact of
+# vm-tests.yml takes), which say why a move or a switch stopped where it did.
+fail() {
+    diagnose "$1"
+    {
+        echo "== disk service and update units, this boot"
+        guest "journalctl -b --no-pager -o short-precise -u kamerplanter-data-disk.service \
+            -u kamerplanter-update-guard.service -u kamerplanter-update-health.service | tail -n 300"
+        echo "== records"
+        guest 'cd /var/lib/kamerplanter/disks 2>/dev/null && for f in switch.env move.env data.env naming.env former-disks move-targets; do
+            if [ -e "$f" ]; then echo "-- $f"; cat -- "$f"; fi; done; echo "-- log.jsonl"; tail -n 40 log.jsonl 2>/dev/null; true'
+    } >"$OUT/$1-disks.diagnose.txt" 2>&1
+    record "$1" FAIL - "$2"
+}
 
 # boot_up NAME TIMEOUT: prints the seconds until web UI and API answer.
 boot_up() {
@@ -869,12 +884,32 @@ wait_switch() {
     done
     echo "$state"
 }
-# switch_to ROLE NAME [ARG...]: disks move data onto the disk of ROLE, the
-# output in NAME.switch-log.txt; prints the exit status.
+# health_done SECONDS: waits until no health check runs. On every boot
+# kamerplanter-update-health.service checks the services (it raises the
+# marker, or decides a move or a switch) and may still run when the web UI
+# and the API answer; a switch is refused while it runs (R2 of
+# project/requirements/data-disk-switch.md). Fails when it still runs after
+# SECONDS, or its state cannot be read.
+health_done() {
+    local state waited=0
+    while true; do
+        state=$(guest 'systemctl show -P ActiveState kamerplanter-update-health.service') || state=unread
+        case $state in active | activating | deactivating | reloading | unread) ;; *) return 0 ;; esac
+        ((waited < $1)) || return 1
+        sleep 10
+        waited=$((waited + 10))
+    done
+}
+# switch_to ROLE NAME [ARG...]: disks move data onto the disk of ROLE once no
+# health check runs, the output in NAME.switch-log.txt; prints the exit
+# status.
 switch_to() {
     local role=$1 name=$2
     shift 2
-    guest "/usr/libexec/kamerplanter/disks move data $(by_id "$role") $* </dev/null 2>&1; echo rc=\$?" >"$OUT/$name.switch-log.txt" 2>&1
+    {
+        health_done 1500 || echo "(the test: kamerplanter-update-health.service still runs after 1500s, or its state cannot be read)"
+        guest "/usr/libexec/kamerplanter/disks move data $(by_id "$role") $* </dev/null 2>&1; echo rc=\$?"
+    } >"$OUT/$name.switch-log.txt" 2>&1
     sed -n 's/^rc=//p' "$OUT/$name.switch-log.txt" | tail -n1
 }
 # with_disks ROLE...: the disks of ROLE that exist, attached at the next start.
@@ -975,8 +1010,15 @@ step_fallback() {
     local secs start=$SECONDS rc state problems=() from
     secs=$(boot_up d11 "$REBOOT_TIMEOUT") || return 1
     from=$(data_uuid)
+    # The boot's own health check ends on the services as they are, before
+    # one of them is stopped.
+    health_done 1500 || { fail d11 "the health check of the boot still runs after 1500s"; return 1; }
+    # Stopped before it is masked: a unit masked while it runs keeps running
+    # without the dependencies of its unit file, so the restart of the disk
+    # service would not stop it, and the copy is refused while it runs.
     guest "echo UPDATE_HEALTH_TIMEOUT=4 >>/etc/kamerplanter/kamerplanter.env &&
-        systemctl mask --runtime kamerplanter-celery-beat.service" >"$OUT/d11.mask.txt" 2>&1 ||
+        systemctl mask --runtime --now kamerplanter-celery-beat.service &&
+        ! systemctl is-active -q kamerplanter-celery-beat.service" >"$OUT/d11.mask.txt" 2>&1 ||
         { fail d11 "the health check could not be shortened or the service masked"; return 1; }
     rc=$(switch_to fall d11)
     state=$(wait_switch failed 1200)
@@ -1120,7 +1162,10 @@ step_older() {
     start_vm d16-switch bios virtio-scsi virtio off "$WORK/d2.qcow2" || { record d16 FAIL - "qemu did not start"; return 1; }
     local secs start=$SECONDS rc state from_serial from_role role problems=()
     boot_up d16 "$REBOOT_TIMEOUT" >/dev/null || return 1
-    from_serial=$(guest "sed -n 's|^DATA_DISK=/dev/disk/by-id/virtio-||p' /var/lib/kamerplanter/disks/naming.env")
+    # The disk mounted, by its serial: naming.env exists only once a disk was
+    # named by `disks name` or a switch; d2 named its disk by a credential.
+    from_serial=$(guest "d=\$(findmnt -rnvo SOURCE -M $MNT | head -n1); [ -n \"\$d\" ] || exit 0
+        for l in /dev/disk/by-id/virtio-*; do [ \"\$(readlink -f \"\$l\")\" != \"\$d\" ] || echo \"\${l#/dev/disk/by-id/virtio-}\"; done | head -n1")
     from_role=''
     for role in "${!SERIAL[@]}"; do [ "${SERIAL[$role]}" != "$from_serial" ] || from_role=$role; done
     [ -n "$from_role" ] || { fail d16 "the data disk in use ($from_serial) is none of this script's disks"; return 1; }
