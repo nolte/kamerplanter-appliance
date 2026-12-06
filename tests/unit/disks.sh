@@ -419,6 +419,10 @@ expect "not_local: a device built on a network block device" "nbd0 is a network 
     "$(with_devices not_local $'kp-dm \nnbd0 ')"
 expect "not_local: devices that cannot be listed are not taken for a local disk" \
     "the devices /dev/kp-disk is built on cannot be listed|0" "$(with_devices not_local "")"
+# kept reads its listing before it looks for a label (#215): one that fails
+# is not taken for a disk without kp-data or kp-backup.
+expect "kept: a disk and its partition without either label" "|0" "$(with_devices kept "$on_disk")"
+expect "kept: devices that cannot be listed are not taken for a disk without the labels" "|1" "$(with_devices kept "")"
 expect "system_device: a device built on the disk of the running system belongs to it" \
     "it is on /dev/kp-disk, the disk holding the running system|0" "$(with_devices system_device "$below")"
 expect "system_device: another whole disk does not" "|1" "$(with_devices system_device /dev/kp-other)"
@@ -682,9 +686,12 @@ expect "lock: a partition whose disk cannot be found stops the start" \
 # container is made under the lock as well, also in an empty container found
 # at the start (#112). Everything that reaches
 # the disk or the system is a function here that writes its step to
-# setup_calls; set_up itself, role_vars and disk_path_ok run as they ship.
+# setup_calls; set_up itself, role_vars, disk_path_ok and kept run as they
+# ship. tree lists /dev/sdb and its partition, counting its calls; with
+# kp_tree_fail=N its Nth call fails (#215): in_use lists first (call 1), kept
+# next (2), in_use again under the lock (3), then the forced wipe (4).
 setup_calls=$work/setup-calls
-set_up_order() {  # set_up_order ACTION [keyed]: the steps set_up takes for the decision ACTION (wipe, format or unlock) on /dev/sdb, comma-separated
+set_up_order() {  # set_up_order ACTION [keyed|forced-dir]: the steps set_up takes for the decision ACTION (wipe, format or unlock) on /dev/sdb, comma-separated
     : >"$setup_calls"
     (
         sb=$(mktemp -d "$work/setup.XXXXXX")
@@ -708,7 +715,18 @@ set_up_order() {  # set_up_order ACTION [keyed]: the steps set_up takes for the 
         not_local() { return 1; }
         system_device() { return 1; }
         mapping_on() { return 1; }
-        in_use() { step in_use; return 1; }
+        tree() {
+            local kp_n
+            kp_n=$(($(cat "$sb/tree-calls" 2>/dev/null || echo 0) + 1))
+            echo "$kp_n" >"$sb/tree-calls"
+            [ "$kp_n" != "${kp_tree_fail-}" ] || return 32
+            printf '/dev/sdb\n/dev/sdb1\n'
+        }
+        in_use() {
+            step in_use
+            tree "$1" >/dev/null || { echo "the devices on $1 cannot be listed"; return 0; }
+            return 1
+        }
         probe() {
             case $1/$(cat "$setup_state" 2>/dev/null) in
                 /dev/mapper/*/luks) fs_type='' fs_label='' fs_uuid='' ;;
@@ -717,13 +735,11 @@ set_up_order() {  # set_up_order ACTION [keyed]: the steps set_up takes for the 
                 *) fs_type=xfs fs_label='' fs_uuid=X ;;
             esac
         }
-        kept() { :; }
         signatures() { step signatures; echo xfs; }
         setup_action() { echo "$setup_decision"; }
         lock_disk() { step lock; }
         unlock_disk() { step unlock; }
         same_disk() { step "same_disk${5:+ $5}"; }
-        tree() { printf '/dev/sdb\n/dev/sdb1\n'; }
         wipefs() { step "wipefs ${!#}"; }
         cryptsetup() { step "cryptsetup $1"; echo luks >"$setup_state"; }
         open_disk() { step open; }
@@ -758,6 +774,19 @@ expect "set_up order: an empty container is looked into and formatted under the 
 expect "set_up order: a force that cannot be recorded (a directory in the record's place) stops before the wipe" \
     "settle,in_use,signatures,lock,same_disk named,in_use,signatures,die: /dev/disk/by-id/virtio-a (/dev/sdb) is not formatted: the forced format could not be recorded in SB/records/forced; nothing is written to it" \
     "$(set_up_order wipe forced-dir | sed "s|$work/setup\.[[:alnum:]]*|SB|g")"
+# kept and the forced wipe read their listing before they act on it (#215):
+# a listing that fails only there, after in_use listed the same disk, stops
+# set_up. Read through a process substitution, the failure went unseen: kept
+# saw no label, and the wipe left the devices it did not read.
+expect "set_up: a listing that fails only for kept stops set_up before the signatures are read" \
+    "settle,in_use,die: /dev/disk/by-id/virtio-a (/dev/sdb) is not used as data disk: the devices on it cannot be listed, so whether it carries kp-data or kp-backup is not known; nothing is written to it" \
+    "$(kp_tree_fail=2 set_up_order wipe)"
+expect "set_up: a listing that fails only for the forced wipe stops it before the force is recorded and before any write" \
+    "settle,in_use,signatures,lock,same_disk named,in_use,signatures,die: /dev/disk/by-id/virtio-a (/dev/sdb) is not formatted: the devices on it cannot be listed again under the lock; nothing is written to it" \
+    "$(kp_tree_fail=4 set_up_order wipe)"
+expect "set_up: a listing that fails only for in_use under the lock stops the format (unchanged)" \
+    "settle,in_use,signatures,lock,same_disk named,in_use,die: /dev/disk/by-id/virtio-a (/dev/sdb) is not formatted: the devices on /dev/sdb cannot be listed" \
+    "$(kp_tree_fail=3 set_up_order wipe)"
 
 # --- no key on the kernel command line (W5) ---
 cmd=$work/cmdline
