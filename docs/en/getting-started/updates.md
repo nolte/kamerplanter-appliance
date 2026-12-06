@@ -3,7 +3,7 @@ title: Updates and rollback
 audience: [self-hoster]
 content_mode: explanation
 track: user-docs
-last_updated: 2026-11-15
+last_updated: 2026-12-06
 ---
 
 # Updates and rollback
@@ -41,6 +41,7 @@ Running:        v0.2.0 (3f9a01c2d4e5)
 Staged:         none
 Previous:       v0.1.0 (8b1c7d0e2a6f)
 Next window:    Sat 2026-11-14 03:00:00 UTC
+Recovery:       passphrase set on 2026-11-12T18:20:05Z
 
 Recent events:
   2026-11-13T03:04:11Z  apply  reboot  activating v0.2.0
@@ -48,7 +49,7 @@ Recent events:
   2026-11-13T03:08:02Z  health  ok  v0.2.0 is healthy
 ```
 
-`kamerplanter-update status --json` prints the same as JSON. The console shows the running version, a staged update, and the next window above the login prompt.
+`kamerplanter-update status --json` prints the same as JSON. The line `Recovery:` says whether a [recovery passphrase](data-disk.md#recovering-after-a-lost-data-disk) is set. The console shows the running version, a staged update, and the next window above the login prompt, and a line while no recovery passphrase is set.
 
 ## Returning to the previous release yourself
 
