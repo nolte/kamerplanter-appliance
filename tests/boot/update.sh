@@ -319,27 +319,29 @@ step_manual() {
     fi
 }
 
-# A measurement for #99 (item 5), recorded whichever way it goes: an extended
-# attribute that the restore destination has on the root of a volume, and the
-# backup has not, set between the backup and the restore. copy_volumes
-# (kamerplanter-update) replaces a volume that is no mount point as a whole,
-# and copies into one that is, as a volume bound from a data disk, with
-# cp -a SRC/. DST/, which keeps an attribute the destination has; the full
-# checksum of the restored copy covers the attributes of the volume root.
-# This suite has no data disk, so the mount point is a bind mount of the
-# volume onto itself. The restore is replayed on the previous version that
-# u4 left running: the guard is stopped, which stops every container (they
-# require it), the pending record of the manual rollback is written again,
-# and the guard started, as on the boot after a rollback. u4-xattr-dir
-# (valkey_data, no mount point) and u4-xattr-mount (arangodb_data, a mount
-# point) PASS with what the restore did: accepted (rollback done) or refused,
-# with the guard's message, and whether the attribute is still there; each
-# row is also a notice on the run. A row FAILs only when the measurement
-# could not be made, and u4-xattr-cleanup when what it changed could not be
-# undone; the steps after u4 run all the same unless the cleanup failed. Each
-# replay that passes leaves its traces in the update state of the VM: one more
-# "rollback done" event, and the release of u4 once more in the list of
-# failed ones. Raw output: u4-xattr.update-log.txt.
+# #99 (item 5): an extended attribute that the restore destination has on
+# the root of a volume, and the backup has not, set between the backup and
+# the restore. copy_volumes (kamerplanter-update) replaces a volume that is
+# no mount point as a whole, and copies into one that is, as a volume bound
+# from a data disk, with cp -a SRC/. DST/, which keeps an attribute the
+# destination has; it then removes every attribute of the volume root that
+# the backup's has not (xattrs_like), since the full checksum of the
+# restored copy covers them. Before that fix the restore of the mount point
+# was refused (vm-tests run 47555795740). This suite has no data disk, so the
+# mount point is a bind mount of the volume onto itself. The restore is
+# replayed on the previous version that u4 left running: the guard is
+# stopped, which stops every container (they require it), the pending record
+# of the manual rollback is written again, and the guard started, as on the
+# boot after a rollback. u4-xattr-dir (valkey_data, no mount point) and
+# u4-xattr-mount (arangodb_data, a mount point) PASS when the restore was
+# accepted (rollback done) and the attribute is gone afterwards, and FAIL
+# when it was refused, the attribute was kept, or the case could not be
+# run; each row is also a notice on the run. u4-xattr-cleanup FAILs when
+# what a case changed could not be undone; the steps after u4 run all the
+# same unless the cleanup failed. Each replay that passes leaves its traces
+# in the update state of the VM: one more "rollback done" event, and the
+# release of u4 once more in the list of failed ones. Raw output:
+# u4-xattr.update-log.txt.
 XATTR=user.kamerplanter-test
 XATTR_LOG=/var/lib/kamerplanter/update/log.jsonl
 
@@ -359,27 +361,30 @@ xattr_replay() {
 }
 
 # xattr_case NAME DIR WHAT FROM TO RAW: sets the attribute on DIR, replays
-# the restore and records what it did. After a refusal it removes the
-# attribute and replays once more, so that the volumes hold the restored data
-# and the update state no pending record.
+# the restore and records whether it passed and removed the attribute. After
+# a refusal it removes the attribute and replays once more, so that the
+# volumes hold the restored data and the update state no pending record.
+# Fails when the case did not pass.
 xattr_case() {
-    local outcome kept text
+    local outcome kept text verdict=PASS
     guest "setfattr -n $XATTR -v 99 $2 && getfattr -d -m - $2" >>"$6" 2>&1 ||
         { record "$1" FAIL - "the attribute could not be set on $2"; return 1; }
     outcome=$(xattr_replay "$4" "$5" "$6") || { record "$1" FAIL - "the restore could not be replayed"; return 1; }
     [ -n "$outcome" ] || { record "$1" FAIL - "the replayed guard logged no rollback event (see u4-xattr.update-log.txt)"; return 1; }
     if guest "getfattr --only-values -n $XATTR $2" >/dev/null 2>&1; then kept=kept; else kept=gone; fi
-    text="measured (#99 item 5): $XATTR set on $2 ($3) between backup and restore; restore $outcome; attribute afterwards: $kept"
-    record "$1" PASS - "$text"
+    case $outcome:$kept in done:*:gone) ;; *) verdict=FAIL ;; esac
+    text="#99 item 5: $XATTR set on $2 ($3) between backup and restore; restore $outcome; attribute afterwards: $kept"
+    [ "$verdict" = PASS ] || text="expected the restore to pass and the attribute to be gone; $text"
+    record "$1" "$verdict" - "$text"
     # A workflow command: %, CR and LF in its message are escaped.
     text=${text//%/%25}
     text=${text//$'\r'/%0D}
     echo "::notice title=$1 (#99 item 5)::${text//$'\n'/%0A}"
-    case $outcome in done:*) return 0 ;; esac
+    case $outcome in done:*) [ "$verdict" = PASS ]; return ;; esac
     guest "setfattr -x $XATTR $2" >>"$6" 2>&1
     outcome=$(xattr_replay "$4" "$5" "$6")
     case $outcome in
-        done:*) return 0 ;;
+        done:*) return 1 ;;
         *)
             record u4-xattr-cleanup FAIL - "without the attribute on $2 the replayed restore did not pass either: ${outcome:-no rollback event}"
             return 1
@@ -419,9 +424,9 @@ restore_xattr() {
         return 1
     fi
     record u4-xattr-cleanup PASS - "attribute removed, bind mount undone, services back"
-    # A measurement that could not be made is a FAIL row; the steps after it
-    # still run, since the state is undone.
-    [ "$rc" = 0 ] || echo "u4-xattr: a measurement could not be made (see the FAIL row above)"
+    # A case that did not pass is a FAIL row; the steps after it still run,
+    # since the state is undone.
+    [ "$rc" = 0 ] || echo "u4-xattr: a case did not pass (see the FAIL row above)"
     return 0
 }
 

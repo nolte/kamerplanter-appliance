@@ -675,6 +675,50 @@ backup_checksums() (
     esac
 )
 
+# xattr_names PATH: the names of the extended attributes of PATH itself
+# (never of what a link points to), of every namespace that backup_checksums
+# full covers (getfattr -m -: user, security with the SELinux label, system
+# with the ACLs, trusted), one per line as getfattr escapes them, which is
+# how setfattr reads a name back. Fails when they cannot be read.
+xattr_names() {
+    local out line
+    out=$(LC_ALL=C getfattr -h --absolute-names -m - -- "$1") || return 1
+    while IFS= read -r line; do
+        case $line in '# file: '* | '') ;; *) printf '%s\n' "$line" ;; esac
+    done <<<"$out"
+}
+
+# xattrs_like SRC DST [NAME]...: removes from DST itself (not from what it
+# holds) every extended attribute whose name SRC itself does not carry, and
+# each NAME DST carries, in every namespace xattr_names lists (#99, item 5).
+# cp -a SRC/. DST/ copies the attributes of SRC onto DST but keeps those DST
+# has besides, and what it creates in DST inherits a default ACL of DST
+# (system.posix_acl_default) before it gets that of its source: run with
+# that NAME before the copy and without after it, DST then carries exactly
+# the attributes of SRC, as backup_checksums full counts them; a name both
+# carry keeps the value cp -a gave it. An SELinux label is removed only when
+# SRC has none, and the kernel may refuse that. Fails when a name cannot be
+# read or removed, or DST then carries other names than those of SRC
+# without the NAMEs.
+xattrs_like() (
+    set -o pipefail
+    src=$1 dst=$2
+    shift 2
+    want=$(xattr_names "$src") || exit 1
+    have=$(xattr_names "$dst") || exit 1
+    declare -A keep=()
+    while IFS= read -r name; do
+        [ -z "$name" ] || keep["$name"]=1
+    done <<<"$want"
+    for name in "$@"; do unset 'keep["$name"]'; done
+    while IFS= read -r name; do
+        [ -z "$name" ] || [ -n "${keep["$name"]+set}" ] || setfattr -h -x "$name" -- "$dst" || exit 1
+    done <<<"$have"
+    got=$(xattr_names "$dst" | LC_ALL=C sort) || exit 1
+    left=$(for name in "${!keep[@]}"; do printf '%s\n' "$name"; done | LC_ALL=C sort) || exit 1
+    [ "$got" = "$left" ]
+)
+
 # keep_days VALUE: the days a pre-update backup, and the system disk's copy of
 # data moved onto the data disk, are kept, from UPDATE_BACKUP_KEEP_DAYS: a
 # whole number of days, at least backup_keep_min. The user file lies on the
