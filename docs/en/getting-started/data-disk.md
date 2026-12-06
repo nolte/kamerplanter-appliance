@@ -237,7 +237,7 @@ A missing backup disk stops nothing: the pre-update backup goes to the next loca
 
 A data disk can fail or get lost. What it holds goes with it: your file `kamerplanter.env`, the generated secrets in `secrets.env`, and the records in `/var/lib/kamerplanter/pinned/`. The backup disk holds only the database copies taken before updates, and a database restored without its secrets is of little use: its encrypted fields stay unreadable. Without more, an appliance whose data disk is lost can't be brought back as it was.
 
-A **recovery passphrase** changes that. It's the one secret that the appliance never keeps, and that a recovery needs. Once it's set, the appliance keeps [copies of the configuration, the secrets, and the pins](#recovery-copies-on-the-backup-disk) on the backup disk, locked so that the passphrase alone opens them. A command that restores an appliance from them, and an export of a copy to keep off the appliance, are planned for later releases. Until a passphrase is set, `disks status` and `kamerplanter-update status` show:
+A **recovery passphrase** changes that. It's the one secret that the appliance never keeps, and that a recovery needs. Once it's set, the appliance keeps [copies of the configuration, the secrets, and the pins](#recovery-copies-on-the-backup-disk) on the backup disk, locked so that the passphrase alone opens them. Without a backup disk, or in addition to it, you can [export](#exporting-a-recovery-file) a file to keep off the appliance. A command that restores an appliance from them is planned for a later release. Until a passphrase is set, `disks status` and `kamerplanter-update status` show:
 
 ```text
 recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
@@ -259,7 +259,7 @@ The command asks for the passphrase twice, without showing it. It needs at least
 
 The appliance then creates a new key pair and locks the private key with your passphrase, in the standard format of the tool [age](https://age-encryption.org), so that `age -d` on any machine opens it with the passphrase alone. Before it keeps anything, it checks that the passphrase opens the key again and that the key matches. It keeps the public key and the locked private key in `/var/lib/kamerplanter/disks/recovery.env` on the system disk, readable by root only, and never the passphrase or the unlocked key. Locking and checking take a few seconds and about 256 MiB of memory.
 
-With a backup disk set up, the command then writes the first [recovery copy](#recovery-copies-on-the-backup-disk), `current.kpr`. Without one, or with an unencrypted backup disk beside an encrypted data disk, it says that no copy goes onto a backup disk and that one kept off the appliance is needed instead.
+With a backup disk set up, the command then writes the first [recovery copy](#recovery-copies-on-the-backup-disk), `current.kpr`. Without one, or with an unencrypted backup disk beside an encrypted data disk, it says that no copy goes onto a backup disk and recommends an [export](#exporting-a-recovery-file) kept off the appliance instead.
 
 ### Changing the passphrase
 
@@ -268,7 +268,7 @@ Run `disks recovery set` again. It first asks for the current passphrase:
 - **You have it:** enter it, then the new one (twice on a terminal). The key pair stays the same; only its lock changes. The appliance rewrites the header of each of its recovery copies with the key locked by the new passphrase, leaves their content as it was, checks each one, and only then records the new passphrase. Afterwards every copy on the backup disk opens with the new passphrase and no longer with the old one.
 - **You don't have it:** press Enter on the empty line. The command explains what follows and asks `Replace the recovery key? [y/N]`; answer `y`, then enter the new passphrase. The appliance creates a new key pair, deletes its recovery copies under the old key (copies another installation left on the disk stay), and writes a new `current.kpr`. The pre-update backups taken before lose their copy. A passphrase that doesn't open the key counts as not having it.
 
-Without a terminal, give the lines on standard input in that order: the current passphrase (or an empty line), then `y` if you don't have it, then the new passphrase. Each change counts up the key generation in `disks status`, which from then on also says `files kept off the appliance from before … open with the earlier passphrase, set on …`: a file you copied off the appliance keeps the lock it was written with. If the command can't rewrite or delete a copy, it names it and exits with status 1; the passphrase is changed all the same, and `disks status` marks that copy `opens with an earlier passphrase only`. If it stops before it recorded the new passphrase, the copies it rewrote already open only with the new one: run it again with the earlier passphrase as the current one.
+Without a terminal, give the lines on standard input in that order: the current passphrase (or an empty line), then `y` if you don't have it, then the new passphrase. Each change counts up the key generation in `disks status`, which from then on also says `exports made before … open with the earlier passphrase, set on …`: an [export](#exporting-a-recovery-file) keeps the lock it was written with. If the command can't rewrite or delete a copy, it names it and exits with status 1; the passphrase is changed all the same, and `disks status` marks that copy `opens with an earlier passphrase only`. If it stops before it recorded the new passphrase, the copies it rewrote already open only with the new one: run it again with the earlier passphrase as the current one.
 
 ### Recovery copies on the backup disk
 
@@ -283,14 +283,45 @@ Each copy is locked to the public key of the recovery passphrase and carries the
 
 While a passphrase is set, the newest pre-update backup on the backup disk is kept past the usual period until a newer one is taken there, so that a recovery has a database (see [Updates and rollback](updates.md#where-the-backup-goes)). Copies that another installation left on the disk are shown as such and never changed or deleted, nor is a backup beside one of them.
 
+### Exporting a recovery file
+
+An **export** is a recovery file to keep off the appliance: the configuration, the secrets, the pins, and the database of a pre-update backup, in one file locked like a recovery copy. Keep one when no backup disk holds recovery copies (`disks status` then recommends it), and as a second copy beside them otherwise. As root, send it straight to another machine; the command never writes it to a file on the appliance:
+
+```bash
+ssh root@APPLIANCE /usr/libexec/kamerplanter/disks recovery export > kamerplanter-2026-12-07.kpr
+```
+
+- **It needs a passphrase set, but doesn't ask for it.** The export is locked to the public key of the recovery passphrase, with the private key locked by the passphrase in its header, so that the passphrase alone opens it, also on another machine.
+- **It holds only the database of the newest pre-update backup**, wherever it lies (backup disk, data disk, or system disk), of those whose checksums still match; a backup that doesn't is skipped and named. It isn't the database as it is now: what changed since that backup isn't in the export. Without any pre-update backup the command is refused, since secrets restored without their database lock a fresh one out; the next update takes a backup.
+- **Its size** is about that of the backup, since nothing is compressed. The command says how many bytes it reads before it starts.
+- **It writes only to standard output, never to a terminal.** Nothing of the configuration, the secrets, or the database lands in a file on the appliance, not even for a moment; only a small list of what the file holds, without secrets, lies in a temporary directory while it's written. On a terminal the command refuses and writes nothing.
+- **The services keep running.** A pre-update backup doesn't change once it's taken. While the export runs, no update, cleanup, or switch of the data disk starts, and the export refuses to start while one runs.
+
+If it fails part way, the command says so and exits with status 1: delete what it wrote. Afterwards `disks status` shows `exported:` with the time and the backup, and `kamerplanter-update status` the same (`exported` in `--json`). After a [change of the passphrase](#changing-the-passphrase) that line adds `opens with an earlier passphrase only`: an export keeps the lock it was written with.
+
+**Where to keep it:** off the appliance and apart from the passphrase, for example on an encrypted drive or in storage you trust. Whoever has both has your secrets and your database. Keep the passphrase it was written with as long as you keep the export, or export again after a change.
+
+### Checking a copy or an export
+
+`disks recovery verify` checks that a recovery copy or an export opens with your passphrase and is whole, and changes nothing. Copy the file onto an appliance of this release or a later one; it needs no root:
+
+```bash
+/usr/libexec/kamerplanter/disks recovery verify kamerplanter-2026-12-07.kpr
+```
+
+It asks for the passphrase once, without showing it; without a terminal it reads it as the first line of standard input. It opens the key in the file's header with it, decrypts the rest into a pipe, and checks, as it streams past, that the file is whole and that what it holds matches the checksums recorded when it was written. Nothing is written to a file. It then says what kind of file it is, when and by which appliance it was written, the key generation, the release of its data and, for an export, the backup it holds. A wrong passphrase, a file changed or cut short anywhere, or content that doesn't match exits with status 1 and says why.
+
+On the appliance's console, `disks recovery verify - < FILE` reads the file from standard input and asks for the passphrase on the terminal; without a terminal it is refused, so over SSH name the file instead. The check covers the content, type, mode, owner, and name of everything; the extended attributes and hard links of a backup are checked when it's restored.
+
 ### What to keep, and what is lost without it
 
 Keep these off the appliance, for example in a password manager:
 
 - **The recovery passphrase.** The appliance doesn't store it, and nobody can reset it. If you forget it, nothing locked with it can be opened again, and the appliance is in the same position as without a passphrase.
 - **The key of an encrypted backup disk**, if you [encrypted](#encryption) one. The appliance keeps that key on the system disk; on new hardware the backup disk only opens with your own copy of it.
+- **An [export](#exporting-a-recovery-file)**, apart from the passphrase, and especially when no backup disk holds recovery copies. Export again after each update, so that it holds a recent database.
 
-Without a recovery passphrase, or without a backup disk that holds the [recovery copies](#recovery-copies-on-the-backup-disk), a lost data disk takes the configuration, the secrets, and the pins with it. You keep only the database copies taken before updates, and their encrypted fields can't be read without the secrets.
+Without a recovery passphrase, or without a backup disk that holds the [recovery copies](#recovery-copies-on-the-backup-disk) or an export kept off the appliance, a lost data disk takes the configuration, the secrets, and the pins with it. You keep only the database copies taken before updates, and their encrypted fields can't be read without the secrets.
 
 ## An older release on a newer data disk
 
@@ -417,7 +448,9 @@ The appliance closes what it can, but some risks stay with the design or with th
 
 **A disk is recognised by a file on it.** Whether a disk is the target of this appliance's last move that never completed is read from the `move-id` on it. A disk that was such a target and was then used elsewhere without being formatted keeps that file, and is emptied when you name it here again. On an unencrypted disk anyone who knows both IDs can write the file. If `/var/lib/kamerplanter/disks/appliance-id` is lost, every earlier target counts as another appliance's, and only the force empties it. **What to do:** before you name a disk again after a failed move, check what it holds; format a disk before you use it elsewhere.
 
-**Whoever has the system disk can forge a recovery copy.** A recovery copy is encrypted to a public key, and the appliance keeps that key, with the locked private key, on the system disk; age doesn't prove who wrote a file. Whoever can read the system disk can write a file that opens with your passphrase and holds their own configuration and secrets. **What to do:** restore only from copies on a backup disk you kept secure, and look at what a copy holds before you use it.
+**Whoever has the system disk can forge a recovery copy.** A recovery copy is encrypted to a public key, and the appliance keeps that key, with the locked private key, on the system disk; age doesn't prove who wrote a file. Whoever can read the system disk can write a file that opens with your passphrase and holds their own configuration and secrets. **What to do:** restore only from copies on a backup disk and exports you kept secure, and look at what a copy holds before you use it. `disks recovery verify` shows that a file is whole and opens with your passphrase, not who wrote it.
+
+**An export holds everything.** An export holds the secrets and a whole database, locked only by the passphrase. **What to do:** keep it apart from the passphrase, where only you can reach it, and delete an export you no longer need.
 
 **The backup disk and the passphrase together open the secrets.** Anyone who has the backup disk and learns or guesses your passphrase can read the configuration and the secrets in its copies. The lock is slow to try passphrases against, but a short or common passphrase can still be guessed. **What to do:** use a long passphrase of several words that you use nowhere else, and [encrypt](#encryption) a backup disk that can leave the premises.
 

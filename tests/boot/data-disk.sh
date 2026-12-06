@@ -39,6 +39,9 @@
 #            passphrase is set, then `disks recovery set` and the copies on
 #            the backup disk, a reboot and a change of the user file, then a
 #            change of the passphrase (r1, E19, E20)
+#   export   on the appliance of recovery without the backup disk, an export
+#            over SSH with a pre-update backup on the data disk, and its check
+#            with disks recovery verify (x1, E20a)
 #   recovery-older  a release before the copies (the variant pre-recovery,
 #            its scripts fetched by vm-tests.yml) on the disks of recovery:
 #            the backup disk accepted, recovery/ left as it is (r7)
@@ -958,7 +961,7 @@ backup_disk_mount_guest=/var/mnt/kamerplanter-backup
 # change of the user file and `systemctl restart kamerplanter.target` write
 # it anew (B8). The passphrase changed with the current one: generation 2,
 # the same public key, every copy opens with the new passphrase and no longer
-# with the old, and the status says what that means for files kept off the
+# with the old, and the status says what that means for exports kept off the
 # appliance. What recovery/ holds then is kept for r7.
 step_recovery() {
     [ -f "$WORK/d3.qcow2" ] && [ -f "$(disk_file backup)" ] || { record r1 SKIP - "needs the backup disk of d8"; return 1; }
@@ -1055,14 +1058,112 @@ step_recovery() {
     ! passphrase_in journal "$RECOVERY_NEW" || problems+=("the journal holds the new passphrase")
     status=$(guest /usr/libexec/kamerplanter/disks status 2>&1)
     echo "$status" >"$OUT/r1-change-after.status.txt"
-    grep -q '^  files kept off the appliance from before .* open with the earlier passphrase, set on ' <<<"$status" ||
-        problems+=("disks status does not say what the change means for files kept off the appliance (see r1-change-after.status.txt)")
+    grep -q '^  exports made before .* open with the earlier passphrase, set on ' <<<"$status" ||
+        problems+=("disks status does not say what the change means for exports (see r1-change-after.status.txt)")
     ! grep -q 'opens with an earlier passphrase only' <<<"$status" || problems+=("disks status names a copy under the earlier passphrase")
     # What r7 checks a release before the copies leaves as it is.
     guest "cd $COPIES && sha256sum -- *" >"$WORK/r1-recovery.sums" 2>&1 || problems+=("the copies could not be listed")
     wait_up 120 >/dev/null || problems+=("the services did not keep running")
     if [ ${#problems[@]} -gt 0 ]; then fail r1-change "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
-    record r1-change PASS - "the passphrase changed with the current one: generation 2, the same public key; the record and every copy open with the new passphrase only; the status says files kept off the appliance open with the earlier one"
+    record r1-change PASS - "the passphrase changed with the current one: generation 2, the same public key; the record and every copy open with the new passphrase only; the status says exports made before open with the earlier one"
+    stop_vm
+}
+
+# x1: an export over the guest channel, then its check (E20a; R4, R10 of
+# project/requirements/data-disk-recovery.md). The appliance of r1 (its
+# passphrase changed to RECOVERY_NEW) with the data disk only: the backup
+# disk it has set up is missing, so the status recommends an export, and the
+# export is refused while no recorded pre-update backup can be read (the one
+# of r1 lies on that disk; OQ-5 of the plan of #232). With a pre-update
+# backup made by hand on the data disk, `disks recovery export` over SSH
+# writes the export to the host: a header of KIND export naming that backup,
+# generation 2, nothing of the backup or the manifest in the clear, no file
+# left in /tmp or /var/tmp; the status records it. Copied back in, `disks
+# recovery verify` checks it with the passphrase and says what it holds; the
+# earlier passphrase does not open it, and a changed byte fails the check.
+# The backup, its record and the copies go again, so that r7 and d9 find the
+# disks as r1 left them.
+EXPORT_BACKUP=sha256:$(printf '6%.0s' {1..64})
+EXPORT_MARKER=x1-export-marker-of-the-test
+step_export() {
+    [ -f "$WORK/r1-recovery.sums" ] || { record x1 SKIP - "needs the appliance of r1"; return 1; }
+    reset_extras
+    with_disk data
+    start_vm x1 bios virtio-scsi virtio off "$WORK/d3.qcow2" || { record x1 FAIL - "qemu did not start"; return 1; }
+    local secs status out problems=() kpr=$WORK/x1.kpr backups=/var/lib/kamerplanter/update/backups
+    secs=$(boot_up x1 "$REBOOT_TIMEOUT") || return 1
+    health_done 1500 || problems+=("kamerplanter-update-health.service still runs after 1500s, or its state cannot be read")
+    status=$(guest /usr/libexec/kamerplanter/disks status 2>&1)
+    echo "$status" >"$OUT/x1.status.txt"
+    grep -qxF '  copies: none on a backup disk now: the backup disk kp-backup is missing or not mounted; keep an export off the appliance instead (disks recovery export > FILE)' <<<"$status" ||
+        problems+=("disks status does not recommend an export without the backup disk (see x1.status.txt)")
+    # Refused: the only recorded backup, that of r1, lies on the missing disk.
+    rm -f -- "$kpr"
+    guest '/usr/libexec/kamerplanter/disks recovery export' </dev/null >"$kpr" 2>"$OUT/x1-refused.txt"
+    out=$?
+    { [ "$out" = 1 ] && [ ! -s "$kpr" ] && grep -qF 'no pre-update backup can be exported (see above), so nothing is written' "$OUT/x1-refused.txt"; } ||
+        problems+=("the export was not refused, or wrote something, without a readable pre-update backup (exit $out, see x1-refused.txt)")
+    # A pre-update backup on the data disk, with the record the update tool writes.
+    guest bash -s >"$OUT/x1-backup.txt" 2>&1 <<EOS || problems+=("the backup on the data disk could not be made (see x1-backup.txt)")
+set -euo pipefail
+. /usr/lib/kamerplanter/env.sh
+b=$MNT/update-backup/$EXPORT_BACKUP
+install -d -m 0700 $MNT/update-backup "\$b" "\$b/arangodb_data" "\$b/valkey_data"
+echo $EXPORT_MARKER >"\$b/arangodb_data/data"
+echo x1 >"\$b/valkey_data/dump.rdb"
+echo $RELEASE >"\$b/data-disk-release"
+read -r legacy full <<<"\$(backup_checksums both "\$b" .)"
+install -d -m 0700 $backups
+printf 'LOCATION=data-disk\nUUID=%s\nSHA256=%s\nSHA256_FULL=%s\nTAKEN=%s\nTO=%s\n' \
+    "\$(record_field UUID /var/lib/kamerplanter/disks/data.env)" "\$legacy" "\$full" "\$(date -u +%FT%TZ)" "$RECOVERY_BACKUP_TO" \
+    >$backups/$EXPORT_BACKUP
+EOS
+    # The export, written over SSH to the host; its messages apart.
+    guest '/usr/libexec/kamerplanter/disks recovery export' </dev/null >"$kpr" 2>"$OUT/x1-export.txt"
+    out=$?
+    [ "$out" = 0 ] || problems+=("disks recovery export failed with exit $out (see x1-export.txt)")
+    [ "$(head -n 3 "$kpr" | sed -n 1p)|$(grep -a -m1 '^KIND=' "$kpr")|$(grep -a -m1 '^GENERATION=' "$kpr")|$(grep -a -m1 '^BACKUP=' "$kpr")" = \
+        "KAMERPLANTER-RECOVERY 1|KIND=export|GENERATION=2|BACKUP=$EXPORT_BACKUP" ] ||
+        problems+=("the export's header is not that of an export of generation 2 with the backup made")
+    ! grep -aqF -e "$EXPORT_MARKER" -e CONFIG_SHA256 -e AGE-SECRET-KEY "$kpr" || problems+=("the export holds the backup, its manifest or an identity in the clear")
+    ! grep -aqF -e "$RECOVERY_PASSPHRASE" -e "$RECOVERY_NEW" "$kpr" "$OUT/x1-export.txt" || problems+=("the export or its messages hold a passphrase")
+    guest ". /usr/lib/kamerplanter/env.sh; ! grep -aqF -f <(record_field RECIPIENT $RECOVERY_RECORD) -- /dev/stdin" <"$kpr" ||
+        problems+=("the export holds the public key")
+    out=$(guest "grep -rlaF $EXPORT_MARKER /tmp /var/tmp 2>/dev/null; find /tmp /var/tmp -name manifest.env 2>/dev/null; true")
+    [ -z "$out" ] || problems+=("the export left files in /tmp or /var/tmp: ${out//$'\n'/ }")
+    out=$(guest "kamerplanter-update status --json | jq -r '.recovery.exported | \"\(.backup)|\(.generation)|\(.earlierPassphrase)\"'" 2>&1)
+    [ "$out" = "$EXPORT_BACKUP|2|false" ] || problems+=("kamerplanter-update status --json says $out about the export")
+    status=$(guest /usr/libexec/kamerplanter/disks status 2>&1)
+    echo "$status" >"$OUT/x1-after.status.txt"
+    grep -qx "  exported: [0-9T:Z-]*, with the pre-update backup of ${EXPORT_BACKUP:7:12}" <<<"$status" ||
+        problems+=("disks status does not show the export (see x1-after.status.txt)")
+    # verify, of the export copied back in.
+    guest 'cat >/root/x1.kpr' <"$kpr" || problems+=("the export could not be copied back in")
+    out=$(printf '%s\n' "$RECOVERY_NEW" | guest '/usr/libexec/kamerplanter/disks recovery verify /root/x1.kpr 2>&1; echo "rc=$?"')
+    echo "$out" >"$OUT/x1-verify.txt"
+    { grep -qx 'rc=0' <<<"$out" && grep -qx '/root/x1.kpr checks: it opens with the passphrase, and what it holds matches its checksums; nothing is changed' <<<"$out" &&
+        grep -q "^  backup:        of ${EXPORT_BACKUP:7:12}, taken .*, matching the checksum recorded when it was taken\$" <<<"$out" &&
+        grep -qx '  key:           generation 2' <<<"$out"; } ||
+        problems+=("disks recovery verify did not check the export (see x1-verify.txt)")
+    out=$(printf '%s\n' "$RECOVERY_PASSPHRASE" | guest '/usr/libexec/kamerplanter/disks recovery verify /root/x1.kpr 2>&1; echo "rc=$?"')
+    echo "$out" >"$OUT/x1-verify-earlier.txt"
+    { grep -qx 'rc=1' <<<"$out" && grep -qF 'the passphrase does not open the key wrapped in /root/x1.kpr' <<<"$out"; } ||
+        problems+=("the export opens with the earlier passphrase (see x1-verify-earlier.txt)")
+    guest 'python3 -I -c "import sys
+p = sys.argv[1]
+d = bytearray(open(p, \"rb\").read())
+d[len(d) - 100] ^= 1
+open(p + \".bad\", \"wb\").write(bytes(d))" /root/x1.kpr' || problems+=("the damaged copy could not be made")
+    out=$(printf '%s\n' "$RECOVERY_NEW" | guest '/usr/libexec/kamerplanter/disks recovery verify /root/x1.kpr.bad 2>&1; echo "rc=$?"')
+    echo "$out" >"$OUT/x1-verify-damaged.txt"
+    { grep -qx 'rc=1' <<<"$out" && grep -qF '/root/x1.kpr.bad does not check: ' <<<"$out"; } ||
+        problems+=("a changed byte did not fail the check (see x1-verify-damaged.txt)")
+    ! passphrase_in journal "$RECOVERY_NEW" || problems+=("the journal holds the passphrase")
+    # What r7 and d9 find: the disks as r1 left them.
+    guest "rm -rf -- /root/x1.kpr /root/x1.kpr.bad $MNT/update-backup/$EXPORT_BACKUP $backups/$EXPORT_BACKUP" ||
+        problems+=("the export's backup and copies could not be removed")
+    if [ ${#problems[@]} -gt 0 ]; then fail x1 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record x1 PASS "${secs}s" "without the backup disk the status recommends an export, refused without a readable pre-update backup; with one on the data disk, disks recovery export over SSH: a header of an export of generation 2 naming it, nothing in the clear, nothing left in /tmp or /var/tmp, recorded in the status; disks recovery verify checks it with the passphrase, refuses the earlier one and a changed byte"
     stop_vm
 }
 
@@ -1595,7 +1696,7 @@ step_system_older() {
 kill_vm 2>/dev/null
 : >"$RESULTS"
 steps=("$@")
-[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup recovery recovery-older retire
+[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup recovery export recovery-older retire
     switch fallback reuse refuse older system system-older)
 for step in "${steps[@]}"; do
     # Only first-reuse, move, refuse and system-older continue on the VM a
