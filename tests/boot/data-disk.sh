@@ -1182,7 +1182,7 @@ step_older() {
     DISK_OUT=$WORK/pre-switch.raw build/disk.sh "$PRE_SWITCH_IMAGE" >"$OUT/d16.disk.log" 2>&1 ||
         { record d16 FAIL - "disk build of the variant pre-switch failed, see d16.disk.log"; return 1; }
     rm -f "$WORK/d16.qcow2"
-    overlay_of "$WORK/pre-switch.raw" "$WORK/d16.qcow2"
+    overlay_of "$PWD/$WORK/pre-switch.raw" "$WORK/d16.qcow2"
     reset_extras
     with_disk "$from_role"
     with_disk older
