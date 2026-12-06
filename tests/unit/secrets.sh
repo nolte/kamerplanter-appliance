@@ -52,12 +52,17 @@ held_jwt=held-jwt-marker-$(printf 'e%.0s' {1..40})
 markers=("$map_jwt" "$map_fernet" "$map_salt" "$cred_jwt" "$cred_salt" "$held_jwt")
 
 # --- the sandbox: one appliance, booted again and again ---
+# The cost of the pins written in the sandbox (pin_kdf_cost in configure).
+test_cost="10 8 1"
 # new_appliance: a fresh sandbox in SB with the step, the check and the
 # image's defaults; a data disk is not set up.
 new_appliance() {
     SB=$(mktemp -d "$work/appliance.XXXXXX")
     sandbox_install "$SB" "$image" /usr/libexec/kamerplanter/provisioning /usr/libexec/kamerplanter/configure \
         /usr/lib/kamerplanter/env.sh
+    # New pins are derived at a lower cost than the image's, to keep the
+    # suite fast; the image's cost is checked on its own below.
+    sed -i "s/^pin_kdf_cost=.*/pin_kdf_cost=\"$test_cost\"/" "$SB/usr/libexec/kamerplanter/configure"
     mkdir -p "$SB/usr/share/kamerplanter" "$SB/etc/kamerplanter" "$SB/var/lib/kamerplanter/disks" \
         "$SB/var/lib/kamerplanter/pinned" "$SB/var/lib/kamerplanter/provisioning" "$SB/var/mnt/kamerplanter-data" \
         "$SB/var/lib/containers/storage/volumes/arangodb_data" "$SB/var/lib/containers/storage/volumes/valkey_data" \
@@ -92,13 +97,13 @@ run_step() {  # prints the exit status; the output is in $SB/out
     )
     cat "$SB/out" >>"$all_output"
 }
-run_configure() {  # [MOUNTED=1] run_configure: prints the exit status; the output is in $SB/out
+run_configure() {  # [MOUNTED=1] run_configure [ARG...]: prints the exit status; the output is in $SB/out
     (
         MOUNTED=${MOUNTED-}
         sandbox_mounts
         export SB CREDENTIALS_DIRECTORY=$SB/creds
         export -f chown systemctl timeout
-        bash "$SB/usr/libexec/kamerplanter/configure" >"$SB/out" 2>&1
+        bash "$SB/usr/libexec/kamerplanter/configure" "$@" >"$SB/out" 2>&1
         echo "$?"
     )
     cat "$SB/out" >>"$all_output"
@@ -334,14 +339,28 @@ pin_of "$(fernet_of recorded)" >"$SB/var/lib/kamerplanter/pinned/FERNET_KEY"
 expect "pinned: without a provisioned value a missing pinned key still keeps the services stopped" "1|yes" \
     "$(run_configure)|$(has 'FERNET_KEY is missing from' "$(out)")"
 
-# --- keyed pins and the migration of legacy ones (D12, #56) ---
+# --- keyed pins and the migration of older ones (D12, #56, #105) ---
 # The pins written before were the plain SHA-256 of the value (pin_of
-# above); they are checked as they are, and replaced by the HMAC-SHA256 keyed
-# with the device's key once the value matches.
+# above), then the HMAC-SHA256 keyed with the device's key (#103); they are
+# checked as they are, and replaced by the scrypt pin, salted with that key
+# and the name, once the value matches.
 pins_dir() { printf '%s' "$SB/var/lib/kamerplanter/pinned"; }
 pin_key() { cat "$(pins_dir)/.key" 2>/dev/null; }
 hmac_of() {  # hmac_of KEY_HEX VALUE: the reference HMAC-SHA256, computed independently of configure
     K=$1 V=$2 python3 -c 'import hashlib, hmac, os; print(hmac.new(bytes.fromhex(os.environ["K"]), os.environ["V"].encode(), hashlib.sha256).hexdigest())'
+}
+# kdf_of KEY_HEX NAME VALUE [LOG2N R P]: the reference scrypt pin line,
+# computed independently of configure, at the cost of the sandbox
+# ($test_cost) unless given.
+kdf_of() {
+    local cost=("${@:4}")
+    [ ${#cost[@]} -eq 3 ] || read -r -a cost <<<"$test_cost"
+    K=$1 N=$2 V=$3 python3 -c '
+import hashlib, os, sys
+logn, r, p = (int(a) for a in sys.argv[1:4]); n = 1 << logn
+d = hashlib.scrypt(os.environ["V"].encode(), salt=bytes.fromhex(os.environ["K"]) + os.environ["N"].encode(),
+                   n=n, r=r, p=p, maxmem=128 * r * (n + 2) + 128 * r * p + (1 << 20), dklen=32)
+print("scrypt %d %d %d %s" % (logn, r, p, d.hex()))' "${cost[@]}"
 }
 run_pin() {  # run_pin KEY...: configure pin, as a service runs it before it starts
     (
@@ -363,18 +382,18 @@ keys+=("$(pin_key)")
 expect "keyed: the first run generates the key of the pins, 32 random bytes, 0600, before any pin" "0|yes|600|no" \
     "$rc|$([[ $(pin_key) =~ ^[0-9a-f]{64}$ ]] && echo yes)|$(mode "$(pins_dir)/.key")|$(compgen -G "$(pins_dir)/*" >/dev/null && echo yes || echo no)"
 rc=$(run_pin FERNET_KEY ERASURE_TOMBSTONE_SALT)
-expect "keyed: a service pins the HMAC of the value with the key, no legacy pin, 0600" "0|yes|yes|no|600" \
-    "$rc|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac")" = "$(hmac_of "$(pin_key)" "$(secret FERNET_KEY)")" ] && echo yes)|$([ "$(cat "$(pins_dir)/ERASURE_TOMBSTONE_SALT.hmac")" = "$(hmac_of "$(pin_key)" "$(secret ERASURE_TOMBSTONE_SALT)")" ] && echo yes)|$(exists "$(pins_dir)/FERNET_KEY")|$(mode "$(pins_dir)/FERNET_KEY.hmac")"
-before=$(cat "$(pins_dir)/FERNET_KEY.hmac")
+expect "keyed: a service pins the scrypt digest of the value with the key, no legacy pin, 0600" "0|yes|yes|no|600" \
+    "$rc|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)|$([ "$(cat "$(pins_dir)/ERASURE_TOMBSTONE_SALT.kdf")" = "$(kdf_of "$(pin_key)" ERASURE_TOMBSTONE_SALT "$(secret ERASURE_TOMBSTONE_SALT)")" ] && echo yes)|$(exists "$(pins_dir)/FERNET_KEY")|$(mode "$(pins_dir)/FERNET_KEY.kdf")"
+before=$(cat "$(pins_dir)/FERNET_KEY.kdf")
 reboot
 expect "keyed: the same value passes, the pin and the key stay as they are" "0|yes|${keys[0]}" \
-    "$(run_configure)|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac")" = "$before" ] && echo yes)|$(pin_key)"
+    "$(run_configure)|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$before" ] && echo yes)|$(pin_key)"
 expect "keyed: pinning again leaves a recorded pin as it is" "0|yes" \
-    "$(run_pin FERNET_KEY)|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac")" = "$before" ] && echo yes)"
+    "$(run_pin FERNET_KEY)|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$before" ] && echo yes)"
 sed -i "s/^FERNET_KEY=.*/FERNET_KEY=$(fernet_of changed)/" "$SB/etc/kamerplanter/secrets.env"
 rc=$(run_configure)
 expect "keyed: a changed value keeps the services stopped and names the pin to remove" "1|yes|no" \
-    "$rc|$(has "FERNET_KEY differs from the value Kamerplanter started with: stored credentials are encrypted with it and become unreadable (then remove $(pins_dir)/FERNET_KEY.hmac)" "$(out)")|$(exists "$SB/run/kamerplanter/app.env")"
+    "$rc|$(has "FERNET_KEY differs from the value Kamerplanter started with: stored credentials are encrypted with it and become unreadable (then remove $(pins_dir)/FERNET_KEY.kdf)" "$(out)")|$(exists "$SB/run/kamerplanter/app.env")"
 sed -i '/^FERNET_KEY=/d' "$SB/etc/kamerplanter/secrets.env"
 expect "keyed: a missing pinned value is not generated again" "1|yes|0" \
     "$(run_configure)|$(has 'FERNET_KEY is missing from' "$(out)")|$(lines_of FERNET_KEY)"
@@ -388,7 +407,7 @@ keys+=("$(pin_key)")
 rm "$(pins_dir)/.key"
 rc=$(run_pin ERASURE_TOMBSTONE_SALT)
 expect "keyed: a keyed pin whose key is gone: pinning another value makes no new key that could never match" "1|yes|no|no" \
-    "$rc|$(has "not pinning ERASURE_TOMBSTONE_SALT: the key of the pins" "$(out)")|$(exists "$(pins_dir)/.key")|$(exists "$(pins_dir)/ERASURE_TOMBSTONE_SALT.hmac")"
+    "$rc|$(has "not pinning ERASURE_TOMBSTONE_SALT: the key of the pins" "$(out)")|$(exists "$(pins_dir)/.key")|$(exists "$(pins_dir)/ERASURE_TOMBSTONE_SALT.kdf")"
 rc=$(run_configure)
 expect "keyed: and the check keeps the services stopped" "1|yes|no|no" \
     "$rc|$(has "the key of the pins, $(pins_dir)/.key, is missing or damaged although keyed pins are recorded" "$(out)")|$(exists "$(pins_dir)/.key")|$(exists "$SB/run/kamerplanter/app.env")"
@@ -402,14 +421,14 @@ new_appliance
 run_configure >/dev/null
 run_pin FERNET_KEY >/dev/null
 keys+=("$(pin_key)")
-rm "$(pins_dir)/FERNET_KEY.hmac"
-ln -s "$work/nowhere" "$(pins_dir)/FERNET_KEY.hmac"
+rm "$(pins_dir)/FERNET_KEY.kdf"
+ln -s "$work/nowhere" "$(pins_dir)/FERNET_KEY.kdf"
 reboot
 rc=$(run_configure)
 expect "keyed: a pin that is a link leading nowhere keeps the services stopped and names it" "1|yes|no" \
-    "$rc|$(has "the pin of FERNET_KEY is a link that leads nowhere, so the value Kamerplanter started with cannot be checked: restore the pin from your backup, or, when the value of FERNET_KEY is the one Kamerplanter started with, remove $(pins_dir)/FERNET_KEY.hmac and restart" "$(out)")|$(exists "$SB/run/kamerplanter/app.env")"
+    "$rc|$(has "the pin of FERNET_KEY is a link that leads nowhere, so the value Kamerplanter started with cannot be checked: restore the pin from your backup, or, when the value of FERNET_KEY is the one Kamerplanter started with, remove $(pins_dir)/FERNET_KEY.kdf and restart" "$(out)")|$(exists "$SB/run/kamerplanter/app.env")"
 expect "keyed: pinning leaves such a link as it is" "0|yes" \
-    "$(run_pin FERNET_KEY)|$([ -L "$(pins_dir)/FERNET_KEY.hmac" ] && [ ! -e "$(pins_dir)/FERNET_KEY.hmac" ] && echo yes)"
+    "$(run_pin FERNET_KEY)|$([ -L "$(pins_dir)/FERNET_KEY.kdf" ] && [ ! -e "$(pins_dir)/FERNET_KEY.kdf" ] && echo yes)"
 sed -i '/^FERNET_KEY=/d' "$SB/etc/kamerplanter/secrets.env"
 expect "keyed: and a missing value pinned by such a link is not generated again" "1|yes|0" \
     "$(run_configure)|$(has 'FERNET_KEY is missing from' "$(out)")|$(lines_of FERNET_KEY)"
@@ -462,7 +481,7 @@ wait "$holder"
 wait "$pinner"
 keys+=("$(pin_key)")
 expect "keyed: a run that waited for the lock pins with the key the other run made, and keeps it" "yes|0|$other_key|yes" \
-    "$waited|$(cat "$work/pin-rc")|$(pin_key)|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac" 2>/dev/null)" = "$(hmac_of "$other_key" "$(secret FERNET_KEY)")" ] && echo yes)"
+    "$waited|$(cat "$work/pin-rc")|$(pin_key)|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf" 2>/dev/null)" = "$(kdf_of "$other_key" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)"
 
 # --- an upgraded installation: legacy pins are migrated, nothing stops ---
 new_appliance
@@ -474,9 +493,9 @@ reboot
 rc=$(run_configure)
 keys+=("$(pin_key)")
 expect "migration: matching legacy pins become keyed ones, the services start" "0|yes|yes|no|no|yes" \
-    "$rc|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac" 2>/dev/null)" = "$(hmac_of "$(pin_key)" "$(secret FERNET_KEY)")" ] && echo yes)|$([ "$(cat "$(pins_dir)/ERASURE_TOMBSTONE_SALT.hmac" 2>/dev/null)" = "$(hmac_of "$(pin_key)" "$(secret ERASURE_TOMBSTONE_SALT)")" ] && echo yes)|$(exists "$(pins_dir)/FERNET_KEY")|$(exists "$(pins_dir)/ERASURE_TOMBSTONE_SALT")|$(exists "$SB/run/kamerplanter/app.env")"
+    "$rc|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf" 2>/dev/null)" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)|$([ "$(cat "$(pins_dir)/ERASURE_TOMBSTONE_SALT.kdf" 2>/dev/null)" = "$(kdf_of "$(pin_key)" ERASURE_TOMBSTONE_SALT "$(secret ERASURE_TOMBSTONE_SALT)")" ] && echo yes)|$(exists "$(pins_dir)/FERNET_KEY")|$(exists "$(pins_dir)/ERASURE_TOMBSTONE_SALT")|$(exists "$SB/run/kamerplanter/app.env")"
 expect "migration: says so by key, without a warning" "yes|no" \
-    "$(has "the pin of FERNET_KEY is now keyed: $(pins_dir)/FERNET_KEY.hmac replaces $(pins_dir)/FERNET_KEY" "$(out)")|$(has warning "$(out)")"
+    "$(has "the pin of FERNET_KEY is now derived with scrypt: $(pins_dir)/FERNET_KEY.kdf replaces $(pins_dir)/FERNET_KEY" "$(out)")|$(has warning "$(out)")"
 # While an update is being checked, the legacy pin stays for the release an
 # automatic rollback would return to; it goes once the update is decided.
 new_appliance
@@ -489,12 +508,12 @@ reboot
 rc=$(run_configure)
 keys+=("$(pin_key)")
 expect "migration: during the check of an update the keyed pin is written and the legacy one kept" "0|yes|yes|yes" \
-    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac" 2>/dev/null)" = "$(hmac_of "$(pin_key)" "$(secret FERNET_KEY)")" ] && echo yes)|$(has "$(pins_dir)/FERNET_KEY is kept until the update being checked is decided" "$(out)")"
-before=$(cat "$(pins_dir)/FERNET_KEY.hmac")
+    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf" 2>/dev/null)" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)|$(has "kept until the update being checked is decided, for the release a rollback returns to: $(pins_dir)/FERNET_KEY" "$(out)")"
+before=$(cat "$(pins_dir)/FERNET_KEY.kdf")
 rm "$SB/var/lib/kamerplanter/update/pending"
 reboot
 expect "migration: once the update is decided, the legacy pin is deleted, the keyed one stays" "0|no|yes" \
-    "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac")" = "$before" ] && echo yes)"
+    "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$before" ] && echo yes)"
 # A record of whitespace only is none, as for kamerplanter-update and the
 # disk service (pending_record in env.sh): the legacy pin goes. configure
 # read it so before; the case holds it to the shared reading.
@@ -508,7 +527,7 @@ reboot
 rc=$(run_configure)
 keys+=("$(pin_key)")
 expect "migration: a record of an update being checked of whitespace only is none: the legacy pin is deleted" "0|no|yes|yes" \
-    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac" 2>/dev/null)" = "$(hmac_of "$(pin_key)" "$(secret FERNET_KEY)")" ] && echo yes)|$(has "the pin of FERNET_KEY is now keyed" "$(out)")"
+    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf" 2>/dev/null)" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)|$(has "the pin of FERNET_KEY is now derived with scrypt" "$(out)")"
 # An empty record of the update being checked, as a write cut short leaves
 # it, is none, as for kamerplanter-update: the legacy pin goes.
 new_appliance
@@ -521,7 +540,7 @@ reboot
 rc=$(run_configure)
 keys+=("$(pin_key)")
 expect "migration: an empty record of an update being checked is none: the legacy pin is deleted" "0|no|yes|yes" \
-    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac" 2>/dev/null)" = "$(hmac_of "$(pin_key)" "$(secret FERNET_KEY)")" ] && echo yes)|$(has "the pin of FERNET_KEY is now keyed" "$(out)")"
+    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf" 2>/dev/null)" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)|$(has "the pin of FERNET_KEY is now derived with scrypt" "$(out)")"
 
 # A later rollback to a release before: it reads only the legacy file, finds none,
 # and pins the value again in the old form when its service starts. Back on
@@ -529,11 +548,11 @@ expect "migration: an empty record of an update being checked is none: the legac
 pin_of "$(secret FERNET_KEY)" >"$(pins_dir)/FERNET_KEY"
 reboot
 expect "migration: after a rollback and an update again, both pins are checked and the legacy one migrated" "0|no|yes" \
-    "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac")" = "$(hmac_of "$(pin_key)" "$(secret FERNET_KEY)")" ] && echo yes)"
+    "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)"
 pin_of "$(fernet_of elsewhere)" >"$(pins_dir)/FERNET_KEY"
 reboot
 expect "migration: a legacy pin that differs, beside a matching keyed one, keeps the services stopped and names both" "1|yes|yes" \
-    "$(run_configure)|$(has "(then remove $(pins_dir)/FERNET_KEY.hmac and $(pins_dir)/FERNET_KEY)" "$(out)")|$(exists "$(pins_dir)/FERNET_KEY")"
+    "$(run_configure)|$(has "(then remove $(pins_dir)/FERNET_KEY.kdf and $(pins_dir)/FERNET_KEY)" "$(out)")|$(exists "$(pins_dir)/FERNET_KEY")"
 # A value changed on a release before after a rollback, as its docs say
 # (delete the legacy pin, restart): that release pins the new value in the
 # old form, beside the keyed pin of the old one. Back on this release the
@@ -544,22 +563,22 @@ pin_of "$(secret FERNET_KEY)" >"$(pins_dir)/FERNET_KEY"
 reboot
 rc=$(run_configure)
 expect "migration: a stale keyed pin beside a matching legacy one is written anew, the services start" "0|yes|no|yes|yes" \
-    "$rc|$([ "$(cat "$(pins_dir)/FERNET_KEY.hmac")" = "$(hmac_of "$(pin_key)" "$(fernet_of rotated)")" ] && echo yes)|$(exists "$(pins_dir)/FERNET_KEY")|$(exists "$SB/run/kamerplanter/app.env")|$(has "the keyed pin of FERNET_KEY was older than $(pins_dir)/FERNET_KEY" "$(out)")"
+    "$rc|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(fernet_of rotated)")" ] && echo yes)|$(exists "$(pins_dir)/FERNET_KEY")|$(exists "$SB/run/kamerplanter/app.env")|$(has "the pin of FERNET_KEY derived with scrypt was older than $(pins_dir)/FERNET_KEY," "$(out)")"
 # A keyed pin that is a link leading nowhere beside a legacy one: the legacy
 # pin decides. Matching, the keyed pin is written anew and nothing stops;
 # differing, the message is that of a changed value, not of a pin that cannot
 # be checked (whose advice would pin the changed value).
 pin_of "$(secret FERNET_KEY)" >"$(pins_dir)/FERNET_KEY"
-rm "$(pins_dir)/FERNET_KEY.hmac"
-ln -s "$work/nowhere" "$(pins_dir)/FERNET_KEY.hmac"
+rm "$(pins_dir)/FERNET_KEY.kdf"
+ln -s "$work/nowhere" "$(pins_dir)/FERNET_KEY.kdf"
 mkdir -p "$SB/var/lib/kamerplanter/update"
 echo "sha256:a sha256:b checking" >"$SB/var/lib/kamerplanter/update/pending"
 reboot
 rc=$(run_configure)
 expect "migration: a keyed pin leading nowhere beside a matching legacy one is written anew, the services start" "0|yes|yes|yes" \
-    "$rc|$([ ! -L "$(pins_dir)/FERNET_KEY.hmac" ] && [ "$(cat "$(pins_dir)/FERNET_KEY.hmac")" = "$(hmac_of "$(pin_key)" "$(secret FERNET_KEY)")" ] && echo yes)|$(exists "$SB/run/kamerplanter/app.env")|$(has "the keyed pin of FERNET_KEY was a link that leads nowhere" "$(out)")"
-rm "$(pins_dir)/FERNET_KEY.hmac"
-ln -s "$work/nowhere" "$(pins_dir)/FERNET_KEY.hmac"
+    "$rc|$([ ! -L "$(pins_dir)/FERNET_KEY.kdf" ] && [ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)|$(exists "$SB/run/kamerplanter/app.env")|$(has "the pin of FERNET_KEY derived with scrypt was a link that leads nowhere" "$(out)")"
+rm "$(pins_dir)/FERNET_KEY.kdf"
+ln -s "$work/nowhere" "$(pins_dir)/FERNET_KEY.kdf"
 pin_of "$(fernet_of elsewhere)" >"$(pins_dir)/FERNET_KEY"
 reboot
 rc=$(run_configure)
@@ -574,7 +593,7 @@ pin_of "$(fernet_of recorded)" >"$(pins_dir)/FERNET_KEY"
 reboot
 rc=$(run_configure)
 expect "migration: a legacy pin that differs keeps the services stopped as before; nothing is migrated" "1|yes|yes|no" \
-    "$rc|$(has "FERNET_KEY differs from the value Kamerplanter started with: stored credentials are encrypted with it and become unreadable (then remove $(pins_dir)/FERNET_KEY)" "$(out)")|$(exists "$(pins_dir)/FERNET_KEY")|$(exists "$(pins_dir)/FERNET_KEY.hmac")"
+    "$rc|$(has "FERNET_KEY differs from the value Kamerplanter started with: stored credentials are encrypted with it and become unreadable (then remove $(pins_dir)/FERNET_KEY)" "$(out)")|$(exists "$(pins_dir)/FERNET_KEY")|$(exists "$(pins_dir)/FERNET_KEY.kdf")"
 
 # A keyed pin that is a directory: the keyed pin is not written into it, so
 # the migration warns and keeps the legacy pin, which decides, rather than
@@ -583,17 +602,157 @@ expect "migration: a legacy pin that differs keeps the services stopped as befor
 new_appliance
 run_configure >/dev/null
 pin_of "$(secret FERNET_KEY)" >"$(pins_dir)/FERNET_KEY"
-rm -f "$(pins_dir)/FERNET_KEY.hmac"
-mkdir "$(pins_dir)/FERNET_KEY.hmac"
+rm -f "$(pins_dir)/FERNET_KEY.kdf"
+mkdir "$(pins_dir)/FERNET_KEY.kdf"
 reboot
 rc=$(run_configure)
 keys+=("$(pin_key)")
 expect "migration: a keyed pin that is a directory: the legacy pin is kept, nothing is moved into it, the services start" \
     "0|yes|yes|||yes" \
-    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$(has "warning: the pin of FERNET_KEY could not be migrated; $(pins_dir)/FERNET_KEY is kept and checked as before" "$(out)")|$(ls -A "$(pins_dir)/FERNET_KEY.hmac")|$(searched "$(pins_dir)" -maxdepth 1 -name '.FERNET_KEY.hmac.*')|$(exists "$SB/run/kamerplanter/app.env")"
+    "$rc|$(exists "$(pins_dir)/FERNET_KEY")|$(has "warning: the pin of FERNET_KEY could not be migrated; kept and checked as before: $(pins_dir)/FERNET_KEY" "$(out)")|$(ls -A "$(pins_dir)/FERNET_KEY.kdf")|$(searched "$(pins_dir)" -maxdepth 1 -name '.FERNET_KEY.kdf.*')|$(exists "$SB/run/kamerplanter/app.env")"
 reboot
 expect "migration: a keyed pin that is a directory: the next run starts the services as well" "0|yes" \
     "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY")"
+
+# --- pins derived with scrypt, and the migration of HMAC pins (#105) ---
+# The image writes at 2^15, 8, 1 (32 MiB); a pin is checked at the cost it
+# records, so a pin written at another cost, the image's among them, passes.
+expect "kdf: the image writes new pins at 2^15, 8, 1" 'pin_kdf_cost="15 8 1"' \
+    "$(grep '^pin_kdf_cost=' "$image/usr/libexec/kamerplanter/configure")"
+# hmac_pins KEY...: on the appliance in SB, the pins of KEY in the HMAC form
+# of #103 instead of those derived with scrypt, as an installation of that
+# release leaves them.
+hmac_pins() {
+    local k
+    for k in "$@"; do
+        rm -f "$(pins_dir)/$k.kdf"
+        hmac_of "$(pin_key)" "$(secret "$k")" >"$(pins_dir)/$k.hmac"
+    done
+}
+new_appliance
+run_configure >/dev/null
+run_pin FERNET_KEY >/dev/null
+keys+=("$(pin_key)")
+expect "kdf: the pin is one line: scrypt, the cost, and the digest salted with the key and the name" \
+    "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" "$(cat "$(pins_dir)/FERNET_KEY.kdf")"
+kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)" 15 8 1 >"$(pins_dir)/FERNET_KEY.kdf"
+reboot
+expect "kdf: a pin at the image's cost is checked at that cost and passes" "0|yes" \
+    "$(run_configure)|$(exists "$SB/run/kamerplanter/app.env")"
+kdf_of "$(pin_key)" ERASURE_TOMBSTONE_SALT "$(secret FERNET_KEY)" 11 8 1 >"$(pins_dir)/FERNET_KEY.kdf"
+reboot
+expect "kdf: the name is part of the salt: the digest of the value under another name does not match" "1|yes" \
+    "$(run_configure)|$(has "FERNET_KEY differs from the value Kamerplanter started with" "$(out)")"
+kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)" 11 8 1 >"$(pins_dir)/FERNET_KEY.kdf"
+reboot
+expect "kdf: a pin at another cost passes and is left as it is" "0|scrypt 11 8 1" \
+    "$(run_configure)|$(cut -d' ' -f1-4 "$(pins_dir)/FERNET_KEY.kdf")"
+good=$(cat "$(pins_dir)/FERNET_KEY.kdf")
+for bad in "scrypt 21 8 1 ${good##* }" "scrypt 17 16 1 ${good##* }" "scrypt 15 8 9 ${good##* }" "scrypt 9 8 1 ${good##* }" \
+    "argon2 11 8 1 ${good##* }" "scrypt 11 8 1" "${good##* }"; do
+    printf '%s\n' "$bad" >"$(pins_dir)/FERNET_KEY.kdf"
+    reboot
+    expect "kdf: a pin with a cost beyond the bounds or of another form does not match: ${bad:0:14}" "1|yes|no" \
+        "$(run_configure)|$(has "FERNET_KEY differs from the value Kamerplanter started with: stored credentials are encrypted with it and become unreadable (then remove $(pins_dir)/FERNET_KEY.kdf)" "$(out)")|$(exists "$SB/run/kamerplanter/app.env")"
+done
+printf '%s\n' "$good" >"$(pins_dir)/FERNET_KEY.kdf"
+# python3 cannot derive: the scrypt pin that decides cannot be checked, and
+# that is what the message says, not a changed value.
+run_configure_nopy() {  # [ARG...]: run_configure with a python3 that fails
+    (
+        # shellcheck disable=SC2329 # called by the script it is exported to
+        python3() { echo "python3: stub failure" >&2; return 1; }
+        export -f python3
+        run_configure "$@"
+    )
+}
+reboot
+run_configure >/dev/null
+expect "kdf: a value that cannot be pinned keeps its service from starting" "1|yes|no" \
+    "$(run_configure_nopy pin ERASURE_TOMBSTONE_SALT)|$(has "not pinning ERASURE_TOMBSTONE_SALT: $(pins_dir)/ERASURE_TOMBSTONE_SALT.kdf could not be written" "$(out)")|$(exists "$(pins_dir)/ERASURE_TOMBSTONE_SALT.kdf")"
+reboot
+rc=$(run_configure_nopy)
+expect "kdf: a pin that cannot be derived keeps the services stopped and says so" "1|yes|no|no" \
+    "$rc|$(has "the pin of FERNET_KEY, $(pins_dir)/FERNET_KEY.kdf, could not be derived to check the value of FERNET_KEY" "$(out)")|$(has "differs from" "$(out)")|$(exists "$SB/run/kamerplanter/app.env")"
+
+# An installation of #103: its HMAC pins are checked, and replaced by pins
+# derived with scrypt once the value matches, without stopping anything.
+new_appliance
+run_configure >/dev/null
+run_pin FERNET_KEY ERASURE_TOMBSTONE_SALT ARANGODB_PASSWORD >/dev/null
+keys+=("$(pin_key)")
+hmac_pins FERNET_KEY ERASURE_TOMBSTONE_SALT ARANGODB_PASSWORD
+mkdir -p "$SB/var/lib/kamerplanter/update"
+echo "sha256:a sha256:b checking" >"$SB/var/lib/kamerplanter/update/pending"
+reboot
+rc=$(run_configure)
+expect "kdf: during the check of an update, HMAC pins get their scrypt pins and are kept, the services start" "0|yes|yes|yes|yes|yes" \
+    "$rc|$(exists "$(pins_dir)/FERNET_KEY.hmac")|$(exists "$(pins_dir)/ARANGODB_PASSWORD.hmac")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf" 2>/dev/null)" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)|$([ "$(cat "$(pins_dir)/ARANGODB_PASSWORD.kdf" 2>/dev/null)" = "$(kdf_of "$(pin_key)" ARANGODB_PASSWORD "$(secret ARANGODB_PASSWORD)")" ] && echo yes)|$(has "kept until the update being checked is decided, for the release a rollback returns to: $(pins_dir)/FERNET_KEY.hmac" "$(out)")"
+rm "$SB/var/lib/kamerplanter/update/pending"
+reboot
+rc=$(run_configure)
+expect "kdf: once the update is decided, the HMAC pins are deleted, by key, without a warning" "0|no|no|no|yes|no" \
+    "$rc|$(exists "$(pins_dir)/FERNET_KEY.hmac")|$(exists "$(pins_dir)/ERASURE_TOMBSTONE_SALT.hmac")|$(exists "$(pins_dir)/ARANGODB_PASSWORD.hmac")|$(has "the pin of FERNET_KEY is now derived with scrypt: $(pins_dir)/FERNET_KEY.kdf replaces $(pins_dir)/FERNET_KEY.hmac" "$(out)")|$(has warning "$(out)")"
+# A run cut short after the scrypt pin was written, before the older ones
+# were deleted (or between their deletions): the next run checks what is
+# there, by the oldest pin, and finishes.
+pin_of "$(secret FERNET_KEY)" >"$(pins_dir)/FERNET_KEY"
+before=$(cat "$(pins_dir)/FERNET_KEY.kdf")
+reboot
+expect "kdf: interrupted: an unkeyed pin left beside the scrypt pin is checked and deleted, the scrypt pin kept" "0|no|yes" \
+    "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$before" ] && echo yes)"
+hmac_of "$(pin_key)" "$(secret FERNET_KEY)" >"$(pins_dir)/FERNET_KEY.hmac"
+pin_of "$(secret FERNET_KEY)" >"$(pins_dir)/FERNET_KEY"
+reboot
+expect "kdf: interrupted: both older pins left are deleted" "0|no|no|yes" \
+    "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY")|$(exists "$(pins_dir)/FERNET_KEY.hmac")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$before" ] && echo yes)"
+# A run cut short while it wrote the scrypt pin leaves the old one or the
+# new one whole (replace), and at most a temporary file beside it, which no
+# check reads.
+hmac_pins FERNET_KEY
+printf 'scrypt 10 8' >"$(pins_dir)/.FERNET_KEY.kdf.AbCdEf"
+reboot
+expect "kdf: interrupted while writing: the HMAC pin decides, the scrypt pin is written, the services start" "0|no|yes|yes" \
+    "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY.hmac")|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(secret FERNET_KEY)")" ] && echo yes)|$(exists "$SB/run/kamerplanter/app.env")"
+rm -f "$(pins_dir)/.FERNET_KEY.kdf.AbCdEf"
+# A value changed on the release of #103 after a rollback, as its docs say
+# (delete the HMAC pin, restart): it pins the new value in its form, beside
+# the scrypt pin of the old one. Back here the HMAC pin decides; the stale
+# scrypt pin is written anew and nothing stops.
+sed -i "s/^FERNET_KEY=.*/FERNET_KEY=$(fernet_of hmac-rotated)/" "$SB/etc/kamerplanter/secrets.env"
+hmac_of "$(pin_key)" "$(secret FERNET_KEY)" >"$(pins_dir)/FERNET_KEY.hmac"
+reboot
+rc=$(run_configure)
+expect "kdf: a stale scrypt pin beside a matching HMAC pin is written anew, the services start" "0|yes|no|yes|yes" \
+    "$rc|$([ "$(cat "$(pins_dir)/FERNET_KEY.kdf")" = "$(kdf_of "$(pin_key)" FERNET_KEY "$(fernet_of hmac-rotated)")" ] && echo yes)|$(exists "$(pins_dir)/FERNET_KEY.hmac")|$(exists "$SB/run/kamerplanter/app.env")|$(has "the pin of FERNET_KEY derived with scrypt was older than $(pins_dir)/FERNET_KEY.hmac, which a release before pinned after a rollback" "$(out)")"
+# An HMAC pin that differs beside a matching scrypt pin decides: the
+# services stay stopped, and the message names every pin to remove.
+hmac_of "$(pin_key)" "$(fernet_of elsewhere)" >"$(pins_dir)/FERNET_KEY.hmac"
+pin_of "$(fernet_of elsewhere)" >"$(pins_dir)/FERNET_KEY"
+reboot
+expect "kdf: an unkeyed pin that differs beside the others keeps the services stopped and names all three" "1|yes|yes" \
+    "$(run_configure)|$(has "(then remove $(pins_dir)/FERNET_KEY.kdf, $(pins_dir)/FERNET_KEY.hmac and $(pins_dir)/FERNET_KEY)" "$(out)")|$(exists "$(pins_dir)/FERNET_KEY.hmac")"
+rm "$(pins_dir)/FERNET_KEY"
+reboot
+expect "kdf: an HMAC pin that differs beside a matching scrypt pin keeps the services stopped" "1|yes" \
+    "$(run_configure)|$(has "(then remove $(pins_dir)/FERNET_KEY.kdf and $(pins_dir)/FERNET_KEY.hmac)" "$(out)")"
+# python3 cannot derive during the migration: the HMAC pin, which decides,
+# stays valid; a warning, the services start, the next run migrates.
+hmac_pins FERNET_KEY ERASURE_TOMBSTONE_SALT ARANGODB_PASSWORD
+reboot
+rc=$(run_configure_nopy)
+expect "kdf: a migration that cannot derive warns, keeps the HMAC pin, and the services start" "0|yes|no|yes" \
+    "$rc|$(exists "$(pins_dir)/FERNET_KEY.hmac")|$(exists "$(pins_dir)/FERNET_KEY.kdf")|$(has "warning: the pin of FERNET_KEY could not be migrated; kept and checked as before: $(pins_dir)/FERNET_KEY.hmac" "$(out)")"
+reboot
+expect "kdf: and the next run migrates" "0|no|yes" \
+    "$(run_configure)|$(exists "$(pins_dir)/FERNET_KEY.hmac")|$(exists "$(pins_dir)/FERNET_KEY.kdf")"
+# HMAC pins without their key: as for scrypt pins, the services stay
+# stopped and no new key is made.
+hmac_pins ERASURE_TOMBSTONE_SALT
+rm -f "$(pins_dir)"/*.kdf "$(pins_dir)/.key"
+reboot
+expect "kdf: HMAC pins whose key is gone keep the services stopped, no new key" "1|yes|no" \
+    "$(run_configure)|$(has "delete the files $(pins_dir)/*.kdf and $(pins_dir)/*.hmac and restart" "$(out)")|$(exists "$(pins_dir)/.key")"
 
 # A provisioned value of a key with a keyed pin (L14): restored only when it
 # matches.
@@ -620,7 +779,7 @@ leaked=none
 for k in "${keys[@]}"; do
     if [ -n "$k" ] && grep -qF -- "$k" "$all_output"; then leaked=$k; fi
 done
-expect "keyed: no key of the pins in anything the check printed" "none|10" "$leaked|${#keys[@]}"
+expect "keyed: no key of the pins in anything the check printed" "none|12" "$leaked|${#keys[@]}"
 
 # --- the step on unusual input ---
 new_appliance

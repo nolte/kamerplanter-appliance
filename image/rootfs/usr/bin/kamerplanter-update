@@ -14,8 +14,9 @@
 #   kamerplanter-update rollback [--force]
 #                                         back to the previous version and the
 #                                         data from before the update; --force
-#                                         returns to a version before keyed
-#                                         pins after their unkeyed form is gone
+#                                         returns to a version before the pins
+#                                         of this one after the forms it reads
+#                                         are gone
 #   kamerplanter-update allow-downgrade <disk release> <running release>
 #                                         as root: let the running release start
 #                                         the services on a data disk that the
@@ -288,17 +289,18 @@ rollback_support() {
     if has_feature "$root" "${2:-backup-locations}"; then echo supported; else echo unsupported; fi
 }
 
-# unkeyed_gone: why a release before keyed pins (#103), started, would no
-# longer protect a pinned value; empty when it would. Such a release checks
-# only the unkeyed pins $pins/KEY, and generates a value missing from
-# secrets.env anew when there is none (#104). Gone is the unkeyed pin of
-# every value pinned only in another form, $pins/KEY.SUFFIX (KEY.hmac in
-# this release): told by the names alone, whatever the form of a keyed pin,
-# and as that release looks, which follows a link. Pins that cannot be
-# checked (a data disk not in place, a directory that cannot be read) count
-# as gone. Reads no content, and nothing below /boot.
-unkeyed_gone() {
-    local f name names=()
+# pins_gone FORMS: why a release that reads only the pins of FORMS (suffixes:
+# '' for the unkeyed pins $pins/KEY of releases before keyed pins, .hmac for
+# the HMAC pins of releases before pins derived with scrypt, #103, #105),
+# started, would no longer protect a pinned value; empty when it would. Such
+# a release generates a value missing from secrets.env anew when it finds
+# none of its pins (#104). Gone are those of every value pinned only in
+# another form ($pins/KEY.SUFFIX): told by the names alone, whatever the
+# form of the other pins, and as that release looks, which follows a link.
+# Pins that cannot be checked (a data disk not in place, a directory that
+# cannot be read) count as gone. Reads no content, and nothing below /boot.
+pins_gone() {
+    local f name form names=()
     if ! data_disk_placed; then
         echo "the pins on the data disk kp-data cannot be checked, since it is not in place"
         return
@@ -313,27 +315,41 @@ unkeyed_gone() {
         name=${f##*/}
         name=${name%%.*}
         [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-        [ -e "$pins/$name" ] || names+=("$name")
+        for form in "$@"; do
+            [ ! -e "$pins/$name$form" ] || continue 2
+        done
+        names+=("$name")
     done
     [ ${#names[@]} -gt 0 ] || return 0
     mapfile -t names < <(printf '%s\n' "${names[@]}" | sort -u)
-    echo "the unkeyed pins of ${names[*]} are gone from $pins"
+    if [ $# = 1 ]; then
+        echo "the unkeyed pins of ${names[*]} are gone from $pins"
+    else
+        echo "the unkeyed and HMAC pins of ${names[*]} are gone from $pins"
+    fi
 }
 
 # pins_return_risk FROM: why a return to FROM, bootc's rollback deployment,
-# would leave a pinned value unprotected (#104); empty when it would not:
-# FROM lists keyed-pins in its features, or every unkeyed pin is there.
+# would leave a pinned value unprotected (#104, #105); empty when it would
+# not: FROM lists kdf-pins in its features, or it lists keyed-pins and every
+# value has an unkeyed or HMAC pin, or it lists neither and every value has
+# an unkeyed pin. A FROM that cannot be checked is held to the last.
 pins_return_risk() {
     local support gone what version
-    support=$(rollback_support "$1" keyed-pins)
+    support=$(rollback_support "$1" kdf-pins)
     [ "$support" != supported ] || return 0
-    gone=$(unkeyed_gone)
-    [ -n "$gone" ] || return 0
-    if [ "$support" = unsupported ]; then
-        what="predates keyed pins"
+    if [ "$support" = unsupported ] && [ "$(rollback_support "$1" keyed-pins)" = supported ]; then
+        gone=$(pins_gone '' .hmac)
+        what="predates pins derived with scrypt"
     else
-        what="cannot be checked for keyed pins"
+        gone=$(pins_gone '')
+        if [ "$support" = unsupported ]; then
+            what="predates keyed pins"
+        else
+            what="cannot be checked for keyed pins"
+        fi
     fi
+    [ -n "$gone" ] || return 0
     version=$(slot rollback version)
     printf '%s' "the previous version ${version:-unversioned} ($(short "$1")) $what, and $gone; it checks only those, so a value missing from $config_secrets would be generated anew there, and for FERNET_KEY or ERASURE_TOMBSTONE_SALT the data encrypted or keyed with the old value becomes unreadable"
 }
@@ -1107,8 +1123,9 @@ cmd_rollback() {
         die "no data backup from before the update exists for $(short "$previous"); returning would run it on data it may not read"
     fi
     [ -z "$(pending)" ] || die "an update is being checked; wait for its result"
-    # A release before keyed pins checks only their unkeyed form; once that is
-    # gone, it would generate a value missing from secrets.env anew (#104).
+    # A release before the pins of this one checks only their older forms
+    # (unkeyed, or unkeyed and HMAC); once those are gone, it would generate
+    # a value missing from secrets.env anew (#104, #105).
     # Only --force returns to it then, after the operator has made sure that
     # secrets.env holds every value.
     local risk forced=''
