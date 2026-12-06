@@ -799,6 +799,13 @@ write_issue() {
         if [ -n "$staged" ]; then echo "  update to $staged staged, activated in the next maintenance window"; fi
         if [ -n "$window" ]; then echo "  next maintenance window: $window"; fi
         if [ -n "$(pending)" ]; then echo "  an update is being checked"; fi
+        # E19 (R2): until a recovery passphrase is set, nothing of the data
+        # disk can be recovered once it is lost.
+        if [ ! -e "$recovery_record" ] && [ ! -L "$recovery_record" ]; then
+            echo "  recovery: no passphrase set (see: disks recovery set)"
+        elif [ -n "$(recovery_record_problem "$recovery_record")" ]; then
+            echo "  recovery: the record of the passphrase cannot be used (see: disks status)"
+        fi
         echo "  details: kamerplanter-update status"
     )
     # The empty line after it sets the message off from the login prompt.
@@ -890,6 +897,21 @@ cmd_status() {
              formerDisks: ($former | split("\n") | map(select(test("^[0-9A-Fa-f-]{36} ")) | split(" ")
                  | {uuid: .[0], kind: .[1], moveId: .[2], since: .[3], labelPending: (.[4] == "pending")}))}')
     fi
+    # The recovery passphrase (E19): whether it is set, or why its record
+    # cannot be used. The copies and the export are not written by this
+    # release; their fields stay empty.
+    local recovery recovery_set=false recovery_when='' recovery_problem=''
+    if [ -e "$recovery_record" ] || [ -L "$recovery_record" ]; then
+        recovery_problem=$(recovery_record_problem "$recovery_record")
+        if [ -z "$recovery_problem" ]; then
+            recovery_set=true
+            recovery_when=$(record_field SET "$recovery_record")
+        fi
+    fi
+    recovery=$(jq -cn --argjson set "$recovery_set" --arg when "$recovery_when" --arg problem "$recovery_problem" '
+        def n: if . == "" then null else . end;
+        {passphrase: $set, set: (if $set then ($when | n) else null end), copies: [], exported: null,
+         problem: ($problem | n)}')
     local backups_json
     backups_json=$(backup_list)
     # Whether a return to the previous version would leave a pinned value
@@ -900,6 +922,7 @@ cmd_status() {
     doc=$(host | jq --arg window "$(next_window)" --arg postponed "$(postponed_until || true)" --arg risk "$risk" \
         --arg pending "$(pending)" --rawfile failed <(cat "$state/failed" 2>/dev/null || true) \
         --argjson disk "$disk" --argjson move "$move" --argjson switch "$switch" --argjson backups "$backups_json" \
+        --argjson recovery "$recovery" \
         --slurpfile log <(tail -n 20 "$state/log.jsonl" 2>/dev/null || true) '
         def slot(s): .status[s].image // null | if . == null then null else
             {version, digest: .imageDigest, image: .image.image, timestamp} end;
@@ -915,13 +938,14 @@ cmd_status() {
           dataDiskMove: $move,
           dataDiskSwitch: $switch,
           backups: $backups,
+          recovery: $recovery,
           record: $log
         }')
     if [ "$json" = 1 ]; then
         printf '%s\n' "$doc"
         return
     fi
-    jq -r '
+    jq -r --arg notice "$recovery_notice" '
         def v(s): if s == null then "none" else "\(s.version // "unversioned") (\(s.digest[7:19]))" end;
         "Update source:  \(.source // "none")",
         "Running:        \(v(.booted))",
@@ -970,6 +994,9 @@ cmd_status() {
                elif .problem then "; cannot be read now: \(.problem)"
                elif .deleteAfter then "; deleted after \(.deleteAfter)"
                else "" end)),
+        "Recovery:       " + (.recovery | if .problem then "the recovery record cannot be used: \(.problem)"
+            elif .passphrase then "passphrase set on \(.set // "an unknown date")"
+            else $notice end),
         "",
         "Recent events:",
         (.record[] | "  \(.time)  \(.event)  \(.result)  \(.detail)")' <<<"$doc"

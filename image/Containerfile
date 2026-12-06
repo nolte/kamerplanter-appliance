@@ -37,7 +37,10 @@ LABEL org.opencontainers.image.title="Kamerplanter appliance" \
 # attr provides getfattr, with which kamerplanter-update checksums the
 # extended attributes of a pre-update backup (spec/update-and-rollback/ D10);
 # without it no backup is taken, and no update is kept.
-RUN dnf -y install cloud-init attr \
+# age (age, age-keygen) wraps the key of the recovery passphrase with it
+# (`disks recovery set`, spec/distribution-requirements/ E19), and tar is the
+# format the recovery files are to carry (#232); both are checked below.
+RUN dnf -y install cloud-init attr age tar \
     && dnf clean all \
     && rm -rf /run/cloud-init /run/dnf /var/cache /var/lib/cloud \
         /var/lib/dhcpcd /var/lib/dnf /var/log
@@ -49,6 +52,25 @@ COPY rootfs/ /
 # build fails unless it derives at the cost configure writes (pin_kdf_cost
 # there: 2^15, 8, 1, with the memory limit it passes).
 RUN python3 -I -c 'import hashlib; n = 1 << 15; r = 8; p = 1; assert len(hashlib.scrypt(b"value", salt=b"key", n=n, r=r, p=p, maxmem=128 * r * (n + 2) + 128 * r * p + (1 << 20), dklen=32)) == 32'
+
+# The recovery passphrase (E19) goes to age only through a pseudo-terminal
+# (/usr/lib/kamerplanter/age-passphrase.py, age_passphrase in
+# /usr/lib/kamerplanter/env.sh): age reads a passphrase from its terminal
+# alone. The build fails unless age and tar run, and a new identity wrapped
+# with a passphrase through that path opens with it to an identity whose
+# public key a test message encrypted to decrypts with, and does not open
+# with another passphrase: the functions `disks recovery set` runs. Nothing
+# of it is written to a file; the build log shows the versions and the
+# installed size of both packages (the image grows by it, F5, F6).
+RUN bash -euo pipefail -c '. /usr/lib/kamerplanter/env.sh \
+    && age --version && age-keygen --version && tar --version | sed -n 1p \
+    && rpm -q --qf "%{NAME} %{VERSION}-%{RELEASE}: %{SIZE} bytes installed\n" age tar \
+    && pass="build-check-passphrase" \
+    && wrapped=$(recovery_wrap "$pass") \
+    && recipient=$(recovery_recipient "$pass" "$wrapped") \
+    && recovery_round_trip "$pass" "$wrapped" "$recipient" \
+    && ! recovery_recipient "another-passphrase" "$wrapped" >/dev/null 2>&1 \
+    && echo "age: a wrapped identity opens with its passphrase only, through age-passphrase.py"'
 
 # The public half of the shared key that signs released system images.
 # Updates are verified against it (spec/update-and-rollback/ B3); a build
