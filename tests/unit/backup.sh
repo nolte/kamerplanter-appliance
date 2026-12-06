@@ -588,7 +588,7 @@ pending_former='aaaaaaaa-1111-4111-8111-111111111111 former m 2026-01-01T00:00:0
 expect "features: this image lists data-disk-switch" yes "$(feat "$root/image/rootfs" data-disk-switch)"
 for w in requested copying moved falling-back; do
     switch_sandbox "$knows" "$w"
-    expect "switch $w: rollback refused, also with --force, nothing switched" "1|1||yes" \
+    expect "switch $w: rollback refused, also with --force, nothing switched" "1|1|||yes" \
         "$(tool rollback)|$(tool rollback --force)|$(lines "$SB/calls")|$(cat "$st/pending" 2>/dev/null)|$(said "the data disk is being switched to another disk ($w)")"
 done
 switch_sandbox "$knows" verified "$pending_former"

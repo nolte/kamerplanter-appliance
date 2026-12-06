@@ -356,7 +356,7 @@ switch_unsettled() {
 # for the data disk.
 relabel_pending() {
     [ -f "$data_disk_former" ] || return 1
-    awk '$5 == "pending" { found = 1 } END { exit !found }' -- "$data_disk_former"
+    awk '$5 == "pending" { found = 1 } END { exit !found }' "$data_disk_former"
 }
 
 # cleanup_due SINCE DAYS NOW: whether something kept for DAYS days

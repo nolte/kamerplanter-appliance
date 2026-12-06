@@ -2573,9 +2573,9 @@ move_in() {
 # a disk, and is not made here: it fails before anything is touched.
 move_copy() {
     local kind=$1 src_mnt=$2 dst_mnt=$3 place dir path ends src dst running entry need free mid app left=()
-    local extra=0 from_disk="system disk" to_disk="$label disk"
+    local extra=0 from_disk="system disk" to_disk
     case $kind in
-        system-to-disk) ;;
+        system-to-disk) to_disk="$label disk" ;;
         disk-to-disk) from_disk="data disk" to_disk="new disk" ;;
         *) echo "move_copy: a copy of kind $kind is not made here" >&2; return 1 ;;
     esac
@@ -2838,7 +2838,7 @@ disk_label() {
 former_add() {
     local uuid=${1,,} lines
     [ -n "$uuid" ] || return 0
-    lines=$(awk -v u="$uuid" 'tolower($1) != u' -- "$data_disk_former" 2>/dev/null || true)
+    lines=$(awk -v u="$uuid" 'tolower($1) != u' "$data_disk_former" 2>/dev/null || true)
     install -d -m 0700 "$records" || return 1
     {
         if [ -n "$lines" ]; then printf '%s\n' "$lines"; fi
@@ -2851,14 +2851,14 @@ former_add() {
 former_drop() {
     local lines
     [ -f "$data_disk_former" ] && grep -qi -- "^${1,,} " "$data_disk_former" || return 0
-    lines=$(awk -v u="${1,,}" 'tolower($1) != u' -- "$data_disk_former") || return 1
+    lines=$(awk -v u="${1,,}" 'tolower($1) != u' "$data_disk_former") || return 1
     { if [ -n "$lines" ]; then printf '%s\n' "$lines"; fi; } | replace "$data_disk_former"
 }
 
 # former_mark UUID RELABEL: sets RELABEL of the line of UUID in former-disks.
 former_mark() {
     local lines
-    lines=$(awk -v u="${1,,}" -v r="$2" 'tolower($1) == u { $5 = r } { print }' -- "$data_disk_former") || return 1
+    lines=$(awk -v u="${1,,}" -v r="$2" 'tolower($1) == u { $5 = r } { print }' "$data_disk_former") || return 1
     printf '%s\n' "$lines" | replace "$data_disk_former"
 }
 
