@@ -534,6 +534,11 @@ clear_restore_issue() {
 # completely. Checked explicitly, because callers test it in a condition,
 # where set -e does not apply. A destination bound from the data disk is a
 # mount point: it stays, and only what it holds is replaced, on the disk.
+# Its extended attributes are made those of the source (xattrs_like in
+# /usr/lib/kamerplanter/env.sh), since cp -a keeps one it has besides, and
+# the full checksum of a restore counts it (#99, item 5): before the copy
+# without its default ACL, which what the copy creates would inherit, and
+# after it exactly.
 # Sets copied_volumes to the names of the volumes copied.
 copy_volumes() {
     local name
@@ -542,7 +547,12 @@ copy_volumes() {
         [ -d "$1/$name" ] || continue
         if mountpoint -q "$2/$name"; then
             find "$2/$name" -mindepth 1 -maxdepth 1 -exec rm -rf {} + || return 1
-            cp -a --reflink=auto "$1/$name/." "$2/$name/" || return 1
+            if ! xattrs_like "$1/$name" "$2/$name" system.posix_acl_default ||
+                ! cp -a --reflink=auto "$1/$name/." "$2/$name/" ||
+                ! xattrs_like "$1/$name" "$2/$name"; then
+                echo "$2/$name could not be made a copy of $1/$name with its extended attributes" >&2
+                return 1
+            fi
             sync -f "$2/$name" || return 1
         else
             rm -rf "${2:?}/$name" || return 1

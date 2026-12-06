@@ -259,6 +259,53 @@ expect "checksums: legacy cannot tell those links apart" "$(backup_checksums leg
 expect "checksums: full can" yes "$([ "$(backup_checksums full "$ck/l1" .)" != "$(backup_checksums full "$ck/l2" .)" ] && echo yes)"
 expect "checksums: a directory that cannot be read fails" fails "$(backup_checksums both "$ck/none" . || echo fails)"
 
+# --- the attributes of a volume root that stays (#99, item 5) ---
+# cp -a SRC/. DST/ keeps an attribute DST has besides those of SRC, and what
+# it creates inherits a default ACL of DST; xattrs_like, before the copy
+# without that ACL and after it exactly, removes them, in every namespace
+# the full checksum counts. The root is v in s (the backup) and in d (a
+# volume that is a mount point).
+xa=$work/xattrs
+mkdir -p "$xa/s/v/_data/sub" "$xa/d/v"
+printf 'one' >"$xa/s/v/_data/f"
+setfattr -n user.both -v from-backup "$xa/s/v"
+setfacl -m u:0:r "$xa/s/v/_data/f"
+# make_volume: d/v emptied, with attributes of its own, as before a restore.
+make_volume() {
+    rm -rf -- "$xa/d" && mkdir -p "$xa/d/v" &&
+        setfattr -n user.both -v from-volume "$xa/d/v" &&
+        setfattr -n user.extra -v x "$xa/d/v" &&
+        setfattr -n 'user.odd\name=x' -v x "$xa/d/v" &&
+        setfacl -m u:0:r "$xa/d/v" && setfacl -d -m u:0:rx "$xa/d/v"
+}
+want=$(backup_checksums full "$xa/s" ./v)
+make_volume
+cp -a "$xa/s/v/." "$xa/d/v/"
+expect "xattrs: cp -a alone keeps what the root of the destination has besides" yes \
+    "$([ "$(backup_checksums full "$xa/d" ./v)" != "$want" ] && echo yes)"
+make_volume
+expect "xattrs: before the copy, without the default ACL" 0 "$(xattrs_like "$xa/s/v" "$xa/d/v" system.posix_acl_default; echo $?)"
+expect "xattrs: before the copy, a name both carry stays" user.both "$(xattr_names "$xa/d/v")"
+cp -a "$xa/s/v/." "$xa/d/v/"
+expect "xattrs: after the copy, exactly" 0 "$(xattrs_like "$xa/s/v" "$xa/d/v"; echo $?)"
+expect "xattrs: then the root carries the names of the source" "$(xattr_names "$xa/s/v" | LC_ALL=C sort)" "$(xattr_names "$xa/d/v" | LC_ALL=C sort)"
+expect "xattrs: a name both carry has the value of the source" from-backup "$(getfattr --only-values -n user.both "$xa/d/v")"
+expect "xattrs: then the full checksum is that of the source" "$want" "$(backup_checksums full "$xa/d" ./v)"
+make_volume
+setfacl -d -m u:0:rx "$xa/s/v"
+want=$(backup_checksums full "$xa/s" ./v)
+xattrs_like "$xa/s/v" "$xa/d/v" system.posix_acl_default && cp -a "$xa/s/v/." "$xa/d/v/" && xattrs_like "$xa/s/v" "$xa/d/v"
+expect "xattrs: a default ACL the source has is copied" "$want" "$(backup_checksums full "$xa/d" ./v)"
+setfacl -k "$xa/s/v"
+setfattr -n user.extra -v x "$xa/d/v"
+expect "xattrs: a source that cannot be read fails, and nothing is removed" "fails|x" \
+    "$(xattrs_like "$xa/none" "$xa/d/v" || echo fails)|$(getfattr --only-values -n user.extra "$xa/d/v")"
+expect "xattrs: a destination that is not there fails" fails "$(xattrs_like "$xa/s/v" "$xa/none" || echo fails)"
+# shellcheck disable=SC2329 # called by xattrs_like
+setfattr() { case " $* " in *" -x "*) return 1 ;; esac; command setfattr "$@"; }
+expect "xattrs: an attribute that cannot be removed fails" fails "$(xattrs_like "$xa/s/v" "$xa/d/v" || echo fails)"
+unset -f setfattr
+
 # --- writing and deleting backups never follows a link (W1) ---
 # A disk prepared elsewhere may carry update-backup, or an entry in it, as a
 # symbolic link to a directory of the system; root must not follow it.
@@ -567,6 +614,27 @@ setfattr -n user.kamerplanter -v x "$st/backup/$NEW/valkey_data/_data/dump.rdb"
 expect "guard: an extended attribute added to the backup: not restored, the services stay stopped" "1|not restored|$NEW $OLD checking" \
     "$(tool guard)|$(restored)|$(cat "$st/pending")"
 expect "guard: the refusal names the checksum" yes "$(grep -q 'does not match the checksum recorded when it was taken' "$SB/out" && echo yes)"
+# A volume that is a mount point, as one bound from the data disk is, stays
+# and only what it holds is replaced: an extended attribute or an ACL its
+# root has and the backup has not is removed, and nothing restored in it
+# inherits its default ACL: the restore passes (#99, item 5). The sandbox
+# makes every path a mount point.
+restore_sandbox both
+setfattr -n user.kamerplanter -v x "$vol/arangodb_data"
+setfacl -m u:0:r "$vol/arangodb_data"
+setfacl -d -m u:0:rx "$vol/arangodb_data"
+expect "guard: an attribute on the root of a mounted volume: restored, the attribute and the ACL gone" "0|restored||" \
+    "$(MOUNTED=1 tool guard)|$(restored)|$(cat "$st/pending" 2>/dev/null)|$(xattr_names "$vol/arangodb_data")"
+restore_sandbox both
+setfattr -n user.kamerplanter -v x "$vol/arangodb_data"
+# shellcheck disable=SC2329 # called by the tool it is exported to
+setfattr() { case " $* " in *" -x "*) return 1 ;; esac; command setfattr "$@"; }
+rc=$(export -f setfattr; MOUNTED=1 tool guard)
+unset -f setfattr
+expect "guard: an attribute on the root of a mounted volume that cannot be removed: the services stay stopped" "1|$NEW $OLD checking" \
+    "$rc|$(cat "$st/pending")"
+expect "guard: the failure names the copy of the volumes" yes \
+    "$(grep -q 'the volumes could not be copied' "$st/log.jsonl" && grep -q '/arangodb_data could not be made a copy of .* with its extended attributes' "$SB/out" && echo yes)"
 # A disk that returns other data when the backup is read again: what was
 # copied is verified, not what was read before (cp is the second read).
 restore_sandbox both
