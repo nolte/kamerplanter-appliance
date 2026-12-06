@@ -297,6 +297,14 @@ want=$(backup_checksums full "$xa/s" ./v)
 xattrs_like "$xa/s/v" "$xa/d/v" system.posix_acl_default && cp -a "$xa/s/v/." "$xa/d/v/" && xattrs_like "$xa/s/v" "$xa/d/v"
 expect "xattrs: a default ACL the source has is copied" "$want" "$(backup_checksums full "$xa/d" ./v)"
 setfacl -k "$xa/s/v"
+# A name of the source the destination lacks is no failure before the copy:
+# cp -a gives it (the switch onto the system disk, #22, and a restore).
+make_volume
+setfattr -n user.only-source -v s "$xa/s/v"
+want=$(backup_checksums full "$xa/s" ./v)
+expect "xattrs: a name only the source carries: before the copy, after it exactly, the checksum the source's" "0|0|$want" \
+    "$(xattrs_like "$xa/s/v" "$xa/d/v" system.posix_acl_default; echo $?)|$(cp -a "$xa/s/v/." "$xa/d/v/" && xattrs_like "$xa/s/v" "$xa/d/v"; echo $?)|$(backup_checksums full "$xa/d" ./v)"
+setfattr -x user.only-source "$xa/s/v"
 setfattr -n user.extra -v x "$xa/d/v"
 expect "xattrs: a source that cannot be read fails, and nothing is removed" "fails|x" \
     "$(xattrs_like "$xa/none" "$xa/d/v" || echo fails)|$(getfattr --only-values -n user.extra "$xa/d/v")"
@@ -630,6 +638,38 @@ switch_sandbox "$knows" verified "$pending_former"
 tool status >/dev/null
 expect "switch verified: the status text names the switch and the disk whose label is pending" "yes|yes" \
     "$(said "Data disk switch: onto /dev/disk/by-id/virtio-new")|$(said "former disk:  aaaaaaaa-1111-4111-8111-111111111111 (former data disk")"
+# A switch onto the system disk (#22 item B): no data disk is set up while
+# the services are checked from the system disk; a failed check returns to
+# the old disk (never "missing": no disk can be), and the backups the switch
+# took onto the system disk are left alone until it is settled.
+system_switch_sandbox() {
+    new_sandbox "$knows"
+    printf 'STATE=%s\nTARGET=system\nBACKUPS=%s\n' "$1" "$OLD" >"$SB/var/lib/kamerplanter/disks/switch.env"
+}
+system_switch_sandbox moved
+expect "switch onto the system disk, moved: unhealthy returns to the old disk" "0|move unhealthy unlocked" \
+    "$(UNHEALTHY=1 tool health)|$(lines "$SB/disks-calls")"
+system_switch_sandbox moved
+expect "switch onto the system disk, moved: healthy is recorded" "0|move healthy unlocked" \
+    "$(tool health)|$(lines "$SB/disks-calls")"
+system_switch_sandbox moved
+printf 'LOCATION=system-disk\nUUID=\nSHA256=s\nTAKEN=2000-01-01T00:00:00Z\n' >"$st/backups/$OLD"
+mkdir -p "$st/backup/$OLD"
+: >"$SB/out"
+expect "switch onto the system disk, moved: its backups cannot be read now, no data disk, the status names the system disk" \
+    "0|it was taken onto the system disk by a switch of the data disk that is not settled yet|null|system" \
+    "$(tool status --json)|$(jq -r '.backups[0].problem' "$SB/out")|$(jq -c .dataDisk "$SB/out")|$(jq -r .dataDiskSwitch.disk "$SB/out")"
+expect "switch onto the system disk, moved: a cleanup keeps its backups" "yes|yes" \
+    "$(tool fetch >/dev/null; [ -d "$st/backup/$OLD" ] && echo yes || echo no)|$([ -e "$st/backups/$OLD" ] && echo yes || echo no)"
+: >"$SB/out"
+tool status >/dev/null
+expect "switch onto the system disk: the status text says so" yes "$(said "Data disk switch: onto the system disk on")"
+system_switch_sandbox verified
+printf 'LOCATION=system-disk\nUUID=\nSHA256=s\nTAKEN=2999-01-01T00:00:00Z\n' >"$st/backups/$OLD"
+mkdir -p "$st/backup/$OLD"
+: >"$SB/out"
+expect "switch onto the system disk, verified: its backups are read as any on the system disk" "0|null" \
+    "$(tool status --json)|$(jq -c '.backups[0].problem' "$SB/out")"
 
 # A manual rollback to a release before keyed pins (#103), which checks only
 # the unkeyed pins, is refused once one of them is gone, unless forced: that

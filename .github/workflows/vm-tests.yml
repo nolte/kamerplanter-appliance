@@ -685,8 +685,11 @@ jobs:
   # disk of data from disk to disk, one after the other; luks-switch that of
   # luks; older switches it, then boots a release whose scripts know data
   # disks but not the switch (the variant pre-switch, its scripts fetched
-  # below) on the disks the switch left. A chain stays within the job's 120
-  # minutes: the switch chain waits out one health check of 4 minutes (d11).
+  # below) on the disks the switch left. system switches the data disk of
+  # data back onto the system disk (d13), then runs the scripts of that
+  # release on what the switch left there (d16-system). A chain stays within
+  # the job's 120 minutes: the switch chain waits out one health check of 4
+  # minutes (d11).
   data-disk:
     name: data-disk (${{ matrix.name }})
     needs: build
@@ -723,6 +726,10 @@ jobs:
           - name: older release
             id: older
             steps: build none data older
+            dev-disk: false
+          - name: back onto the system disk
+            id: system
+            steps: build none data system system-older
             dev-disk: false
     steps:
       # The consent again, right after the build (#180); the comment above
@@ -815,12 +822,13 @@ jobs:
           rm -f .build/ci/tools.tar.zst .build/ci/system-image.tar
           df -h /
 
-      # d16: the scripts of the last release before the switch of the data
-      # disk (develop at #235), which know data disks but not the switch; the
-      # variant pre-switch puts them on the image under test, so that the
-      # rest of the system is the one the data disk was set up by.
+      # d16 and d16-system: the scripts of the last release before the switch
+      # of the data disk (develop at #235), which know data disks but not the
+      # switch; the variant pre-switch puts them on the image under test, so
+      # that the rest of the system is the one the data disk was set up by
+      # (d16-system binds them over this release's on the running VM).
       - name: Fetch the scripts of the release before the switch
-        if: matrix.id == 'older'
+        if: matrix.id == 'older' || matrix.id == 'system'
         env:
           PRE_SWITCH: 8433a8d3a820811b82332e81011eebc0c29dc9d9
         run: |

@@ -1359,9 +1359,9 @@ expect "endpoints: a disk side without its mount is refused (it would be below /
     "$(move_endpoints system-to-disk etc /etc/kamerplanter "" "" || echo refused)|$(move_endpoints disk-to-disk etc /etc/kamerplanter "" "$n" || echo refused)|$(move_endpoints disk-to-disk etc /etc/kamerplanter "$d" "" || echo refused)|$(move_endpoints disk-to-system etc /etc/kamerplanter "" "" || echo refused)"
 expect "endpoints: an endpoint with a blank is refused" "refused|refused" \
     "$(move_endpoints disk-to-disk etc /etc/kamerplanter "$d" $'/run/a b' || echo refused)|$(move_endpoints disk-to-disk etc /etc/kamerplanter $'/run/a\nb' "$n" || echo refused)"
-mc=$( (move_copy disk-to-system "$d" "") 2>&1); rc=$?
-expect "move copy: a copy onto the system disk is not made, nothing is run" \
-    "1|move_copy: a copy of kind disk-to-system is not made here" "$rc|$mc"
+mc=$( (move_copy system-to-system "" "") 2>&1); rc=$?
+expect "move copy: a copy of another kind is not made, nothing is run" \
+    "1|move_copy: a copy of kind system-to-system is not made here" "$rc|$mc"
 
 # The first move runs the commands it ran before move_copy took endpoints:
 # the trace of move_in (tests/unit/lib/move-trace.sh), every case of a copy
@@ -1433,6 +1433,39 @@ expect "copy place: disk to system keeps a newline name, attributes, ACLs and ha
 setfattr -x user.kamerplanter "$sr/var/lib/containers/storage/volumes/arangodb_data/_data/f"
 expect "same place: disk to system, a dropped attribute differs" differs \
     "$(records=$work/tree-records; same_place volumes/arangodb_data "$u9_src/volumes/arangodb_data" "$sr/var/lib/containers/storage/volumes/arangodb_data" && echo same || echo differs)"
+# A switch onto the system disk (#22 item B) empties the four paths there
+# (system_places_empty) and copies into them: a volume into its directory,
+# which Podman's record points to, the directory itself given exactly the
+# attributes of the source (xattrs_like).
+u9_places() {  # u9_places ROOT: data_disk_places below ROOT, as on the system disk
+    data_disk_places=("etc $1/etc/kamerplanter" "pinned $1/var/lib/kamerplanter/pinned"
+        "volumes/arangodb_data $1/var/lib/containers/storage/volumes/arangodb_data"
+        "volumes/valkey_data $1/var/lib/containers/storage/volumes/valkey_data")
+}
+ss=$(mktemp -d "$work/u9-system.XXXXXX")
+mkdir -p "$ss/etc/kamerplanter" "$ss/var/lib/containers/storage/volumes/arangodb_data/_data/old" \
+    "$ss/var/lib/containers/storage/volumes/valkey_data"
+echo stale >"$ss/etc/kamerplanter/secrets.env"
+echo stale >"$ss/var/lib/containers/storage/volumes/arangodb_data/_data/old/f"
+setfattr -n user.stale -v y "$ss/var/lib/containers/storage/volumes/arangodb_data"
+setfattr -n user.dir -v z "$u9_src/volumes/arangodb_data"
+expect "system places: emptied, the directories kept, a missing one left to the copy" "0|||yes|absent" \
+    "$( (u9_places "$ss"; why=; system_places_empty; echo "$?|$why|$(ls -A "$ss/etc/kamerplanter")|$([ -d "$ss/var/lib/containers/storage/volumes/arangodb_data" ] && echo yes)|$([ -e "$ss/var/lib/kamerplanter/pinned" ] && echo created || echo absent)") )"
+expect "copy place: disk to system into the emptied paths, every location the same" "$all_same" \
+    "$( (u9_places "$ss"; u9 disk-to-system "") )"
+expect "copy place: a volume copied into its directory: its data, and exactly the attributes of the source" "db|z|" \
+    "$(cat "$ss/var/lib/containers/storage/volumes/arangodb_data/_data/f")|$(getfattr -h --only-values -n user.dir -- "$ss/var/lib/containers/storage/volumes/arangodb_data" 2>/dev/null)|$(getfattr -h --only-values -n user.stale -- "$ss/var/lib/containers/storage/volumes/arangodb_data" 2>/dev/null)"
+setfattr -x user.dir "$u9_src/volumes/arangodb_data"
+sl=$(mktemp -d "$work/u9-link.XXXXXX")
+mkdir -p "$sl/elsewhere" "$sl/var/lib/kamerplanter"
+ln -s "$sl/elsewhere" "$sl/var/lib/kamerplanter/pinned"
+mkdir -p "$sl/etc"; echo f >"$sl/etc/kamerplanter"
+expect "system places: a path that is a file is refused, nothing after it emptied" "1|$sl/etc/kamerplanter is not a directory" \
+    "$( (u9_places "$sl"; why=; system_places_empty; echo "$?|$why") )"
+rm "$sl/etc/kamerplanter"
+echo keep >"$sl/elsewhere/f"
+expect "system places: a symbolic link is refused and not followed" "1|$sl/var/lib/kamerplanter/pinned is a symbolic link|keep" \
+    "$( (u9_places "$sl"; why=; system_places_empty; echo "$?|$why|$(cat "$sl/elsewhere/f")") )"
 
 # The move record: written whole and durably, one line per value.
 records=$work/records data_disk_move=$work/records/move.env
@@ -1937,9 +1970,17 @@ expect "switch: the fields of switch.env, STATE first" \
 # U11: why the command refuses before it looks at the disk (R2, R7).
 # Arguments: TARGET PENDING MOVE SWITCH DATA FROM_ENCRYPTION KEYED UNENCRYPTED.
 new=/dev/disk/by-id/virtio-new
-expect "switch refused: onto the system disk (a later release)" \
-    "a switch onto the system disk is not supported by this release; name another disk" \
-    "$(switch_refusal system 1 '' '' ok none 0 0)"
+expect "switch: onto the system disk from an unencrypted disk" "" "$(switch_refusal system 1 '' '' ok none 0 0)"
+expect "switch refused (R7): onto the system disk from an encrypted disk without --unencrypted" \
+    "the data disk is encrypted, and the system disk is not: confirm that the data goes onto the unencrypted system disk with --unencrypted" \
+    "$(switch_refusal system 1 '' '' ok luks2 0 0)"
+expect "switch (R7): onto the system disk from an encrypted disk, confirmed" "" "$(switch_refusal system 1 '' '' ok luks2 0 1)"
+expect "switch refused: onto the system disk with --key-file" \
+    "the system disk is not encrypted by the appliance, so --key-file does not apply to it" \
+    "$(switch_refusal system 1 '' '' ok none 1 0)"
+expect "switch refused: onto the system disk, the checks before it as for a disk" \
+    "an update is not decided yet (see: kamerplanter-update status); switch the data disk once it is decided|the move from the system disk onto the data disk is copying, not verified yet (see: disks status)|a switch of the data disk is moved already (see: disks status)|no data disk is set up; name one with: disks name data PATH" \
+    "$(switch_refusal system 0 '' '' ok none 0 0)|$(switch_refusal system 1 copying '' ok none 0 0)|$(switch_refusal system 1 '' moved ok none 0 0)|$(switch_refusal system 1 '' '' not-set-up none 0 0)"
 expect "switch refused: an update undecided" \
     "an update is not decided yet (see: kamerplanter-update status); switch the data disk once it is decided" \
     "$(switch_refusal "$new" 0 '' '' ok none 0 0)"
@@ -2109,6 +2150,83 @@ expect "former-disks: the disk of a failed switch switched onto is dropped, the 
     "$(switch_case none none; data_disk_former=$sb/former-disks; now() { echo T; }
        former_add "$from_id" former m pending; former_add "$to_id" target m "done"; former_drop "${to_id^^}"
        kept=$(awk '{print $1, $2}' "$data_disk_former"); former_drop "$from_id"; printf '%s|%s' "$kept" "$(cat "$data_disk_former")")"
+
+# U14 (system disk, #22 item B): a switch onto the system disk names no
+# disk: data.env goes (switch-from.env keeps it), DATA_DISK and its force
+# leave the naming, move.env is kept apart under the switch's move ID, and
+# the backups taken along say LOCATION=system-disk; back from it, each is
+# undone. Only the backups the switch took along change.
+sw=dddddddd-4444-4444-8444-444444444444
+names_in() {  # names_in DIR [PATTERN]: the names in DIR that match PATTERN (default *), sorted, on one line
+    local f out=()
+    for f in "$1"/${2:-*}; do if [ -e "$f" ]; then out+=("${f##*/}"); fi; done
+    echo "${out[*]}"
+}
+system_case() {
+    records_case
+    data_disk_move=$sb/move.env
+    printf 'STATE=verified\nMOVE_ID=m\n' >"$data_disk_move"
+    switch_write TARGET=system TO_UUID= MOVE_ID="$sw"
+}
+system_seen() {  # system_seen RC: what the records say after switch_records, and its status RC
+    printf '%s|%s|%s|%s|%s|%s|%s|%s' "$(if [ -e "$record" ]; then grep -E '^UUID=' "$record"; else echo none; fi)" \
+        "$(grep -v '^#' "$naming_file" | paste -sd,)" "$(paste -sd, "$update_backups/$digest_a")" \
+        "$(record_field LOCATION "$update_backups/$digest_b")" "$(record_field LOCATION "$update_backups/$digest_c")" \
+        "$(record_field STATE "$data_disk_move")" "$(record_field STATE "$sb/move-before-switch-$sw.env")" "$1"
+}
+expect "records: to the system disk" \
+    "none|BACKUP_DISK=/dev/disk/by-id/virtio-b|SHA256=s,SHA256_FULL=f,TAKEN=t,TO=x,LOCATION=system-disk,UUID=|backup-disk|data-disk||verified|0" \
+    "$(system_case; switch_records to; system_seen "$?")"
+expect "records: to the system disk twice is once" \
+    "none|BACKUP_DISK=/dev/disk/by-id/virtio-b|SHA256=s,SHA256_FULL=f,TAKEN=t,TO=x,LOCATION=system-disk,UUID=|backup-disk|data-disk||verified|0" \
+    "$(system_case; switch_records to; switch_records to; system_seen "$?")"
+expect "records: back from the system disk to the old disk" \
+    "UUID=$from_id|DATA_DISK=/dev/disk/by-id/virtio-old,BACKUP_DISK=/dev/disk/by-id/virtio-b|SHA256=s,SHA256_FULL=f,TAKEN=t,TO=x,LOCATION=data-disk,UUID=$from_id|backup-disk|data-disk|verified||0" \
+    "$(system_case; switch_records to; switch_records from; system_seen "$?")"
+expect "records: before the commit, back from the system disk changes nothing but a forced naming stays" \
+    "UUID=$from_id|DATA_DISK=/dev/disk/by-id/virtio-old,DATA_DISK_FORCE=1,BACKUP_DISK=/dev/disk/by-id/virtio-b|LOCATION=data-disk,UUID=$from_id,SHA256=s,SHA256_FULL=f,TAKEN=t,TO=x|backup-disk|data-disk|verified||0" \
+    "$(system_case; switch_records from; system_seen "$?")"
+expect "records: without the kept record of the old disk, data.env is not deleted" "UUID=$from_id|1" \
+    "$(system_case; rm -f "$switch_from"; switch_records to; rc=$?; printf '%s|%s' "$(grep -E '^UUID=' "$record")" "$rc")"
+expect "records: a data disk without a move record keeps none (OQ-7)" "0|0" \
+    "$(system_case; rm -f "$data_disk_move"; switch_records to && switch_records from; rc=$?; printf '%s|%s' "$(names_in "$sb" 'move*' | wc -w)" "$rc")"
+expect "switch shown: the system disk, or the path" "the system disk|/dev/disk/by-id/virtio-new" \
+    "$(switch_case none none; switch_write TARGET=system; switch_shown)|$(switch_case none none; switch_shown)"
+
+# U17: a switch onto the system disk comments out the disk naming in the
+# copied user file, where it would name disks again, and writes
+# /etc/kamerplanter into every other installed deployment (deploy-etc).
+uf=$(mktemp "$work/u17-user.XXXXXX")
+printf 'UPDATE_WINDOW=03:00\nDATA_DISK=/dev/disk/by-id/virtio-old\n BACKUP_DISK_FORCE=1\n' >"$uf"
+unname_user_file "$uf" "copied from the data disk"
+expect "user file: the naming commented out with the note given, the rest kept" \
+    "UPDATE_WINDOW=03:00|# copied from the data disk|# DATA_DISK=/dev/disk/by-id/virtio-old|#  BACKUP_DISK_FORCE=1" "$(paste -sd'|' "$uf")"
+printf 'DATA_DISK=x\n' >"$uf"
+unname_user_file "$uf"
+expect "user file: without a note, the note of the data disk" \
+    "# This file lies on the data disk, where it names no disk; name disks on the system disk: /usr/libexec/kamerplanter/disks name ROLE PATH [force]" \
+    "$(head -n1 "$uf")"
+dp=$(mktemp -d "$work/u17-deploy.XXXXXX")
+mkdir -p "$dp/os/deploy/a.0/etc/kamerplanter" "$dp/os/deploy/b.0/etc" "$dp/os/deploy/c.0/etc/kamerplanter" "$dp/os/deploy/d.0" "$dp/live"
+echo stale >"$dp/os/deploy/c.0/etc/kamerplanter/secrets.env"
+echo stale >"$dp/os/deploy/c.0/etc/kamerplanter/gone.env"
+expect "deployments: every other deployment's /etc/kamerplanter, the booted one left out, one without etc too" \
+    "$dp/os/deploy/b.0/etc/kamerplanter|$dp/os/deploy/c.0/etc/kamerplanter" \
+    "$(deployments=$dp; deploy_etc_dirs "$dp/os/deploy/a.0/etc/kamerplanter" | paste -sd'|')"
+ln -s "$dp/live" "$dp/os/deploy/e.0" 2>/dev/null
+mkdir -p "$dp/os/deploy/f.0/etc" && ln -s "$dp/live" "$dp/os/deploy/f.0/etc/kamerplanter"
+expect "deployments: a /etc/kamerplanter that is a symbolic link fails, named" "1|$dp/os/deploy/f.0/etc/kamerplanter is not a directory" \
+    "$(said=$(deployments=$dp; deploy_etc_dirs "$dp/os/deploy/a.0/etc/kamerplanter" 2>&1 >/dev/null); echo "$?|$said")"
+rm "$dp/os/deploy/f.0/etc/kamerplanter"
+src=$dp/os/deploy/a.0/etc/kamerplanter
+printf 'FERNET_KEY=k\n' >"$src/secrets.env"; printf 'A=1\n' >"$src/kamerplanter.env"
+chmod 0600 "$src/secrets.env"; chmod 0700 "$src"
+for t in b.0 c.0; do deploy_etc_fill "$src" "$dp/os/deploy/$t/etc/kamerplanter" || echo "fill $t failed"; done
+expect "deployments: written as a copy of the one in use, what was there before gone, modes kept" \
+    "kamerplanter.env secrets.env|kamerplanter.env secrets.env|FERNET_KEY=k|600|700" \
+    "$(names_in "$dp/os/deploy/b.0/etc/kamerplanter")|$(names_in "$dp/os/deploy/c.0/etc/kamerplanter")|$(cat "$dp/os/deploy/c.0/etc/kamerplanter/secrets.env")|$(stat -c %a "$dp/os/deploy/b.0/etc/kamerplanter/secrets.env")|$(stat -c %a "$dp/os/deploy/b.0/etc/kamerplanter")"
+expect "deploy-etc: only in a mount namespace of its own" "1|deploy-etc runs only in a mount namespace of its own (disks move data system)" \
+    "$(said=$( (own_namespace deploy-etc "disks move data system") 2>&1); echo "$?|$said")"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed"

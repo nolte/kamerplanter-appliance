@@ -325,10 +325,13 @@ recorded_sum() {
     fi
 }
 
-# The switch of the data disk to another disk (spec/distribution-requirements/
-# E17), recorded on the system disk by the disk service
-# (/usr/libexec/kamerplanter/disks, `disks move data DISK`, which explains the
-# states). STATE is requested, copying, moved, verified, falling-back or
+# The switch of the data disk to another disk, or back onto the system disk
+# (TARGET system; spec/distribution-requirements/ E17), recorded on the
+# system disk by the disk service (/usr/libexec/kamerplanter/disks, `disks
+# move data DISK|system`, which explains the states). After a switch onto the
+# system disk no data disk is set up (no data_disk_record), and the record of
+# the first move is kept apart from data_disk_move. STATE is requested,
+# copying, moved, verified, falling-back or
 # failed; the switch is unsettled from requested to falling-back, and the
 # update tool refuses to apply or return to a release meanwhile (E18).
 # former-disks lists the disks a switch left, one "UUID KIND MOVE_ID SINCE
@@ -768,11 +771,11 @@ xattr_names() {
 # the attributes of SRC, as backup_checksums full counts them; a name both
 # carry keeps the value cp -a gave it. An SELinux label is removed only when
 # SRC has none, and the kernel may refuse that. Fails when a name cannot be
-# read or removed, or DST then carries other names than those of SRC
-# without the NAMEs.
+# read or removed, or DST then carries a name besides those of SRC without
+# the NAMEs; a name of SRC that DST still lacks is no failure.
 xattrs_like() (
     set -o pipefail
-    local src=$1 dst=$2 want have got left xa
+    local src=$1 dst=$2 want have got xa
     local -A keep=()
     shift 2
     want=$(xattr_names "$src") || exit 1
@@ -784,9 +787,12 @@ xattrs_like() (
     while IFS= read -r xa; do
         [ -z "$xa" ] || [ -n "${keep["$xa"]+set}" ] || setfattr -h -x "$xa" -- "$dst" || exit 1
     done <<<"$have"
-    got=$(xattr_names "$dst" | LC_ALL=C sort) || exit 1
-    left=$(printf '%s\n' "${!keep[@]}" | LC_ALL=C sort) || exit 1
-    [ "$got" = "$left" ]
+    # Only what DST carries besides counts: before the copy it may still lack
+    # a name of SRC, which cp -a then gives it (the checksums compare those).
+    got=$(xattr_names "$dst") || exit 1
+    while IFS= read -r xa; do
+        [ -z "$xa" ] || [ -n "${keep["$xa"]+set}" ] || exit 1
+    done <<<"$got"
 )
 
 # keep_days VALUE: the days a pre-update backup, and the system disk's copy of

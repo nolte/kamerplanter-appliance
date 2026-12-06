@@ -47,6 +47,12 @@
 #            (d15)
 #   older    a switch, then a release before the switch on the disks it left
 #            (d16, E18; needs the scripts vm-tests.yml fetches)
+#   system   the data disk of data switched back onto the system disk while
+#            running, a pre-update backup taken along; a reboot with the old
+#            disk attached (d13, #22 item B)
+#   system-older  on that running VM, the scripts of the release before the
+#            switch on the data the switch left on the system disk (d16-system;
+#            needs the scripts vm-tests.yml fetches)
 #
 # shellcheck disable=SC2016,SC2329
 # SC2016: guest commands are single-quoted on purpose; they expand in the guest.
@@ -900,20 +906,22 @@ health_done() {
         waited=$((waited + 10))
     done
 }
-# switch_to ROLE NAME [ARG...]: disks move data onto the disk of ROLE once no
+# switch_to ROLE NAME [ARG...]: disks move data onto the disk of ROLE (or
+# onto the system disk for ROLE system) once no
 # health check runs, the output in NAME.switch-log.txt; prints the exit
 # status. Before it, a token is issued anew and kept as the token issued
 # before: an access token lives 15 minutes (the backend's
 # access_token_expire_minutes), less than a chain of switches takes, so the
 # check after the switch proves the signing key kept, not the token's age.
 switch_to() {
-    local role=$1 name=$2 token
+    local role=$1 name=$2 token target
     shift 2
+    if [ "$role" = system ]; then target=system; else target=$(by_id "$role"); fi
     {
         health_done 1500 || echo "(the test: kamerplanter-update-health.service still runs after 1500s, or its state cannot be read)"
         token=$(login)
         if [ -n "$token" ]; then echo "$token" >"$WORK/token"; else echo "(the test: no token issued before the switch; the one of d2 is kept)"; fi
-        guest "/usr/libexec/kamerplanter/disks move data $(by_id "$role") $* </dev/null 2>&1; echo rc=\$?"
+        guest "/usr/libexec/kamerplanter/disks move data $target $* </dev/null 2>&1; echo rc=\$?"
     } >"$OUT/$name.switch-log.txt" 2>&1
     sed -n 's/^rc=//p' "$OUT/$name.switch-log.txt" | tail -n1
 }
@@ -1071,9 +1079,10 @@ step_reuse() {
     record d12 PASS "$((SECONDS - start))s" "the disk of the failed switch taken again without --force (its move-id this appliance's and that switch's): verified, the disk before it kp-data-former, the disk of the failed switch no longer in former-disks"
 }
 
-# d15: switches refused before anything changes: onto the system disk (a
-# later release), onto the data disk in use, onto a path that is not by-id or
-# by-uuid, and onto the former data disk without --force; the services run on.
+# d15: switches refused before anything changes: onto the system disk with
+# --key-file (it is never encrypted), onto the data disk in use, onto a path
+# that is not by-id or by-uuid, and onto the former data disk without
+# --force; the services run on.
 step_refuse() {
     if ! vm_alive; then
         [ -f "$WORK/d2.qcow2" ] || { record d15 SKIP - "needs the appliance of d2"; return 1; }
@@ -1093,7 +1102,7 @@ step_refuse() {
         echo "$out" >>"$OUT/d15.refused.txt"
         grep -q '^rc=[12]$' <<<"$out" && grep -qF -- "$2" <<<"$out" || problems+=("move data $1: ${out//$'\n'/ }")
     }
-    refused system "a switch onto the system disk is not supported by this release"
+    refused "system --key-file /dev/null" "the system disk is not encrypted by the appliance, so --key-file does not apply to it"
     refused "/dev/disk/by-id/$current" "is the data disk in use"
     refused /dev/vdb "not a /dev/disk/by-id/ or /dev/disk/by-uuid/ path"
     refused "/dev/disk/by-uuid/$former" "--force"
@@ -1101,7 +1110,7 @@ step_refuse() {
     [ -n "$before" ] && [ "$before" = "$after" ] || problems+=("a refused switch changed the records")
     wait_up 120 >/dev/null || problems+=("the services did not keep running")
     if [ ${#problems[@]} -gt 0 ]; then fail d15 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
-    record d15 PASS - "refused, records unchanged, services up: onto the system disk (a later release), onto the data disk in use, onto a device name, onto the former data disk without --force"
+    record d15 PASS - "refused, records unchanged, services up: onto the system disk with --key-file, onto the data disk in use, onto a device name, onto the former data disk without --force"
     stop_vm
 }
 
@@ -1207,15 +1216,140 @@ step_older() {
     stop_vm
 }
 
+# --- switching the data disk back onto the system disk (#22 item B) --------
+
+# system_checks NAME: after a verified switch onto the system disk, the
+# problems found, one per line: no data disk set up, mounted or bound, the
+# data, the pre-update backup and every deployment's /etc/kamerplanter on
+# the system disk, the naming in the user file commented out, the labels as
+# the policy wants them, the old disk kp-data-former.
+system_checks() {
+    guest "SUM=$(cat "$WORK/secrets.sum") BACKUP=$SWITCH_BACKUP OLD=$(by_id data) VOLUME=$VOLUME bash -s" <<'EOS' 2>&1
+set -u
+. /usr/lib/kamerplanter/env.sh
+r=/var/lib/kamerplanter/disks
+[ ! -e $r/data.env ] || echo "data.env is left"
+! grep -q '^DATA_DISK' $r/naming.env 2>/dev/null || echo "naming.env still names a data disk"
+[ ! -e $r/move.env ] || echo "move.env is left"
+[ ! -e $r/switch-from.env ] || echo "switch-from.env is left"
+! findmnt -rn /var/mnt/kamerplanter-data >/dev/null || echo "the old disk is still mounted"
+for path in /etc/kamerplanter /var/lib/kamerplanter/pinned \
+    /var/lib/containers/storage/volumes/arangodb_data /var/lib/containers/storage/volumes/valkey_data; do
+    ! mountpoint -q "$path" || echo "$path is a mount point"
+done
+[ "$(sha256sum </etc/kamerplanter/secrets.env | cut -d' ' -f1)" = "$SUM" ] || echo "secrets.env on the system disk differs"
+for d in /sysroot/ostree/deploy/*/deploy/*/etc/kamerplanter; do
+    [ "$(sha256sum <"$d/secrets.env" 2>/dev/null | cut -d' ' -f1)" = "$SUM" ] || echo "$d has not the secrets in use"
+done
+[ -e "$VOLUME/WRITTEN_ON_D2" ] || echo "the volume lost its file"
+grep -q '^# DATA_DISK=' /etc/kamerplanter/kamerplanter.env && ! grep -q '^[[:space:]]*DATA_DISK=' /etc/kamerplanter/kamerplanter.env ||
+    echo "the naming in the user file is not commented out"
+rec=/var/lib/kamerplanter/update/backups/$BACKUP
+[ "$(record_field LOCATION "$rec")" = system-disk ] || echo "the record of the pre-update backup says $(record_field LOCATION "$rec"), not system-disk"
+[ "$(backup_checksums both "$system_backup_base/$BACKUP" .)" = "$(record_field SHA256 "$rec") $(record_field SHA256_FULL "$rec")" ] ||
+    echo "the pre-update backup on the system disk does not match its checksums"
+relabel=$(restorecon -nRv /etc/kamerplanter /var/lib/kamerplanter/pinned \
+    /var/lib/containers/storage/volumes/arangodb_data /var/lib/containers/storage/volumes/valkey_data 2>&1 |
+    grep -v 'not reset as customized by admin')
+[ -z "$relabel" ] || echo "labels differ from the policy: ${relabel//$'\n'/; }"
+[ "$(stat -c %C "$VOLUME" | cut -d: -f3)" = container_file_t ] || echo "arangodb _data is not container_file_t"
+[ "$(blkid -c /dev/null -s LABEL -o value "$OLD")" = kp-data-former ] || echo "the old disk is not labelled kp-data-former"
+grep -qi "^$(data_disk_switch_field FROM_UUID) former .* done\$" $r/former-disks || echo "former-disks lacks the old disk, its label written"
+/usr/libexec/kamerplanter/disks status | grep -qx 'data disk: not set up' || echo "disks status does not say no data disk is set up"
+[ "$(kamerplanter-update status --json | jq -c '[.dataDisk, .dataDiskSwitch.state, .dataDiskSwitch.disk]')" = '[null,"verified","system"]' ] ||
+    echo "kamerplanter-update status does not say the switch onto the system disk is verified"
+EOS
+}
+
+# d13: the data disk of d2 switched back onto the system disk while the
+# appliance runs (#22 item B, E17): a pre-update backup taken along to the
+# system disk's backup place, a disk naming in the user file commented out,
+# /etc/kamerplanter in every deployment; healthy from the system disk, the
+# old disk kp-data-former; then a reboot with the old disk attached.
+step_system() {
+    [ -f "$WORK/d2.qcow2" ] && [ -f "$WORK/token" ] || { record d13 SKIP - "needs the appliance of d2"; return 1; }
+    reset_extras
+    with_disk data
+    start_vm d13 bios virtio-scsi virtio off "$WORK/d2.qcow2" || { record d13 FAIL - "qemu did not start"; return 1; }
+    local secs start=$SECONDS rc state problems
+    boot_up d13 "$REBOOT_TIMEOUT" >/dev/null || return 1
+    fake_backup >"$OUT/d13.backup.txt" 2>&1 || { fail d13 "the pre-update backup could not be made"; return 1; }
+    # Ignored on the data disk; on the system disk it would name a disk.
+    guest "echo DATA_DISK=$(by_id data) >>/etc/kamerplanter/kamerplanter.env" || { fail d13 "the user file could not be changed"; return 1; }
+    rc=$(switch_to system d13)
+    state=$(wait_switch verified 1500)
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/d13.status.txt" 2>&1
+    if [ "$rc" != 0 ] || [ "$state" != verified ]; then
+        fail d13 "disks move data system exited with '$rc', the switch is '$state', not verified"
+        return 1
+    fi
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || { fail d13 "the services did not answer from the system disk"; return 1; }
+    problems=$(system_checks)
+    authorized "$(cat "$WORK/token")" || problems+=$'\n'"the token issued before is refused"
+    [ "$(stored_secret)" = "token"$'\n'"$(cat "$WORK/sentinel")" ] || problems+=$'\n'"the encrypted setting cannot be read with the secrets on the system disk"
+    local avcs
+    avcs=$(new_avcs d13)
+    [ -z "$avcs" ] || problems+=$'\n'"new SELinux denials: ${avcs//$'\n'/; }"
+    problems=$(sed '/^$/d' <<<"$problems")
+    if [ -n "$problems" ]; then fail d13 "${problems//$'\n'/; }"; return 1; fi
+    record d13 PASS "$((SECONDS - start))s" "data disk switched back onto the system disk while running: healthy from it (verified), no data disk set up, mounted or bound; same secrets (also in every deployment), token, encrypted setting and volume data; pre-update backup in the system disk's backup place with its checksums; the user file's naming commented out; labels as the policy wants them, no new denial; old disk kp-data-former"
+    if ! secs=$(reboot_guest); then fail d13-reboot "no answer after the reboot with the old disk attached"; return 1; fi
+    problems=$(shutdown_problems)
+    problems+=$'\n'$(system_checks)
+    guest 'systemctl is-active -q kamerplanter-data-disk.service' || problems+=$'\n'"the disk service is not active"
+    [[ $(guest systemctl show kamerplanter-update-apply.timer -p TimersCalendar --value) == *04:44:00* ]] ||
+        problems+=$'\n'"the maintenance window is not that of the user file now on the system disk (04:44)"
+    authorized "$(cat "$WORK/token")" || problems+=$'\n'"the token issued before is refused after the reboot"
+    problems=$(sed '/^$/d' <<<"$problems")
+    if [ -n "$problems" ]; then fail d13-reboot "${problems//$'\n'/; }"; return 1; fi
+    record d13-reboot PASS "${secs}s" "reboot with the old disk (kp-data-former) attached: the services run from the system disk, nothing mounted or bound, the window 04:44 from the user file there, no stuck unmount"
+}
+
+# d16-system: on the running VM of d13, the scripts of the release before
+# the switch (disks, kamerplanter-update, env.sh, features, as the variant
+# pre-switch has them) bound over this release's, and the disk service and
+# the services restarted: a release that knows data disks but not the
+# switch finds no data disk set up or named, and runs on the data on the
+# system disk with the old disk (kp-data-former) attached (A1, E18). The
+# binds are made the way a test can, not the way a rollback runs: no SELinux
+# check here, d13 made it.
+step_system_older() {
+    vm_alive || { record d16-system SKIP - "needs the running VM of d13"; return 1; }
+    local context=$WORK/pre-switch/rootfs f problems=() start=$SECONDS
+    for f in usr/libexec/kamerplanter/disks usr/bin/kamerplanter-update usr/lib/kamerplanter/env.sh usr/lib/kamerplanter/features; do
+        [ -f "$context/$f" ] || { record d16-system FAIL - "the scripts of the release before the switch are not in $context (the workflow vm-tests.yml fetches them)"; return 1; }
+        guest "install -d -m 0755 /run/pre-switch && cat >/run/pre-switch/${f##*/} && chmod --reference=/$f /run/pre-switch/${f##*/} &&
+            chcon --reference=/$f /run/pre-switch/${f##*/} && mount --bind /run/pre-switch/${f##*/} /$f" <"$context/$f" ||
+            { fail d16-system "/$f could not be replaced by the release before the switch"; return 1; }
+    done
+    guest 'systemctl restart kamerplanter-data-disk.service; systemctl restart kamerplanter.target' >"$OUT/d16-system.restart.txt" 2>&1
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services did not answer under the release before the switch")
+    guest '! grep -qx data-disk-switch /usr/lib/kamerplanter/features' || problems+=("the features file is not that of the release before the switch")
+    guest 'journalctl -u kamerplanter-data-disk.service -o cat -n 20 | grep -qx "no data disk is set up or named"' ||
+        problems+=("the disk service of the release before the switch did not find that no data disk is set up or named")
+    guest '/usr/libexec/kamerplanter/disks status' >"$OUT/d16-system.status.txt" 2>&1
+    grep -qx 'data disk: not set up' "$OUT/d16-system.status.txt" || problems+=("its disks status does not say no data disk is set up")
+    guest 'systemctl is-active -q kamerplanter-data-disk.service && ! findmnt -rn /var/mnt/kamerplanter-data >/dev/null && ! mountpoint -q /etc/kamerplanter' ||
+        problems+=("a data disk is in place, or the disk service failed")
+    [ "$(guest 'sha256sum </etc/kamerplanter/secrets.env | cut -d" " -f1')" = "$(cat "$WORK/secrets.sum")" ] || problems+=("secrets.env differs")
+    authorized "$(cat "$WORK/token")" || problems+=("the token issued before is refused")
+    guest "test -e $VOLUME/WRITTEN_ON_D2" || problems+=("the volume lost its file")
+    [ "$(label_of data)" = kp-data-former ] || problems+=("the old disk is labelled '$(label_of data)', not kp-data-former")
+    guest 'kamerplanter-update status --json | jq -e ".dataDisk == null"' >/dev/null || problems+=("its kamerplanter-update status does not run, or sees a data disk")
+    if [ ${#problems[@]} -gt 0 ]; then fail d16-system "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record d16-system PASS "$((SECONDS - start))s" "after a verified switch onto the system disk, the scripts of the release before the switch (disks, kamerplanter-update, env.sh, features): no data disk set up or named, services up on the same secrets, token and volume data, the old disk (kp-data-former) not used"
+    stop_vm
+}
+
 kill_vm 2>/dev/null
 : >"$RESULTS"
 steps=("$@")
 [ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup retire
-    switch fallback reuse refuse older)
+    switch fallback reuse refuse older system system-older)
 for step in "${steps[@]}"; do
-    # Only first-reuse, move and refuse continue on the VM a step before left
-    # running.
-    case $step in move | first-reuse | refuse) ;; *) if vm_alive; then stop_vm; fi ;; esac
+    # Only first-reuse, move, refuse and system-older continue on the VM a
+    # step before left running.
+    case $step in move | first-reuse | refuse | system-older) ;; *) if vm_alive; then stop_vm; fi ;; esac
     "step_${step//-/_}"
     rc=$?
     [ "$rc" = 0 ] && continue

@@ -224,7 +224,9 @@ location_state() {
             ;;
         data-disk)
             if [ ! -e "$data_disk_record" ]; then
-                echo not-set-up
+                # Switched onto the system disk (E17), not settled yet: the
+                # old disk may become the data disk again.
+                if switch_unsettled; then echo moving; else echo not-set-up; fi
             elif ! data_disk_placed || ! data_disk_present; then
                 echo missing
             elif [ "$(mounted_uuid "$data_disk_mount")" != "$(location_uuid data-disk)" ]; then
@@ -421,9 +423,16 @@ readable() {
     loc=$(record_field LOCATION "$rec")
     backup_base "$loc" >/dev/null || { echo "its record names no known location (${loc:-none})"; return; }
     # A switch of the data disk copies its backups and re-points their
-    # records (E17): until it is settled they are left alone.
+    # records (E17): until it is settled they are left alone, also the
+    # copies a switch onto the system disk took there, which go again when
+    # it fails.
     if [ "$loc" = data-disk ] && switch_unsettled; then
         echo "it is on the data disk, which is being switched to another disk"
+        return
+    fi
+    if [ "$loc" = system-disk ] && switch_unsettled && [ "$(data_disk_switch_field TARGET)" = system ] &&
+        [[ " $(data_disk_switch_field BACKUPS) " == *" $1 "* ]]; then
+        echo "it was taken onto the system disk by a switch of the data disk that is not settled yet"
         return
     fi
     restore_problem "$loc" "$(location_state "$loc")" "$(record_field UUID "$rec")" "$(location_uuid "$loc")"
@@ -940,13 +949,14 @@ cmd_status() {
             elif .state == "failed" then "onto \(.disk) failed on \(.failed): \(.reason); the data is on the system disk"
                 + (if .namingIgnored then "; \(.namingIgnored) is not used until it is named anew" else "" end)
             else .state end)),
-        (.dataDiskSwitch // empty | (select(.state) | "Data disk switch: " + (
-            if .state == "requested" then "onto \(.disk), requested on \(.requested); the copy runs when kamerplanter-data-disk.service starts next"
-            elif .state == "copying" then "onto \(.disk), copying since \(.started); the old disk is in use until it is complete"
-            elif .state == "moved" then "onto \(.disk) on \(.moved); the health check from it is pending, the old disk is kept as it is"
-            elif .state == "verified" then "onto \(.disk) on \(.moved), healthy since \(.healthy)"
-            elif .state == "falling-back" then "unhealthy from \(.disk) (\(.reason)); returning to the old disk"
-            elif .state == "failed" then "onto \(.disk) failed on \(.failed): \(.reason); the data is on the old disk"
+        (.dataDiskSwitch // empty | (if .disk == "system" then "the system disk" else .disk end) as $onto |
+            (select(.state) | "Data disk switch: " + (
+            if .state == "requested" then "onto \($onto), requested on \(.requested); the copy runs when kamerplanter-data-disk.service starts next"
+            elif .state == "copying" then "onto \($onto), copying since \(.started); the old disk is in use until it is complete"
+            elif .state == "moved" then "onto \($onto) on \(.moved); the health check from it is pending, the old disk is kept as it is"
+            elif .state == "verified" then "onto \($onto) on \(.moved), healthy since \(.healthy)"
+            elif .state == "falling-back" then "unhealthy from \($onto) (\(.reason)); returning to the old disk"
+            elif .state == "failed" then "onto \($onto) failed on \(.failed): \(.reason); the data is on the old disk"
             else .state end)),
             (.formerDisks[] | "  former disk:  \(.uuid) (\(if .kind == "former" then "former data disk" else "disk of a failed switch" end), since \(.since))"
                 + (if .labelPending then "; its label is written once it is attached" else "" end))),
@@ -1438,7 +1448,9 @@ check_move() {
         return 0
     fi
     problem=$health_problem
-    if ! data_disk_present; then
+    # After a switch onto the system disk no data disk is set up, and none
+    # can be missing: the services return to the old disk.
+    if [ -e "$data_disk_record" ] && ! data_disk_present; then
         "$disks_tool" move missing "$problem" || true
     else
         "$disks_tool" move unhealthy "$problem" || true
@@ -1548,6 +1560,10 @@ cleanup() {
         for d in ${listed[@]+"${listed[@]}"}; do
             [ "$d" != "${protect-}" ] || continue
             [ "$(record_field LOCATION "$backups/$d")" != "$loc" ] || continue
+            # A switch of the data disk that is not settled copies these
+            # backups (cp -a keeps their age) before their records say
+            # where they are now (E17).
+            if switch_unsettled && [[ " $(data_disk_switch_field BACKUPS) " == *" $d "* ]]; then continue; fi
             # The age is read with find's exit status (list): a directory
             # whose age could not be read is kept, as before, and now said
             # (#169).
