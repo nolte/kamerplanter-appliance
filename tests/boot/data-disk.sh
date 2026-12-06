@@ -906,20 +906,22 @@ health_done() {
         waited=$((waited + 10))
     done
 }
-# switch_to ROLE NAME [ARG...]: disks move data onto the disk of ROLE once no
+# switch_to ROLE NAME [ARG...]: disks move data onto the disk of ROLE (or
+# onto the system disk for ROLE system) once no
 # health check runs, the output in NAME.switch-log.txt; prints the exit
 # status. Before it, a token is issued anew and kept as the token issued
 # before: an access token lives 15 minutes (the backend's
 # access_token_expire_minutes), less than a chain of switches takes, so the
 # check after the switch proves the signing key kept, not the token's age.
 switch_to() {
-    local role=$1 name=$2 token
+    local role=$1 name=$2 token target
     shift 2
+    if [ "$role" = system ]; then target=system; else target=$(by_id "$role"); fi
     {
         health_done 1500 || echo "(the test: kamerplanter-update-health.service still runs after 1500s, or its state cannot be read)"
         token=$(login)
         if [ -n "$token" ]; then echo "$token" >"$WORK/token"; else echo "(the test: no token issued before the switch; the one of d2 is kept)"; fi
-        guest "/usr/libexec/kamerplanter/disks move data $(by_id "$role") $* </dev/null 2>&1; echo rc=\$?"
+        guest "/usr/libexec/kamerplanter/disks move data $target $* </dev/null 2>&1; echo rc=\$?"
     } >"$OUT/$name.switch-log.txt" 2>&1
     sed -n 's/^rc=//p' "$OUT/$name.switch-log.txt" | tail -n1
 }
@@ -1274,8 +1276,7 @@ step_system() {
     fake_backup >"$OUT/d13.backup.txt" 2>&1 || { fail d13 "the pre-update backup could not be made"; return 1; }
     # Ignored on the data disk; on the system disk it would name a disk.
     guest "echo DATA_DISK=$(by_id data) >>/etc/kamerplanter/kamerplanter.env" || { fail d13 "the user file could not be changed"; return 1; }
-    guest "/usr/libexec/kamerplanter/disks move data system </dev/null 2>&1; echo rc=\$?" >"$OUT/d13.switch-log.txt" 2>&1
-    rc=$(sed -n 's/^rc=//p' "$OUT/d13.switch-log.txt" | tail -n1)
+    rc=$(switch_to system d13)
     state=$(wait_switch verified 1500)
     guest /usr/libexec/kamerplanter/disks status >"$OUT/d13.status.txt" 2>&1
     if [ "$rc" != 0 ] || [ "$state" != verified ]; then
