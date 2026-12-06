@@ -1067,7 +1067,7 @@ recovery_recipient() {
 recovery_round_trip() {
     local probe back
     probe=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n') && [ -n "$probe" ] || return 1
-    back=$(printf '%s' "$probe" | age -r "$3" | age -d -i <(recovery_unwrap "$1" "$2" 2>/dev/null) 2>/dev/null) || return 1
+    back=$(printf '%s' "$probe" | age -e -R <(printf '%s\n' "$3") | age -d -i <(recovery_unwrap "$1" "$2" 2>/dev/null) 2>/dev/null) || return 1
     [ "$back" = "$probe" ]
 }
 

@@ -64,7 +64,7 @@ trap 'rm -rf -- "$work"' EXIT
 
 # Every age, age-keygen and python3 the code under test runs is one of these:
 # each notes its arguments in calls.log and its environment in env.log, then runs the
-# real one. With BREAK_ROUND_TRIP set, age -r encrypts to another, fresh key,
+# real one. With BREAK_ROUND_TRIP set, age -e -R encrypts to another, fresh key,
 # so that the round trip fails (U3).
 mkdir -p "$work/bin"
 for tool in age age-keygen python3; do
@@ -79,8 +79,8 @@ for tool in age age-keygen python3; do
 # their notes must not interleave inside a line.
 printf 'ARGV %s%s\n' "$tool" "\$(printf ' %s' "\$@")" >>"$work/calls.log"
 env | sed 's/^/ENV /' >>"$work/env.log"
-if [ "$tool" = age ] && [ -n "\${BREAK_ROUND_TRIP-}" ] && [ "\${1-}" = -r ]; then
-    exec "$real" -r "\$("$real_keygen" 2>/dev/null | "$real_keygen" -y)"
+if [ "$tool" = age ] && [ -n "\${BREAK_ROUND_TRIP-}" ] && [ "\${1-}" = -e ] && [ "\${2-}" = -R ]; then
+    exec "$real" -e -R <("$real_keygen" 2>/dev/null | "$real_keygen" -y)
 fi
 exec "$real" "\$@"
 EOF

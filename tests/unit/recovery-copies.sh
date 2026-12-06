@@ -127,7 +127,7 @@ machine() {
     update_backups=$1/backups update_tool=true label=recovery
     if [ ! -e "$1/disks" ]; then
         mkdir -p "$records" "$backup_disk_mount" "$recovery_etc" "$recovery_pins" "$update_backups"
-        printf 'POSTGRES_PASSWORD=s3cret\n' >"$recovery_etc/secrets.env"
+        printf 'FIXTURE_SETTING=the-secrets-file-of-the-test\n' >"$recovery_etc/secrets.env"
         printf 'KAMERPLANTER_DOMAIN=example\n' >"$recovery_etc/kamerplanter.env"
         printf 'pin\n' >"$recovery_pins/POSTGRES_PASSWORD"
         printf '%s\n' "$ID" >"$appliance_id_file"
@@ -251,7 +251,7 @@ expect "write: not with another identity" 1 \
 expect "write: the manifest first, then etc/ and pinned/" \
     "manifest.env|etc/|etc/kamerplanter.env|etc/secrets.env|pinned/|pinned/POSTGRES_PASSWORD" \
     "$(members "$dir/current.kpr" | paste -sd'|')"
-expect "write: the secrets as they are" "POSTGRES_PASSWORD=s3cret" "$(member "$dir/current.kpr" etc/secrets.env)"
+expect "write: the secrets as they are" "FIXTURE_SETTING=the-secrets-file-of-the-test" "$(member "$dir/current.kpr" etc/secrets.env)"
 expect "write: no public key in the copy" no "$(grep -qaF "$recipient" "$dir/current.kpr" && echo yes || echo no)"
 cp -p "$dir/current.kpr" "$work/w-before"
 # A write that fails leaves the earlier copy as it was, and nothing beside it.
@@ -367,7 +367,7 @@ new_sandbox() {
     printf 'backup-locations\n' >"$SB/sysroot/ostree/deploy/default/deploy/$checksum.0/usr/lib/kamerplanter/features"
     printf '#!/bin/bash\nexit 0\n' >"$SB/usr/libexec/kamerplanter/disks"
     chmod 0755 "$SB/usr/libexec/kamerplanter/disks"
-    printf 'POSTGRES_PASSWORD=s3cret\n' >"$SB/etc/kamerplanter/secrets.env"
+    printf 'FIXTURE_SETTING=the-secrets-file-of-the-test\n' >"$SB/etc/kamerplanter/secrets.env"
     printf 'pin\n' >"$SB/var/lib/kamerplanter/pinned/POSTGRES_PASSWORD"
     printf 'data' >"$SB/var/lib/containers/storage/volumes/arangodb_data/_data/f"
     printf '%s\n' "$ID" >"$SB/var/lib/kamerplanter/disks/appliance-id"
