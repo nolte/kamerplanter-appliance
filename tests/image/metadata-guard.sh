@@ -354,7 +354,7 @@ generators = {
         "ostree-system-generator", "bootc-systemd-generator",
         "podman-system-generator", "cloud-init-generator", "zram-generator",
         # nfs-utils, policycoreutils, kdump-utils
-        "nfs-server-generator", "nfsroot-generator",
+        "nfs-server-generator", "nfsroot-generator", "rpc-pipefs-generator",
         "selinux-autorelabel-generator.sh", "kdump-dep-generator.sh",
         # this image (image/rootfs)
         "kamerplanter-update-window",
