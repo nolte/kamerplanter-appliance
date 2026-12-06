@@ -62,6 +62,8 @@ The appliance restarts into the previous release and restores the database copy 
 
 With a [data disk](data-disk.md) set up, the command refuses to return to a release that doesn't know data disks: that release would ignore the disk and run on what the system disk holds underneath, an old copy of your data or none, and generate new secrets. Stay on the current release then. When an update fails and the appliance returns on its own, it never refuses; if the release it returns to doesn't know data disks, the data disk was set up during that failed update, and the appliance first returns to the copy of your data on the system disk, which is unchanged. The disk is then no longer used until you name it again, as after a [failed move](data-disk.md#moving-an-appliance-onto-a-data-disk).
 
+The command also refuses to return to a release from before keyed pins once the appliance has deleted the unkeyed records of the [values that must not change](../references/configuration.md#values-that-must-not-change): that release checks only those, so a value missing from `secrets.env` would be generated anew there, and for `FERNET_KEY` or `ERASURE_TOMBSTONE_SALT` your stored data becomes unreadable. `kamerplanter-update status` warns about it in a line `Warning:` under `Previous:`. Make sure `/etc/kamerplanter/secrets.env` holds every value, then return with `kamerplanter-update rollback --force`. `--force` overrides only this refusal.
+
 ## Settings
 
 Put these into `/etc/kamerplanter/kamerplanter.env`:
