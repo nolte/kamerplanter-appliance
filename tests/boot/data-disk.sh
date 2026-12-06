@@ -359,7 +359,10 @@ step_first_reuse() {
     attach small || { record d17 FAIL - "the disk could not be attached"; return 1; }
     guest "udevadm settle; test -e $small" || { fail d17 "$small did not appear"; return 1; }
     # A line an older release left in move-targets for a move that is over.
-    guest "echo $stale >>/var/lib/kamerplanter/disks/move-targets"
+    # Without a disk set up yet, the records directory may not exist: create
+    # it as the disk unit does (0700).
+    guest "install -d -m 0700 /var/lib/kamerplanter/disks && echo $stale >>/var/lib/kamerplanter/disks/move-targets" ||
+        { fail d17 "the stale line could not be planted in move-targets"; return 1; }
 
     # 1. Too small: formatted, its top emptied, the move-id written, abandoned.
     guest "/usr/libexec/kamerplanter/disks name data $small" >"$OUT/d17.txt" 2>&1
