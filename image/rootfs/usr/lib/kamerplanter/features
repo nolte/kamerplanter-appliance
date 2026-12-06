@@ -32,3 +32,11 @@ keyed-pins
 #   rollback to a release with keyed-pins but without it is refused, unless
 #   forced, once neither the HMAC nor the unkeyed pin of a value is there.
 kdf-pins
+#
+# data-disk-switch: the release knows the switch of the data disk to another
+# disk (/usr/libexec/kamerplanter/disks move data, switch.env): it does not
+# count a disk a switch left (former-disks) as a second data disk while that
+# disk's label kp-data-former or kp-data-next is not written yet. A manual
+# rollback to a release without it is refused while such a label is pending;
+# no rollback and no update is made while a switch is not settled.
+data-disk-switch

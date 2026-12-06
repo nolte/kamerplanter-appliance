@@ -103,7 +103,17 @@ data disk: kp-data, UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10, mounted at /var/m
 backup disk: not set up
 ```
 
-`kamerplanter-update status` shows the data disk and its release marker, the state of a move, and where each pre-update backup is. Every set-up, key operation, and step of a move is also recorded in `/var/lib/kamerplanter/disks/log.jsonl`. To recognise a disk on another machine, look for its label:
+After a [switch to another disk](#switching-the-data-disk), the data disk's entry also shows the state of the switch, its move ID, and each former disk:
+
+```text
+  switched onto /dev/disk/by-id/usb-SanDisk_Extreme_4C531001-0:0 on 2026-12-01T09:12:44Z, healthy from it since 2026-12-01T09:16:02Z; the old disk (0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10) is a former data disk
+  switch move ID 5f0c2a1e-7b9d-4c3a-8e61-0d2f4b6a8c19 (in move-id at the top of the new disk)
+  former data disk 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10 since 2026-12-01T09:16:02Z
+```
+
+A former disk whose label could not be written yet, because it was not attached, is marked `its label is written once it is attached`.
+
+`kamerplanter-update status` shows the data disk and its release marker, the state of a move or of a switch with the former disks (`dataDiskSwitch` in `--json`), and where each pre-update backup is. Every set-up, key operation, and step of a move or a switch is also recorded in `/var/lib/kamerplanter/disks/log.jsonl`. To recognise a disk on another machine, look for its label:
 
 ```bash
 lsblk -o NAME,SIZE,FSTYPE,LABEL
@@ -153,6 +163,38 @@ Before it copies anything, the move empties the disk's top and writes the file `
 | anything else | Refused; the message names what it found |
 
 A refused disk is emptied anyway when you force it: `disks name data PATH force` (or `DATA_DISK_FORCE=1`, or the credential `kamerplanter.data-disk-force`), once per device, as for a format. Do this only when what the disk holds may be lost. A move that a release before this one began on a disk without `move-id` still finishes as before. The list of disks a move goes to, `/var/lib/kamerplanter/disks/move-targets`, holds a disk only until its move is `verified` or `failed`; the first start after the update removes the older entries and records that in `log.jsonl` (`move-targets-pruned`).
+
+## Switching the data disk to another disk { #switching-the-data-disk }
+
+To put the data onto a larger or newer disk, switch the data disk while the appliance runs. Attach the new disk, then run, as root:
+
+```bash
+/usr/libexec/kamerplanter/disks move data /dev/disk/by-id/…
+```
+
+The command checks everything first and changes nothing when it refuses. It shows what goes where, the size of the data and of the pre-update backups that go along, and the room on the new disk, and asks before it starts when it runs on a terminal. Then it stops the services, copies the data onto the new disk, compares the copy as a [move](#moving-an-appliance-onto-a-data-disk) does, and starts the services from the new disk. It exits with 0 once the services run from the new disk; the health check follows. Nothing of this happens on an appliance on which you never run the command.
+
+- **Room:** the new disk needs room for the data and the pre-update backups on the data disk, plus 10 % and 32 MiB. For a blank disk the command estimates the room a file system leaves; the copy checks it again and is abandoned when it doesn't fit.
+- **Encryption:** the new disk is encrypted with LUKS2 when you give a key: `--key-file FILE`, a file owned by root with mode 0600 and at least 32 bytes, as for [encryption](#encryption). The key is stored with the other keys; delete your file afterwards. From an encrypted data disk onto an unencrypted one only with `--unencrypted`, which says that you want that; while a key for the data disk is still supplied (a key file or a credential), an unencrypted new disk is refused.
+- **Which disk:** a blank disk, one that holds nothing but `lost+found`, or the disk of an earlier switch or move of this appliance that never completed. Any other disk that holds something, a former data disk among them, is refused; `--force` empties it anyway, once per device. The command refuses the disk in use, the backup disk, a disk of the running system, a mounted disk, and a network disk.
+- **The pre-update backups** on the data disk go along when they match their checksums; the copies are checked again, and their records then name the new disk, so a return to an earlier release still finds them. A backup that doesn't match is named before the switch starts and stays on the old disk, where it can no longer be restored.
+
+The old disk stays as it is until the services have passed the same health check as after an update from the new disk. Then it's labelled `kp-data-former`, and its key, when it was encrypted, is deleted from the system disk: keep a copy if you need the old disk's content later. A disk labelled `kp-data-former` is never taken for the data disk; wipe it, or keep it as a copy of the data at the time of the switch. If the services fail the check, or the copy fails, the appliance returns to the old disk, and the new disk is labelled `kp-data-next`; you can switch onto it again without `--force`. While the switch isn't settled, both disks carry `kp-data`; the appliance doesn't count the other disk of the switch as a second data disk, but still refuses any third one. A new disk that stops answering before the check is no failed start: the services stay stopped until it is back, as with a [missing data disk](#when-the-data-disk-is-missing).
+
+The command refuses while an update isn't decided, an update action runs, the [move onto a data disk](#moving-an-appliance-onto-a-data-disk) isn't `verified`, or another switch isn't settled, and while the data disk is missing. While a switch isn't settled, no update is applied and `kamerplanter-update rollback` is refused (see [Updates and rollback](updates.md#returning-to-the-previous-release-yourself)). A switch onto the system disk is not available in this release.
+
+The record of the switch, `/var/lib/kamerplanter/disks/switch.env`, has these states:
+
+| State | Meaning |
+|---|---|
+| `requested` | The checks passed; the copy runs when the disk service starts next |
+| `copying` | The copy is being made; the old disk is still in use |
+| `moved` | The new disk is the data disk; the health check from it is pending, the old disk is kept as it is |
+| `verified` | The services passed the health check from the new disk; the old disk is a former data disk |
+| `falling-back` | The services failed the health check; the appliance is returning to the old disk |
+| `failed` | The data is on the old disk; the new disk is labelled `kp-data-next` |
+
+After a power cut the appliance continues from the state recorded: before `moved` from the old disk, copying again; from `moved` on from the new disk. The former disks are listed in `/var/lib/kamerplanter/disks/former-disks`.
 
 ## A new system with an existing data disk
 
@@ -274,7 +316,7 @@ Deleted files may remain readable on the medium, also the copy on the system dis
 
     **Key copies it leaves.** Copies of a key for the backup disk that the command can't or mustn't delete stay where they are, and it names each by its path (never its content): a key file `/var/lib/kamerplanter/disks/keys/kamerplanter.backup-disk-key` or a credential `kamerplanter.backup-disk-key` in `/etc/credstore*/`, `/run/credstore*/` or `/usr/local/lib/credstore*/` that differs from the stored key (it may be the key you staged for the next disk), and a credential in `/run/credentials/@system/`, which comes from the firmware or the hypervisor and goes only once the VM no longer passes it. A blank backup disk you name next is encrypted with such a key. Delete each one that isn't meant for the next disk. Copies equal to the stored key were deleted already when the disk was set up.
 
-- **Data disk:** this release has no way to move the data back to the system disk or onto another data disk; while a data disk is set up, a different naming is ignored. Don't delete `/var/lib/kamerplanter/disks/data.env` while your data is on the disk: without it, the appliance no longer uses that disk.
+- **Data disk:** this release has no way to move the data back to the system disk; to put it onto another disk, [switch the data disk](#switching-the-data-disk). While a data disk is set up, a different naming is ignored. Don't delete `/var/lib/kamerplanter/disks/data.env` while your data is on the disk: without it, the appliance no longer uses that disk.
 
 ## Residual risks
 

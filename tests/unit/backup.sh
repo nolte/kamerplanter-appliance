@@ -539,6 +539,98 @@ mkdir -p "$st/backup/$OLD"
 expect "rollback: no data disk, target without data-disk: returned to" "0|bootc rollback --apply" \
     "$(tool rollback)|$(lines "$SB/calls")"
 
+# --- a switch of the data disk to another disk (E17, E18) ---
+# U15: record_set and recorded_sum, shared with the disk service, which
+# re-points the records of the backups it takes along (UUID only).
+rs=$(mktemp -d "$work/record.XXXXXX")
+record_set "$rs/r" A=1 B=2
+record_set "$rs/r" B=3 C=$'x\ny'
+expect "record_set: the keys given set, the others kept, a newline a space" "A=1,B=3,C=x y" "$(paste -sd, "$rs/r")"
+printf 'LOCATION=data-disk\nUUID=old\nSHA256=l\nSHA256_FULL=f\nTAKEN=t\nTO=x\n' >"$rs/full"
+printf 'SHA256=l\n' >"$rs/legacy"
+expect "recorded_sum: full where it is recorded" "full f" "$(recorded_sum "$rs/full")"
+expect "recorded_sum: legacy otherwise" "legacy l" "$(recorded_sum "$rs/legacy")"
+record_set "$rs/full" UUID=new
+expect "record_set: re-pointing keeps the checksums, the time and the version" "full f|t|x|data-disk|new" \
+    "$(recorded_sum "$rs/full")|$(record_field TAKEN "$rs/full")|$(record_field TO "$rs/full")|$(record_field LOCATION "$rs/full")|$(record_field UUID "$rs/full")"
+swr=$(mktemp -d "$work/switch.XXXXXX")
+for w in requested copying moved falling-back; do
+    printf 'STATE=%s\n' "$w" >"$swr/switch.env"
+    expect "unsettled: a switch $w" yes "$(data_disk_switch=$swr/switch.env; switch_unsettled && echo yes || echo no)"
+done
+for w in verified failed; do
+    printf 'STATE=%s\n' "$w" >"$swr/switch.env"
+    expect "unsettled: not a switch $w" no "$(data_disk_switch=$swr/switch.env; switch_unsettled && echo yes || echo no)"
+done
+expect "unsettled: not without a record" no "$(data_disk_switch=$swr/none; switch_unsettled && echo yes || echo no)"
+printf 'aaaaaaaa-1111-4111-8111-111111111111 former m T done\n' >"$swr/former"
+expect "relabel pending: not once every label is written" no "$(data_disk_former=$swr/former; relabel_pending && echo yes || echo no)"
+printf 'bbbbbbbb-2222-4222-8222-222222222222 target m T pending\n' >>"$swr/former"
+expect "relabel pending: a label still to be written" yes "$(data_disk_former=$swr/former; relabel_pending && echo yes || echo no)"
+expect "relabel pending: not without former-disks" no "$(data_disk_former=$swr/none; relabel_pending && echo yes || echo no)"
+
+# U16: while a switch is not settled, no update is applied and no earlier
+# release returned to, also not with --force; to a release without
+# data-disk-switch not while a label is pending (A1).
+# switch_sandbox FEATURES STATE [FORMER]: a sandbox with a data disk set up, a
+# backup for the rollback target, which lists FEATURES, a switch at STATE,
+# and FORMER as former-disks.
+switch_sandbox() {
+    new_sandbox "$1"
+    mkdir -p "$st/backup/$OLD"
+    touch "$SB/var/lib/kamerplanter/disks/data.env"
+    printf 'STATE=%s\nTARGET=/dev/disk/by-id/virtio-new\n' "$2" >"$SB/var/lib/kamerplanter/disks/switch.env"
+    if [ -n "${3-}" ]; then printf '%s\n' "$3" >"$SB/var/lib/kamerplanter/disks/former-disks"; fi
+}
+said() { grep -qF -- "$1" "$SB/out" && echo yes || echo no; }
+knows=$(printf 'backup-locations\ndata-disk\nkeyed-pins\nkdf-pins')
+pending_former='aaaaaaaa-1111-4111-8111-111111111111 former m 2026-01-01T00:00:00Z pending'
+expect "features: this image lists data-disk-switch" yes "$(feat "$root/image/rootfs" data-disk-switch)"
+for w in requested copying moved falling-back; do
+    switch_sandbox "$knows" "$w"
+    expect "switch $w: rollback refused, also with --force, nothing switched" "1|1|||yes" \
+        "$(tool rollback)|$(tool rollback --force)|$(lines "$SB/calls")|$(cat "$st/pending" 2>/dev/null)|$(said "the data disk is being switched to another disk ($w)")"
+done
+switch_sandbox "$knows" verified "$pending_former"
+expect "switch verified, a label pending: rollback to a release without data-disk-switch refused, also with --force" "1|1||yes" \
+    "$(tool rollback)|$(tool rollback --force)|$(lines "$SB/calls")|$(said "does not know switches")"
+switch_sandbox "$knows"$'\ndata-disk-switch' verified "$pending_former"
+expect "switch verified, a label pending: rollback to a release with data-disk-switch" "0|bootc rollback --apply" \
+    "$(tool rollback)|$(lines "$SB/calls")"
+switch_sandbox "$knows" verified "${pending_former% pending} done"
+expect "switch verified, every label written: rollback to a release without data-disk-switch" "0|bootc rollback --apply" \
+    "$(tool rollback)|$(lines "$SB/calls")"
+switch_sandbox "$knows" failed
+expect "switch failed: rollback as without a switch" "0|bootc rollback --apply" "$(tool rollback)|$(lines "$SB/calls")"
+# staged_sandbox STATE: switch_sandbox with a newer release staged.
+staged_sandbox() {
+    switch_sandbox "$knows" "$1"
+    jq --arg v "sha256:$(printf '%064d' 5)" \
+        '.status.staged = {image: {imageDigest: $v, version: "1.3", image: {image: "ghcr.io/example/appliance:stable", transport: "registry"}}}' \
+        "$SB/bootc.json" >"$SB/bootc.json.new" && mv "$SB/bootc.json.new" "$SB/bootc.json"
+}
+switched_refusal() { grep -q '"event":"apply","result":"refused","detail":"the data disk is being switched to another disk' "$st/log.jsonl" 2>/dev/null && echo yes || echo no; }
+for w in requested copying moved falling-back; do
+    staged_sandbox "$w"
+    expect "switch $w: apply refused, nothing activated" "1|yes||" \
+        "$(tool apply)|$(switched_refusal)|$(lines "$SB/calls")|$(cat "$st/pending" 2>/dev/null)"
+done
+staged_sandbox verified
+tool apply >/dev/null
+expect "switch verified: apply not refused for it" no "$(switched_refusal)"
+# The backups on the data disk are left alone while it is switched: the
+# status says so, and a cleanup would only mark them (location moving).
+switch_sandbox "$knows" moved
+printf 'LOCATION=data-disk\nUUID=x\nSHA256=s\nTAKEN=2000-01-01T00:00:00Z\n' >"$st/backups/$OLD"
+expect "switch moved: a backup on the data disk cannot be read now, and the status names the switch" \
+    "0|it is on the data disk, which is being switched to another disk|moved|/dev/disk/by-id/virtio-new" \
+    "$(tool status --json)|$(jq -r '.backups[0].problem' "$SB/out")|$(jq -r .dataDiskSwitch.state "$SB/out")|$(jq -r .dataDiskSwitch.disk "$SB/out")"
+switch_sandbox "$knows" verified "$pending_former"
+: >"$SB/out"
+tool status >/dev/null
+expect "switch verified: the status text names the switch and the disk whose label is pending" "yes|yes" \
+    "$(said "Data disk switch: onto /dev/disk/by-id/virtio-new")|$(said "former disk:  aaaaaaaa-1111-4111-8111-111111111111 (former data disk")"
+
 # A manual rollback to a release before keyed pins (#103), which checks only
 # the unkeyed pins, is refused once one of them is gone, unless forced: that
 # release would generate a value missing from secrets.env anew (#104). The

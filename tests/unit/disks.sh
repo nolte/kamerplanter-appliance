@@ -1917,6 +1917,199 @@ expect "configure: no data disk, an invalid naming keeps the services stopped" 1
 expect "configure: user file on the data disk, its naming is not checked" 0 "$(configure_with yes "$bad")"
 expect "configure: user file on the data disk, other settings are still checked" 1 "$(configure_with yes 'UPDATE_WINDOW=25:00')"
 
+# --- switching the data disk to another disk (E17) ---
+# U10: the whole table of switch_transition: every state and event, what
+# follows or nothing.
+table=''
+for s in none requested copying moved verified falling-back failed; do
+    for e in request start refuse copied abandon healthy unhealthy missing returned; do
+        n=$(switch_transition "$s" "$e")
+        if [ -n "$n" ]; then table+="$s/$e=$n "; fi
+    done
+done
+expect "switch: the transitions" \
+    "none/request=requested requested/start=copying requested/refuse=failed copying/start=copying copying/copied=moved copying/abandon=failed moved/healthy=verified moved/unhealthy=falling-back moved/missing=moved verified/request=requested falling-back/returned=failed failed/request=requested " \
+    "$table"
+expect "switch: the fields of switch.env, STATE first" \
+    "STATE MOVE_ID TARGET TO_UUID TO_ENCRYPTION FROM_UUID FROM_ENCRYPTION FROM_NAMING UNENCRYPTED FORCED REUSE_ID BACKUPS REQUESTED STARTED MOVED VERIFIED FAILED REASON" \
+    "${switch_fields[*]}"
+
+# U11: why the command refuses before it looks at the disk (R2, R7).
+# Arguments: TARGET PENDING MOVE SWITCH DATA FROM_ENCRYPTION KEYED UNENCRYPTED.
+new=/dev/disk/by-id/virtio-new
+expect "switch refused: onto the system disk (a later release)" \
+    "a switch onto the system disk is not supported by this release; name another disk" \
+    "$(switch_refusal system 1 '' '' ok none 0 0)"
+expect "switch refused: an update undecided" \
+    "an update is not decided yet (see: kamerplanter-update status); switch the data disk once it is decided" \
+    "$(switch_refusal "$new" 0 '' '' ok none 0 0)"
+expect "switch refused: an unreadable pending record counts as one" \
+    "an update is not decided yet (see: kamerplanter-update status); switch the data disk once it is decided" \
+    "$(switch_refusal "$new" 2 '' '' ok none 0 0)"
+for m in copying moved falling-back failed; do
+    expect "switch refused: the first move is $m" \
+        "the move from the system disk onto the data disk is $m, not verified yet (see: disks status)" \
+        "$(switch_refusal "$new" 1 "$m" '' ok none 0 0)"
+done
+for m in '' verified cleaned; do
+    expect "switch: a first move ${m:-never made} does not refuse (OQ-7)" "" "$(switch_refusal "$new" 1 "$m" '' ok none 0 0)"
+done
+for w in requested copying moved falling-back; do
+    expect "switch refused: another switch is $w" "a switch of the data disk is $w already (see: disks status)" \
+        "$(switch_refusal "$new" 1 verified "$w" ok none 0 0)"
+done
+for w in verified failed; do
+    expect "switch: an earlier switch $w does not refuse" "" "$(switch_refusal "$new" 1 verified "$w" ok none 0 0)"
+done
+expect "switch refused: no data disk set up" "no data disk is set up; name one with: disks name data PATH" \
+    "$(switch_refusal "$new" 1 '' '' not-set-up none 0 0)"
+expect "switch refused: the data disk missing" \
+    "the data disk is missing or not in place (see: systemctl status kamerplanter-data-disk.service)" \
+    "$(switch_refusal "$new" 1 '' '' missing none 0 0)"
+expect "switch refused: the data disk under another identity" \
+    "the data disk is mounted under another identity than the one it was set up with" \
+    "$(switch_refusal "$new" 1 '' '' foreign none 0 0)"
+expect "switch refused (R7): encrypted onto unencrypted without --unencrypted" \
+    "the data disk is encrypted, and no key is given for the new disk: give one with --key-file FILE, or confirm that the data goes onto an unencrypted disk with --unencrypted" \
+    "$(switch_refusal "$new" 1 '' '' ok luks2 0 0)"
+expect "switch (R7): encrypted onto unencrypted, confirmed" "" "$(switch_refusal "$new" 1 '' '' ok luks2 0 1)"
+expect "switch (R7): encrypted onto encrypted" "" "$(switch_refusal "$new" 1 '' '' ok luks2 1 0)"
+expect "switch: unencrypted onto encrypted" "" "$(switch_refusal "$new" 1 '' '' ok none 1 0)"
+expect "switch: unencrypted onto unencrypted" "" "$(switch_refusal "$new" 1 '' '' ok none 0 0)"
+expect "switch refused: --key-file with --unencrypted" "--key-file and --unencrypted exclude each other" \
+    "$(switch_refusal "$new" 1 '' '' ok luks2 1 1)"
+
+# U12: the room a switch needs, and what a blank disk is expected to offer.
+expect "switch need: data, 10 % and 32 MiB" 33555532 "$(switch_need 1000 0)"
+expect "switch need: the backups count as data" 33555532 "$(switch_need 100 900)"
+expect "switch need: the first move's margin, unchanged" $((1000000000 * 11 / 10 + 33554432)) "$(switch_need 1000000000 0)"
+expect "blank room: 8 GiB" 7921530307 "$(switch_blank_room 8589934592 0)"
+expect "blank room: 8 GiB inside LUKS2" 7904753091 "$(switch_blank_room 8589934592 1)"
+expect "blank room: 20 GiB, a 128 MiB journal" 19837380199 "$(switch_blank_room 21474836480 0)"
+expect "blank room: 200 GiB, a 1 GiB journal" 198642237440 "$(switch_blank_room 214748364800 0)"
+expect "blank room: a tiny disk offers nothing" 0 "$(switch_blank_room 10485760 0)"
+
+# U13: classify does not count the other disk of a switch, never selects it,
+# and still counts every other disk that carries kp-data.
+from_id=aaaaaaaa-1111-4111-8111-111111111111
+to_id=bbbbbbbb-2222-4222-8222-222222222222
+old_dev=$'DEVNAME=/dev/vdb\nLABEL=kp-data\nUUID='"$from_id"$'\nTYPE=ext4\n'
+new_dev=$'DEVNAME=/dev/vdc\nLABEL=kp-data\nUUID='"$to_id"$'\nTYPE=ext4\n'
+stray=$'DEVNAME=/dev/vdd\nLABEL=kp-data\nUUID=cccccccc-3333-4333-8333-333333333333\nTYPE=ext4\n'
+expect "tolerance: without it, two disks with kp-data are a duplicate" "duplicate /dev/vdb /dev/vdc" \
+    "$(printf '%s\n%s' "$old_dev" "$new_dev" | classify kp-data "$to_id")"
+expect "tolerance: the old disk is not counted beside the new one" "ok /dev/vdc" \
+    "$(printf '%s\n%s' "$old_dev" "$new_dev" | classify kp-data "$to_id" "uuid:$from_id")"
+expect "tolerance: the new disk is not counted beside the old one" "ok /dev/vdb" \
+    "$(printf '%s\n%s' "$old_dev" "$new_dev" | classify kp-data "$from_id" "uuid:$to_id")"
+expect "tolerance: never selected: the disk recorded missing is missing" missing \
+    "$(printf '%s\n' "$old_dev" | classify kp-data "$to_id" "uuid:$from_id")"
+expect "tolerance: the disk recorded is never left out" "ok /dev/vdc" \
+    "$(printf '%s\n%s' "$old_dev" "$new_dev" | classify kp-data "$to_id" "uuid:$from_id" "uuid:$to_id")"
+expect "tolerance: any other disk with kp-data still counts" "duplicate /dev/vdc /dev/vdd" \
+    "$(printf '%s\n%s\n%s' "$old_dev" "$new_dev" "$stray" | classify kp-data "$to_id" "uuid:$from_id")"
+expect "tolerance: an unknown disk alone is still foreign" "foreign /dev/vdd cccccccc-3333-4333-8333-333333333333" \
+    "$(printf '%s\n%s' "$old_dev" "$stray" | classify kp-data "$to_id" "uuid:$from_id")"
+formers=$'aaaaaaaa-1111-4111-8111-111111111111 former m 2026-01-01T00:00:00Z pending\ncccccccc-3333-4333-8333-333333333333 target m 2026-01-01T00:00:00Z done\nnot-a-uuid former m t pending'
+for w in copying moved falling-back; do
+    expect "tolerated: both disks while the switch is $w" "uuid:$from_id uuid:$to_id" \
+        "$(former_tolerated "$w" "${from_id^^}" "$to_id" </dev/null | paste -sd' ')"
+done
+for w in '' requested verified failed; do
+    expect "tolerated: neither disk while the switch is ${w:-not recorded}" "" \
+        "$(former_tolerated "$w" "$from_id" "$to_id" </dev/null)"
+done
+expect "tolerated: a former disk only while its label is pending" "uuid:$from_id" \
+    "$(former_tolerated verified "$from_id" "$to_id" <<<"$formers")"
+blk=$(printf '%s\n%s' "$old_dev" "$new_dev")
+expect "uuid_device: the device of a UUID, case-blind" /dev/vdc "$(uuid_device "${to_id^^}" <<<"$blk")"
+expect "uuid_device: none" "" "$(uuid_device cccccccc-3333-4333-8333-333333333333 <<<"$blk")"
+expect "uuid_device: two devices with one UUID give none" "" "$(printf '%s\n%s' "$old_dev" "${old_dev/vdb/vde}" | uuid_device "$from_id")"
+
+# U14: the disk the records name in each state, and the records brought there.
+reconciled=''
+for w in none requested copying moved verified falling-back failed; do reconciled+="$w=$(switch_reconcile "$w") "; done
+expect "reconcile: which disk the records name" \
+    "none= requested=from copying=from moved=to verified=to falling-back=to failed=from " "$reconciled"
+# switch_case FROM_ENC TO_ENC [FILES...]: a sandbox of the disk records with
+# the keys given as NAME=CONTENT in keys/; prints nothing.
+switch_case() {
+    sb=$(mktemp -d "$work/switch.XXXXXX")
+    records=$sb keys=$sb/keys data_disk_switch=$sb/switch.env switch_from=$sb/switch-from.env
+    switch_target=$sb/switch-target.env update_backups=$sb/backups naming_file=$sb/naming.env record=$sb/data.env
+    mkdir -p "$keys" "$update_backups"
+    switch_write --new STATE=moved TARGET=/dev/disk/by-id/virtio-new TO_UUID="$to_id" FROM_UUID="$from_id" \
+        FROM_NAMING=/dev/disk/by-id/virtio-old TO_ENCRYPTION="$2" FROM_ENCRYPTION="$1" BACKUPS="$digest_a $digest_b"
+    shift 2
+    local f
+    for f in "$@"; do printf '%s' "${f#*=}" >"$keys/${f%%=*}"; done
+}
+key_state() {  # the keys in keys/, NAME=CONTENT, sorted
+    local f out=()
+    for f in "$keys"/*; do [ -e "$f" ] && out+=("${f##*/}=$(cat "$f")"); done
+    echo "${out[*]}"
+}
+digest_a=sha256:$(printf 'a%.0s' {1..64})
+digest_b=sha256:$(printf 'b%.0s' {1..64})
+expect "keys: both encrypted, to the new disk and back" "data.key=new switch-from.key=old|data.key=old switch.key=new" \
+    "$({ switch_case luks2 luks2 data.key=old switch.key=new; switch_keys to; key_state; switch_keys from; key_state; } | paste -sd'|')"
+expect "keys: once there, again changes nothing" "data.key=new switch-from.key=old" \
+    "$(switch_case luks2 luks2 data.key=old switch.key=new; switch_keys to; switch_keys to; key_state)"
+expect "keys: a reset between the two moves, completed either way" "data.key=new switch-from.key=old|data.key=old switch.key=new" \
+    "$({
+        switch_case luks2 luks2 switch-from.key=old switch.key=new; switch_keys to; key_state
+        switch_case luks2 luks2 switch-from.key=old switch.key=new; switch_keys from; key_state
+    } | paste -sd'|')"
+expect "keys: unencrypted onto encrypted" "data.key=new|switch.key=new" \
+    "$({ switch_case none luks2 switch.key=new; switch_keys to; key_state; switch_keys from; key_state; } | paste -sd'|')"
+expect "keys: encrypted onto unencrypted" "switch-from.key=old|data.key=old" \
+    "$({ switch_case luks2 none data.key=old; switch_keys to; key_state; switch_keys from; key_state; } | paste -sd'|')"
+expect "keys: after a return, the old key stays where it is" "data.key=old" \
+    "$(switch_case luks2 luks2 data.key=old; switch_keys from; key_state)"
+# switch_records: data.env, the naming and the records of the backups taken
+# along name the disk of the state; the checksums of a backup stay (R6).
+records_case() {
+    switch_case none none
+    printf 'LABEL=kp-data\nTYPE=ext4\nUUID=%s\nENCRYPTION=none\nNAMED=/dev/disk/by-id/virtio-old\n' "$from_id" >"$record"
+    cp "$record" "$switch_from"
+    printf 'LABEL=kp-data-next\nTYPE=ext4\nUUID=%s\nENCRYPTION=none\n' "$to_id" >"$switch_target"
+    printf 'DATA_DISK=/dev/disk/by-id/virtio-old\nDATA_DISK_FORCE=1\nBACKUP_DISK=/dev/disk/by-id/virtio-b\n' >"$naming_file"
+    printf 'LOCATION=data-disk\nUUID=%s\nSHA256=s\nSHA256_FULL=f\nTAKEN=t\nTO=x\n' "$from_id" >"$update_backups/$digest_a"
+    printf 'LOCATION=backup-disk\nUUID=%s\nSHA256=s\n' "$from_id" >"$update_backups/$digest_b"
+    printf 'LOCATION=data-disk\nUUID=%s\nSHA256=s\n' "$from_id" >"$update_backups/$digest_c"
+}
+digest_c=sha256:$(printf 'c%.0s' {1..64})
+records_seen() {  # records_seen RC: what the records say after switch_records, and its status RC
+    printf '%s|%s|%s|%s|%s|%s' "$(grep -E '^(LABEL|UUID|NAMED)=' "$record" | paste -sd,)" "$(grep -v '^#' "$naming_file" | paste -sd,)" \
+        "$(paste -sd, "$update_backups/$digest_a")" "$(record_field UUID "$update_backups/$digest_b")" \
+        "$(record_field UUID "$update_backups/$digest_c")" "$1"
+}
+expect "records: to the new disk" \
+    "LABEL=kp-data,UUID=$to_id,NAMED=/dev/disk/by-id/virtio-new|DATA_DISK=/dev/disk/by-id/virtio-new,BACKUP_DISK=/dev/disk/by-id/virtio-b|LOCATION=data-disk,SHA256=s,SHA256_FULL=f,TAKEN=t,TO=x,UUID=$to_id|$from_id|$from_id|0" \
+    "$(records_case; switch_records to; records_seen "$?")"
+expect "records: to the new disk twice is once" \
+    "LABEL=kp-data,UUID=$to_id,NAMED=/dev/disk/by-id/virtio-new|DATA_DISK=/dev/disk/by-id/virtio-new,BACKUP_DISK=/dev/disk/by-id/virtio-b|LOCATION=data-disk,SHA256=s,SHA256_FULL=f,TAKEN=t,TO=x,UUID=$to_id|$from_id|$from_id|0" \
+    "$(records_case; switch_records to; switch_records to; records_seen "$?")"
+expect "records: back to the old disk: its record, its naming, the backups' UUID" \
+    "LABEL=kp-data,UUID=$from_id,NAMED=/dev/disk/by-id/virtio-old|DATA_DISK=/dev/disk/by-id/virtio-old,BACKUP_DISK=/dev/disk/by-id/virtio-b|LOCATION=data-disk,SHA256=s,SHA256_FULL=f,TAKEN=t,TO=x,UUID=$from_id|$from_id|$from_id|0" \
+    "$(records_case; switch_records to; switch_records from; records_seen "$?")"
+expect "records: before the commit, back to the old disk changes nothing but a forced naming stays" \
+    "LABEL=kp-data,UUID=$from_id,NAMED=/dev/disk/by-id/virtio-old|DATA_DISK=/dev/disk/by-id/virtio-old,DATA_DISK_FORCE=1,BACKUP_DISK=/dev/disk/by-id/virtio-b|LOCATION=data-disk,UUID=$from_id,SHA256=s,SHA256_FULL=f,TAKEN=t,TO=x|$from_id|$from_id|0" \
+    "$(records_case; switch_records from; records_seen "$?")"
+expect "records: the move-targets keep the new disk while the switch is not over" "$to_id" \
+    "$(switch_case none none; switch_write STATE=copying; log_event() { :; }; printf '%s\n' "$to_id" >"$records/move-targets"; prune_targets; cat "$records/move-targets")"
+expect "records: and drop it once it failed" "" \
+    "$(switch_case none none; switch_write STATE=failed; log_event() { :; }; printf '%s\n' "$to_id" >"$records/move-targets"; prune_targets; cat "$records/move-targets")"
+expect "former-disks: a line per disk, replaced, its label marked" \
+    "$to_id target m done|$from_id former m pending" \
+    "$(switch_case none none; data_disk_former=$sb/former-disks; now() { echo T; }
+       former_add "$from_id" former m pending; former_add "$to_id" target m pending; former_add "${from_id^^}" former m pending
+       former_mark "$to_id" "done"; awk '{print $1, $2, $3, $5}' "$data_disk_former" | paste -sd'|')"
+expect "former-disks: the disk of a failed switch switched onto is dropped, the others kept" "$from_id former|" \
+    "$(switch_case none none; data_disk_former=$sb/former-disks; now() { echo T; }
+       former_add "$from_id" former m pending; former_add "$to_id" target m "done"; former_drop "${to_id^^}"
+       kept=$(awk '{print $1, $2}' "$data_disk_former"); former_drop "$from_id"; printf '%s|%s' "$kept" "$(cat "$data_disk_former")")"
+
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed"
     exit 1
