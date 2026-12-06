@@ -65,8 +65,8 @@ Readers: maintainers who write the workflows, reviewers of the release process, 
 - **D1 MUST** sign every published artifact and the checksum file.
 - **D2 MUST** sign keyless with the identity of the release workflow, obtained through the OIDC token of GitHub Actions.
 - **D3 MUST NOT** store a long-lived private signing key in the repository, in its secrets, or on a runner.
-- **D4 MUST** generate a build provenance attestation for every artifact that ties it to this repository, the workflow, and the commit.
-- **D5 MUST** grant the permissions for signing and attesting only to the job that signs.
+- **D4 MUST** tie every artifact to this repository, the workflow, and the commit through its keyless signature, whose certificate names all three, and **MUST NOT** add a second signing mechanism for the same artifacts.
+- **D5 MUST** grant the permissions for signing only to the job that signs.
 - **D6 MUST** sign only what the same workflow run has built.
 - **D7 MUST** publish the signature material as release assets next to the artifacts.
 - **D8 MUST** sign the system image in the container registry with the same identity, so that it can be checked like the downloaded artifacts. As long as the container tools on the appliance cannot check that identity, the system image additionally **MUST** carry a signature by an update key whose public part ships in the image, and the update check of `spec/distribution-requirements/` §B uses that key.
@@ -75,7 +75,7 @@ Readers: maintainers who write the workflows, reviewers of the release process, 
 
 - **E1 MUST** document the verification in the README and in the notes of every release, with the exact commands.
 - **E2 MUST** make the check of one downloaded artifact a single command.
-- **E3 MUST** publish the expected signer: repository, workflow, and token issuer; the documented commands pin all three.
+- **E3 MUST** publish the expected signer: repository, workflow, and token issuer; the documented commands pin all three. The signer identity **MUST** be kept in one place, from which both the release workflow's own verification and the documentation take it.
 - **E4 MUST** make verification fail for a file that the release workflow of this repository did not build, including a rebuilt copy from a fork.
 - **E5 SHOULD** allow verification without a GitHub account.
 - **E6 SHOULD** allow verification without network access once the verification material has been downloaded.
@@ -93,15 +93,15 @@ Readers: maintainers who write the workflows, reviewers of the release process, 
 
 The criteria roll several requirements together; every requirement stays normative on its own.
 
-- [ ] A release is produced by one workflow run on GitHub-hosted runners, and every artifact of it names the same commit in its provenance (A1, A2, A3, D4).
+- [ ] A release is produced by one workflow run on GitHub-hosted runners, and every artifact of it names the same commit in its signing certificate (A1, A2, A3, D4).
 - [ ] The workflow files reference every action by commit SHA and every image by digest, and no workflow grants write permissions at workflow level (A4, A6).
 - [ ] The release contains the installer ISO, the raw disk image, one checksum file covering all artifacts, signature material for each, and a component list for each (C1, C2, C3, D1, D7).
 - [ ] Tag, artifact file names, and the system image identifier of an appliance installed from the release carry the same version (B5, E8).
 - [ ] An attempt to replace or delete an asset of a published release, or to move its tag, is refused by the platform (B4, B6).
 - [ ] The release was a draft until all assets were attached, and the run that published it also recorded the passed target verification (B2, B3, B7).
 - [ ] A build with an artifact above the asset size limit ends without a published release (B8).
-- [ ] The repository and its settings contain no private signing key, and only the signing job holds the permissions to sign and attest (D2, D3, D5, D6).
-- [ ] The documented command verifies a downloaded artifact of the release successfully (E1, E2, E3).
+- [ ] The repository and its settings contain no private signing key, and only the signing job holds the permissions to sign (D2, D3, D5, D6).
+- [ ] The documented command verifies a downloaded artifact of the release successfully, and the identity it pins is the one the release workflow verifies against, taken from the same file (E1, E2, E3).
 - [ ] The same command fails for a file with one changed byte and for an artifact built by the same workflow in a fork (E4).
 - [ ] Verification succeeds on a machine without a GitHub login and, with the verification material at hand, without network access; where either is not possible, the documentation says so (E5, E6).
 - [ ] Every installation guide for a target places the verification before the step that writes or boots the artifact (E7).
@@ -121,8 +121,7 @@ The criteria roll several requirements together; every requirement stays normati
 ## Open Questions
 
 - **Artifacts above 2 GiB.** B8 stops a release whose artifact exceeds the limit of a release asset [R1], but does not say what happens then. Nothing has been built, so the sizes are unknown. Stronger compression, splitting into parts, or a second download location are the options, and each changes the verification the user has to do.
-- **Which verification tool.** Decided: the release workflow attaches a cosign signature bundle per artifact, verifiable without a GitHub account, and records a build provenance attestation verifiable with `gh attestation verify` (`docs/en/references/verify.md`). Whether `gh attestation verify` works without a GitHub login is still not looked up.
+- **Which verification tool.** Decided: the release workflow attaches a cosign signature bundle per artifact, verifiable without a GitHub account (`docs/en/references/verify.md`). The build provenance attestation it recorded as well was dropped on 2026-12-06 (#2): it signed the same files a second time, wrote a second set of transparency-log entries, and kept a second identity pin. The signer identity is kept in `.github/scripts/release-signer-identity.txt`.
 - **Signing specs outside the pinned hub release.** `artifact-signing` and `continuous-delivery` exist only on the hub's `develop` branch. Once a hub release contains them and the pin in `spec/.spec-config.yml` is raised, the rules here have to be compared with them. One point is already visible: `artifact-signing` restricts signing jobs to push events for release refs, while B2 and B3 here let the release workflow attach signed artifacts to a draft before publication.
 - **Signing of files in the hub.** The hub's unreleased `artifact-signing` spec covers container images and Helm charts only. Whether the rules for downloadable files written here should move there is a question for the hub, not for this repository.
 - **Branch setup.** The inherited `project/branching-model` makes `develop` the integration branch and `main` the release-presentation branch. This repository has only `main`, without commits; the branches and their protection have to be set up before A5 and B3 can be met.
-- **Attestations on this repository.** The documentation page does not state for which plans and repository visibilities artifact attestations are available [R3]. It has to be confirmed for this repository before D4 can be relied on.

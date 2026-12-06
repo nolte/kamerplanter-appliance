@@ -1,0 +1,1 @@
+https://github.com/nolte/kamerplanter-appliance/.github/workflows/release-publish.yml@refs/heads/develop

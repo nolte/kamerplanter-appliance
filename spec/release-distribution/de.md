@@ -65,8 +65,8 @@ Leser: Maintainer, die die Workflows schreiben, Reviewer des Release-Prozesses u
 - **D1 MUSS [MUST]** jedes veröffentlichte Artefakt und die Prüfsummendatei signieren.
 - **D2 MUSS [MUST]** schlüssellos mit der Identität des Release-Workflows signieren, bezogen über das OIDC-Token von GitHub Actions.
 - **D3 DARF NICHT [MUST NOT]** einen langlebigen privaten Signierschlüssel im Repository, in dessen Secrets oder auf einem Runner ablegen.
-- **D4 MUSS [MUST]** für jedes Artefakt eine Build-Provenance-Attestierung erzeugen, die es an dieses Repository, den Workflow und den Commit bindet.
-- **D5 MUSS [MUST]** die Berechtigungen zum Signieren und Attestieren nur dem Job gewähren, der signiert.
+- **D4 MUSS [MUST]** jedes Artefakt über seine schlüssellose Signatur an dieses Repository, den Workflow und den Commit binden, deren Zertifikat alle drei nennt, und **DARF NICHT [MUST NOT]** für dieselben Artefakte einen zweiten Signaturmechanismus hinzufügen.
+- **D5 MUSS [MUST]** die Berechtigungen zum Signieren nur dem Job gewähren, der signiert.
 - **D6 MUSS [MUST]** nur signieren, was derselbe Workflow-Lauf gebaut hat.
 - **D7 MUSS [MUST]** das Signaturmaterial als Release-Assets neben den Artefakten veröffentlichen.
 - **D8 MUSS [MUST]** das System-Image in der Container-Registry mit derselben Identität signieren, sodass es sich wie die heruntergeladenen Artefakte prüfen lässt. Solange die Container-Werkzeuge auf der Appliance diese Identität nicht prüfen können, **MUSS [MUST]** das System-Image zusätzlich eine Signatur mit einem Update-Schlüssel tragen, dessen öffentlicher Teil im Image liegt, und die Update-Prüfung aus `spec/distribution-requirements/` §B nutzt diesen Schlüssel.
@@ -75,7 +75,7 @@ Leser: Maintainer, die die Workflows schreiben, Reviewer des Release-Prozesses u
 
 - **E1 MUSS [MUST]** die Prüfung in der README und in den Notes jedes Releases dokumentieren, mit den genauen Kommandos.
 - **E2 MUSS [MUST]** die Prüfung eines heruntergeladenen Artefakts zu einem einzigen Kommando machen.
-- **E3 MUSS [MUST]** den erwarteten Unterzeichner veröffentlichen: Repository, Workflow und Token-Aussteller; die dokumentierten Kommandos pinnen alle drei.
+- **E3 MUSS [MUST]** den erwarteten Unterzeichner veröffentlichen: Repository, Workflow und Token-Aussteller; die dokumentierten Kommandos pinnen alle drei. Die Signatur-Identität **MUSS [MUST]** an einer Stelle stehen, aus der sowohl die eigene Prüfung des Release-Workflows als auch die Dokumentation sie übernehmen.
 - **E4 MUSS [MUST]** die Prüfung für eine Datei scheitern lassen, die der Release-Workflow dieses Repositorys nicht gebaut hat, einschließlich einer in einem Fork neu gebauten Kopie.
 - **E5 SOLLTE [SHOULD]** die Prüfung ohne GitHub-Konto erlauben.
 - **E6 SOLLTE [SHOULD]** die Prüfung ohne Netzwerkzugang erlauben, sobald das Prüfmaterial heruntergeladen ist.
@@ -93,15 +93,15 @@ Leser: Maintainer, die die Workflows schreiben, Reviewer des Release-Prozesses u
 
 Die Kriterien fassen mehrere Anforderungen zusammen; jede Anforderung bleibt für sich normativ.
 
-- [ ] Ein Release entsteht durch einen Workflow-Lauf auf von GitHub gehosteten Runnern, und jedes seiner Artefakte nennt in seiner Provenance denselben Commit (A1, A2, A3, D4).
+- [ ] Ein Release entsteht durch einen Workflow-Lauf auf von GitHub gehosteten Runnern, und jedes seiner Artefakte nennt in seinem Signaturzertifikat denselben Commit (A1, A2, A3, D4).
 - [ ] Die Workflow-Dateien referenzieren jede Action per Commit-SHA und jedes Image per Digest, und kein Workflow gewährt Schreibrechte auf Workflow-Ebene (A4, A6).
 - [ ] Das Release enthält das Installer-ISO, das Raw-Disk-Image, eine Prüfsummendatei über alle Artefakte, Signaturmaterial für jedes und eine Komponentenliste für jedes (C1, C2, C3, D1, D7).
 - [ ] Tag, Dateinamen der Artefakte und die System-Image-Kennung einer aus dem Release installierten Appliance tragen dieselbe Version (B5, E8).
 - [ ] Ein Versuch, ein Asset eines veröffentlichten Releases zu ersetzen oder zu löschen oder dessen Tag zu verschieben, wird von der Plattform abgelehnt (B4, B6).
 - [ ] Das Release war ein Entwurf, bis alle Assets angehängt waren, und der Lauf, der es veröffentlicht hat, hat auch die bestandene Zielverifikation festgehalten (B2, B3, B7).
 - [ ] Ein Build mit einem Artefakt über der Größengrenze für Assets endet ohne veröffentlichtes Release (B8).
-- [ ] Das Repository und seine Einstellungen enthalten keinen privaten Signierschlüssel, und nur der Signier-Job hält die Berechtigungen zum Signieren und Attestieren (D2, D3, D5, D6).
-- [ ] Das dokumentierte Kommando prüft ein heruntergeladenes Artefakt des Releases erfolgreich (E1, E2, E3).
+- [ ] Das Repository und seine Einstellungen enthalten keinen privaten Signierschlüssel, und nur der Signier-Job hält die Berechtigungen zum Signieren (D2, D3, D5, D6).
+- [ ] Das dokumentierte Kommando prüft ein heruntergeladenes Artefakt des Releases erfolgreich, und die Identität, die es pinnt, ist die, gegen die der Release-Workflow prüft, aus derselben Datei übernommen (E1, E2, E3).
 - [ ] Dasselbe Kommando scheitert für eine Datei mit einem geänderten Byte und für ein Artefakt, das derselbe Workflow in einem Fork gebaut hat (E4).
 - [ ] Die Prüfung gelingt auf einer Maschine ohne GitHub-Anmeldung und, mit vorliegendem Prüfmaterial, ohne Netzwerkzugang; wo eines davon nicht möglich ist, sagt die Dokumentation das (E5, E6).
 - [ ] Jede Installationsanleitung für ein Ziel setzt die Prüfung vor den Schritt, der das Artefakt schreibt oder bootet (E7).
@@ -121,8 +121,7 @@ Die Kriterien fassen mehrere Anforderungen zusammen; jede Anforderung bleibt fü
 ## Offene Fragen
 
 - **Artefakte über 2 GiB.** B8 stoppt ein Release, dessen Artefakt die Grenze eines Release-Assets überschreitet [R1], sagt aber nicht, was dann geschieht. Gebaut wurde nichts, die Größen sind also unbekannt. Stärkere Kompression, Aufteilen in Teile oder ein zweiter Download-Ort sind die Möglichkeiten, und jede verändert die Prüfung, die der Nutzer durchführen muss.
-- **Welches Prüfwerkzeug.** Entschieden: Der Release-Workflow hängt je Artefakt ein cosign-Signatur-Bundle an, prüfbar ohne GitHub-Konto, und hält eine Herkunftsbescheinigung fest, prüfbar mit `gh attestation verify` (`docs/de/references/verify.md`). Ob `gh attestation verify` ohne GitHub-Anmeldung funktioniert, ist weiterhin nicht nachgeschlagen.
+- **Welches Prüfwerkzeug.** Entschieden: Der Release-Workflow hängt je Artefakt ein cosign-Signatur-Bundle an, prüfbar ohne GitHub-Konto (`docs/de/references/verify.md`). Die Herkunftsbescheinigung, die er zusätzlich festhielt, entfiel am 2026-12-06 (#2): Sie signierte dieselben Dateien ein zweites Mal, schrieb einen zweiten Satz Einträge ins Transparenzlog und hielt eine zweite Identitäts-Festlegung. Die Signatur-Identität steht in `.github/scripts/release-signer-identity.txt`.
 - **Signier-Specs außerhalb des gepinnten Hub-Releases.** `artifact-signing` und `continuous-delivery` gibt es nur auf dem Branch `develop` des Hubs. Sobald ein Hub-Release sie enthält und der Pin in `spec/.spec-config.yml` angehoben wird, müssen die Regeln hier damit abgeglichen werden. Ein Punkt ist schon sichtbar: `artifact-signing` beschränkt Signier-Jobs auf Push-Events für Release-Refs, während B2 und B3 hier den Release-Workflow signierte Artefakte vor der Veröffentlichung an einen Entwurf anhängen lassen.
 - **Signieren von Dateien im Hub.** Das noch nicht veröffentlichte Spec `artifact-signing` des Hubs deckt nur Container-Images und Helm-Charts ab. Ob die hier geschriebenen Regeln für herunterladbare Dateien dorthin wandern sollen, ist eine Frage für den Hub, nicht für dieses Repository.
 - **Branch-Einrichtung.** Das geerbte `project/branching-model` macht `develop` zum Integrations-Branch und `main` zum Branch, der das zuletzt veröffentlichte Release zeigt. Dieses Repository hat nur `main`, ohne Commits; die Branches und ihr Schutz müssen eingerichtet werden, bevor A5 und B3 erfüllbar sind.
-- **Attestierungen in diesem Repository.** Die Dokumentationsseite sagt nicht, für welche Tarife und Sichtbarkeiten von Repositorys Artefakt-Attestierungen verfügbar sind [R3]. Das muss für dieses Repository bestätigt werden, bevor man sich auf D4 verlassen kann.
