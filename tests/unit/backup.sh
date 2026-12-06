@@ -529,7 +529,7 @@ expect "rollback: data disk set up, target without data-disk: refused" "1||" \
 expect "rollback: the refusal says why" yes "$(grep -q 'does not know data disks' "$SB/out" && echo yes)"
 rm -rf "$SB/sysroot"
 expect "rollback: data disk set up, target tree not found: refused" "1|" "$(tool rollback)|$(lines "$SB/calls")"
-new_sandbox "$(printf 'backup-locations\ndata-disk')"
+new_sandbox "$(printf 'backup-locations\ndata-disk\nkeyed-pins')"
 mkdir -p "$st/backup/$OLD"
 touch "$SB/var/lib/kamerplanter/disks/data.env"
 expect "rollback: target with data-disk: returned to" "0|bootc rollback --apply|$OLD $NEW manual" \
@@ -538,6 +538,79 @@ new_sandbox backup-locations
 mkdir -p "$st/backup/$OLD"
 expect "rollback: no data disk, target without data-disk: returned to" "0|bootc rollback --apply" \
     "$(tool rollback)|$(lines "$SB/calls")"
+
+# A manual rollback to a release before keyed pins (#103), which checks only
+# the unkeyed pins, is refused once one of them is gone, unless forced: that
+# release would generate a value missing from secrets.env anew (#104). The
+# status warns in the same state.
+expect "features: this image lists keyed-pins" yes "$(feat "$root/image/rootfs" keyed-pins)"
+# pins_sandbox FEATURES PIN...: a sandbox whose rollback target lists
+# FEATURES, with a backup for it, and the files PIN in the pins, each with a
+# digest as content; and the key of the pins, a dotfile.
+pins_sandbox() {
+    local pin
+    new_sandbox "$1"
+    shift
+    mkdir -p "$st/backup/$OLD"
+    pins=$SB/var/lib/kamerplanter/pinned
+    printf '%064d\n' 1 >"$pins/.key"
+    for pin in "$@"; do printf '%064d\n' 2 >"$pins/$pin"; done
+}
+said() { grep -qF -- "$1" "$SB/out" && echo yes || echo no; }
+pins_sandbox backup-locations FERNET_KEY.hmac ERASURE_TOMBSTONE_SALT.hmac ARANGODB_PASSWORD.hmac
+expect "keyed pins: target before them, unkeyed pins gone: refused, nothing switched" "1||" \
+    "$(tool rollback)|$(lines "$SB/calls")|$(cat "$st/pending" 2>/dev/null)"
+expect "keyed pins: the refusal names the version, the pins, and --force" "yes|yes|yes" \
+    "$(said "the previous version 1.1 (000000000000) predates keyed pins")|$(said "the unkeyed pins of ARANGODB_PASSWORD ERASURE_TOMBSTONE_SALT FERNET_KEY are gone")|$(said "kamerplanter-update rollback --force")"
+: >"$SB/out"
+expect "keyed pins: the status warns" "0|yes" \
+    "$(tool status --json)|$(jq -r '.rollbackRisk' "$SB/out" | grep -q 'predates keyed pins' && echo yes || echo no)"
+: >"$SB/out"
+tool status >/dev/null
+expect "keyed pins: the status warns in its text, and names --force" yes "$(said "Warning:        the previous version 1.1")"
+expect "keyed pins: --force returns all the same, and the record says so" "0|bootc rollback --apply|$OLD $NEW manual|yes" \
+    "$(tool rollback --force)|$(lines "$SB/calls")|$(cat "$st/pending")|$(grep -q '"event":"rollback","result":"reboot","detail":"manual return to [0-9a-f]*; forced past: the previous version' "$st/log.jsonl" && echo yes || echo no)"
+pins_sandbox backup-locations FERNET_KEY.hmac
+expect "keyed pins: an unknown argument is refused" "1|" "$(tool rollback --now)|$(lines "$SB/calls")"
+expect "keyed pins: one --force only" "1|" "$(tool rollback --force --force)|$(lines "$SB/calls")"
+pins_sandbox backup-locations FERNET_KEY FERNET_KEY.hmac ARANGODB_PASSWORD ARANGODB_PASSWORD.hmac
+expect "keyed pins: target before them, every unkeyed pin still there: returned to" "0|bootc rollback --apply" \
+    "$(tool rollback)|$(lines "$SB/calls")"
+: >"$SB/out"
+expect "keyed pins: every unkeyed pin there: no warning" "0|null" "$(tool status --json)|$(jq -c .rollbackRisk "$SB/out")"
+pins_sandbox backup-locations FERNET_KEY FERNET_KEY.hmac ARANGODB_PASSWORD.hmac
+expect "keyed pins: one unkeyed pin gone of two: refused, and it alone is named" "1|yes" \
+    "$(tool rollback)|$(said "the unkeyed pins of ARANGODB_PASSWORD are gone")"
+pins_sandbox backup-locations FERNET_KEY.kdf
+expect "keyed pins: told by the name, whatever the form of the keyed pin" "1|yes" \
+    "$(tool rollback)|$(said "the unkeyed pins of FERNET_KEY are gone")"
+pins_sandbox backup-locations FERNET_KEY.hmac
+ln -s "$SB/nowhere" "$pins/FERNET_KEY"
+expect "keyed pins: an unkeyed pin that leads nowhere is gone, as that release sees it" "1|yes" \
+    "$(tool rollback)|$(said "the unkeyed pins of FERNET_KEY are gone")"
+pins_sandbox backup-locations
+expect "keyed pins: no pins yet, only the key: returned to" "0|bootc rollback --apply" "$(tool rollback)|$(lines "$SB/calls")"
+pins_sandbox backup-locations FERNET_KEY ARANGODB_PASSWORD
+expect "keyed pins: unkeyed pins only: returned to" 0 "$(tool rollback)"
+pins_sandbox "$(printf 'backup-locations\nkeyed-pins')" FERNET_KEY.hmac ERASURE_TOMBSTONE_SALT.hmac
+expect "keyed pins: target that knows them: returned to" "0|bootc rollback --apply" "$(tool rollback)|$(lines "$SB/calls")"
+: >"$SB/out"
+expect "keyed pins: target that knows them: no warning" "0|null" "$(tool status --json)|$(jq -c .rollbackRisk "$SB/out")"
+pins_sandbox backup-locations FERNET_KEY.hmac
+rm -rf "$SB/sysroot"
+expect "keyed pins: target tree not found, unkeyed pins gone: refused" "1|yes" \
+    "$(tool rollback)|$(said "cannot be checked for keyed pins")"
+pins_sandbox "$(printf 'backup-locations\ndata-disk')"
+touch "$SB/var/lib/kamerplanter/disks/data.env"
+expect "keyed pins: data disk not in place, its pins cannot be checked: refused" "1|yes" \
+    "$(tool rollback)|$(said "the pins on the data disk kp-data cannot be checked")"
+if [ "$(id -u)" != 0 ]; then
+    pins_sandbox backup-locations
+    chmod 0000 "$pins"
+    rc=$(tool rollback)
+    chmod 0700 "$pins"
+    expect "keyed pins: pins that cannot be read: refused" "1|yes" "$rc|$(said "cannot be read")"
+fi
 
 # The automatic return after a failed update is never refused; a move onto a
 # data disk the target does not know is returned to the system copy first.

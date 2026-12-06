@@ -15,3 +15,12 @@ backup-locations
 #   refused while a data disk is set up; an automatic one returns a move onto
 #   the data disk that is not verified yet to the copy on the system disk.
 data-disk
+#
+# keyed-pins: configure checks the keyed pins of the values that must not
+#   change (/var/lib/kamerplanter/pinned/KEY.hmac, #103) as well as the
+#   unkeyed ones (KEY), so a value missing from secrets.env is not generated
+#   anew while either is recorded. A manual rollback to a release without it
+#   is refused, unless forced, once an unkeyed pin is gone (#104). A later
+#   form of the pins that this release would not read needs a feature of its
+#   own, asked for in the same way.
+keyed-pins
