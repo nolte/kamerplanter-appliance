@@ -1097,10 +1097,15 @@ unlock_disk() {
     fi
 }
 
-# kept DEVICE: which part of DEVICE carries kp-data or kp-backup; empty when none.
+# kept DEVICE: which part of DEVICE carries kp-data or kp-backup; empty when
+# none. Fails when the devices on DEVICE cannot be listed, or the listing is
+# empty: read through a process substitution, its failure went unseen, and a
+# row not read was a label not seen (#215).
 kept() {
-    local d
+    local d rows
+    rows=$(tree "$1") && [ -n "$rows" ] || return 1
     while IFS= read -r d; do
+        [ -n "$d" ] || continue
         probe "$d"
         case $fs_label in
             kp-data | kp-backup)
@@ -1109,10 +1114,11 @@ kept() {
                 else
                     echo "its partition $d carries the label $fs_label"
                 fi
-                return
+                return 0
                 ;;
         esac
-    done < <(tree "$1")
+    done <<<"$rows"
+    return 0
 }
 
 # signatures DEVICE: every signature wipefs finds on DEVICE and its partitions.
@@ -1530,7 +1536,9 @@ set_up() {
     fi
     probe "$dev"
     local type=$fs_type found=$fs_label uuid=$fs_uuid encryption=none
-    kept_by=$(kept "$dev")
+    kept_by=$(kept "$dev") ||
+        die "$name ($dev) is not used as $role disk: the devices on it cannot be listed, so whether it carries kp-data or kp-backup is not known; nothing is written to it" \
+            "check the disk and its connection, then run: systemctl restart kamerplanter.target"
     out=$(signatures "$dev") || die "the signatures on $name ($dev) cannot be read; it is not formatted"
     if [ -n "$out" ]; then mapfile -t sigs < <(awk '!seen[$0]++' <<<"$out"); fi
     # A force is used once per device, whatever path names it (S7); a path
@@ -1600,6 +1608,16 @@ set_up() {
                 die "$name ($dev) is not formatted: what it holds changed since it was looked at" \
                     "check what the disk holds, then run: systemctl restart kamerplanter.target"
             if [ "$action" = wipe ]; then
+                # The devices to wipe are listed before the force is recorded:
+                # a listing that fails or is empty stops the wipe before
+                # anything is written and leaves the force unused (#215).
+                # Read through a process substitution, its failure went
+                # unseen, and the loop wiped fewer devices than the disk holds.
+                local listed wiped=() i
+                listed=$(tree "$dev") && [ -n "$listed" ] ||
+                    die "$name ($dev) is not formatted: the devices on it cannot be listed again under the lock; $(written_note)" \
+                        "check the disk and its connection, then run: systemctl restart kamerplanter.target"
+                mapfile -t wiped <<<"$listed"
                 # Recorded before the wipe, so a crash cannot make the force
                 # apply a second time.
                 install -d -m 0700 "$records"
@@ -1608,11 +1626,13 @@ set_up() {
                         "check $records on the system disk (free space, and that $records/forced is no directory), then run: systemctl restart kamerplanter.target"
                 # Partitions first, the device itself last.
                 local d
-                while IFS= read -r d; do
+                for ((i = ${#wiped[@]} - 1; i >= 0; i--)); do
+                    d=${wiped[i]}
+                    [ -n "$d" ] || continue
                     same_disk "$dev" "$devno" "$ident" "$devnode"
                     disk_written="the forced wipe of its signatures has begun"
                     wipefs --all --quiet -- "$d" || die "the signatures on $d could not be removed; $(written_note)"
-                done < <(tree "$dev" | tac)
+                done
                 log_event wiped "removed ${sigs[*]} from $name ($dev), as the naming forced"
             fi
             if [ "$keyed" = 1 ]; then
