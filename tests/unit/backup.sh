@@ -297,6 +297,14 @@ want=$(backup_checksums full "$xa/s" ./v)
 xattrs_like "$xa/s/v" "$xa/d/v" system.posix_acl_default && cp -a "$xa/s/v/." "$xa/d/v/" && xattrs_like "$xa/s/v" "$xa/d/v"
 expect "xattrs: a default ACL the source has is copied" "$want" "$(backup_checksums full "$xa/d" ./v)"
 setfacl -k "$xa/s/v"
+# A name of the source the destination lacks is no failure before the copy:
+# cp -a gives it (the switch onto the system disk, #22, and a restore).
+make_volume
+setfattr -n user.only-source -v s "$xa/s/v"
+want=$(backup_checksums full "$xa/s" ./v)
+expect "xattrs: a name only the source carries: before the copy, after it exactly, the checksum the source's" "0|0|$want" \
+    "$(xattrs_like "$xa/s/v" "$xa/d/v" system.posix_acl_default; echo $?)|$(cp -a "$xa/s/v/." "$xa/d/v/" && xattrs_like "$xa/s/v" "$xa/d/v"; echo $?)|$(backup_checksums full "$xa/d" ./v)"
+setfattr -x user.only-source "$xa/s/v"
 setfattr -n user.extra -v x "$xa/d/v"
 expect "xattrs: a source that cannot be read fails, and nothing is removed" "fails|x" \
     "$(xattrs_like "$xa/none" "$xa/d/v" || echo fails)|$(getfattr --only-values -n user.extra "$xa/d/v")"

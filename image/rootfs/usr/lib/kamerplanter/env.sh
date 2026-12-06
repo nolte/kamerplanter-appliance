@@ -771,11 +771,11 @@ xattr_names() {
 # the attributes of SRC, as backup_checksums full counts them; a name both
 # carry keeps the value cp -a gave it. An SELinux label is removed only when
 # SRC has none, and the kernel may refuse that. Fails when a name cannot be
-# read or removed, or DST then carries other names than those of SRC
-# without the NAMEs.
+# read or removed, or DST then carries a name besides those of SRC without
+# the NAMEs; a name of SRC that DST still lacks is no failure.
 xattrs_like() (
     set -o pipefail
-    local src=$1 dst=$2 want have got left xa
+    local src=$1 dst=$2 want have got xa
     local -A keep=()
     shift 2
     want=$(xattr_names "$src") || exit 1
@@ -787,9 +787,12 @@ xattrs_like() (
     while IFS= read -r xa; do
         [ -z "$xa" ] || [ -n "${keep["$xa"]+set}" ] || setfattr -h -x "$xa" -- "$dst" || exit 1
     done <<<"$have"
-    got=$(xattr_names "$dst" | LC_ALL=C sort) || exit 1
-    left=$(printf '%s\n' "${!keep[@]}" | LC_ALL=C sort) || exit 1
-    [ "$got" = "$left" ]
+    # Only what DST carries besides counts: before the copy it may still lack
+    # a name of SRC, which cp -a then gives it (the checksums compare those).
+    got=$(xattr_names "$dst") || exit 1
+    while IFS= read -r xa; do
+        [ -z "$xa" ] || [ -n "${keep["$xa"]+set}" ] || exit 1
+    done <<<"$got"
 )
 
 # keep_days VALUE: the days a pre-update backup, and the system disk's copy of
