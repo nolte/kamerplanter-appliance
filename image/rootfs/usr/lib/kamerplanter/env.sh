@@ -702,20 +702,20 @@ xattr_names() {
 # without the NAMEs.
 xattrs_like() (
     set -o pipefail
-    src=$1 dst=$2
+    local src=$1 dst=$2 want have got left xa
+    local -A keep=()
     shift 2
     want=$(xattr_names "$src") || exit 1
     have=$(xattr_names "$dst") || exit 1
-    declare -A keep=()
-    while IFS= read -r name; do
-        [ -z "$name" ] || keep["$name"]=1
+    while IFS= read -r xa; do
+        [ -z "$xa" ] || keep["$xa"]=1
     done <<<"$want"
-    for name in "$@"; do unset 'keep["$name"]'; done
-    while IFS= read -r name; do
-        [ -z "$name" ] || [ -n "${keep["$name"]+set}" ] || setfattr -h -x "$name" -- "$dst" || exit 1
+    for xa in "$@"; do unset 'keep["$xa"]'; done
+    while IFS= read -r xa; do
+        [ -z "$xa" ] || [ -n "${keep["$xa"]+set}" ] || setfattr -h -x "$xa" -- "$dst" || exit 1
     done <<<"$have"
     got=$(xattr_names "$dst" | LC_ALL=C sort) || exit 1
-    left=$(for name in "${!keep[@]}"; do printf '%s\n' "$name"; done | LC_ALL=C sort) || exit 1
+    left=$(printf '%s\n' "${!keep[@]}" | LC_ALL=C sort) || exit 1
     [ "$got" = "$left" ]
 )
 
