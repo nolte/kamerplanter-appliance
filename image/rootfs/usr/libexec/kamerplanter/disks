@@ -900,9 +900,13 @@ not_local() {
 # on is one more name they share, so a name too many never hides a shared
 # disk. So is a name that lsblk -r escapes (\x20), which has no kernel name
 # (#200); the devices below it are rows of their own, so its whole disk is
-# printed too.
+# printed too. Fails, printing nothing, when the devices DEVICE is built on
+# cannot be listed or the listing is empty (it holds DEVICE itself): read
+# through a process substitution, its failure went unseen, and the disks of
+# a system file system dropped out of system_disks unnoticed (#224).
 roots() {
-    local path k below
+    local rows path k below
+    rows=$(lsblk -nrspo NAME -- "$1" 2>/dev/null) && [ -n "$rows" ] || return 1
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         k=$(kname "$path")
@@ -913,32 +917,45 @@ roots() {
             fi
         fi
         echo "$path"
-    done < <(lsblk -nrspo NAME -- "$1") | sort -u
+    done <<<"$rows" | sort -u
 }
 
 # The whole disks that hold the running system: below the mounted system
-# file systems and the swap areas.
+# file systems and the swap areas. When the devices below one of those
+# cannot be listed (roots fails), only that source is printed, and the
+# function fails: a disk left out would be one system_device does not
+# compare with (#224).
 system_disks() {
-    local mp src
-    {
+    local mp src sources out all=
+    sources=$({
         for mp in / /sysroot /boot /boot/efi /usr /etc /var; do
             findmnt -rnvo SOURCE -T "$mp" 2>/dev/null || true
         done
         awk 'NR > 1 {print $1}' "$swaps"
-    } | sort -u | while IFS= read -r src; do
-        [ -b "$src" ] || continue
-        roots "$src"
-    done | sort -u
+    } | sort -u)
+    while IFS= read -r src; do
+        [ -n "$src" ] && [ -b "$src" ] || continue
+        out=$(roots "$src") || { printf '%s\n' "$src"; return 1; }
+        all+=$out$'\n'
+    done <<<"$sources"
+    printf '%s' "$all" | sort -u
 }
 
 # system_device DEVICE: prints why DEVICE belongs to the running system;
-# fails when it does not. When this cannot be decided, it counts as the system.
+# fails when it does not. When this cannot be decided, it counts as the
+# system: also when the devices below one system file system or swap area
+# cannot be listed (#224), so that a disk of the running system is never
+# taken for a data or backup disk because its listing failed. Called in a
+# condition, where set -e does not apply, so system_disks and roots are
+# checked.
 system_device() {
     local disks mine d
-    disks=$(system_disks)
+    if ! disks=$(system_disks); then
+        echo "the devices below ${disks:-a file system of the running system} cannot be listed, so the disks holding the running system are not known"
+        return 0
+    fi
     if [ -z "$disks" ]; then echo "the disk holding the running system cannot be determined"; return 0; fi
-    mine=$(roots "$1")
-    if [ -z "$mine" ]; then echo "the disk it lies on cannot be determined"; return 0; fi
+    mine=$(roots "$1") && [ -n "$mine" ] || { echo "the disk it lies on cannot be determined"; return 0; }
     for d in $mine; do
         if grep -Fqx -- "$d" <<<"$disks"; then echo "it is on $d, the disk holding the running system"; return 0; fi
     done
