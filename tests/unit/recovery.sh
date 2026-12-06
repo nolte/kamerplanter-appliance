@@ -14,7 +14,9 @@
 #       never from an argument; neither it nor the identity in an argument of
 #       any command run, the environment, the output or a file
 #   U3  recovery.env: written only after the round trip passed, as root,
-#       0600; an existing record is never replaced
+#       0600; an existing record is not replaced without the current
+#       passphrase or a confirmation (the change itself, U9, is in
+#       tests/unit/recovery-copies.sh)
 #   U4  R2: the notice without a record, in the three places; nothing written
 # Needs age and age-keygen (ci.yml installs them), python3 and jq; no root,
 # no disk and no VM. Every wrap or unwrap runs age's scrypt (about 256 MiB
@@ -195,10 +197,12 @@ expect "set: not as root" "1|disks recovery set must be run as root|no" \
 expect "set: a round trip that fails writes nothing" \
     "1|a test message encrypted to the recovery key does not decrypt with it; nothing is changed|" \
     "$(BREAK_ROUND_TRIP=1 set_in "$work/broken" "$PASS"$'\n')|$(last_line "$work/broken")|$(ls -A "$work/broken/disks")"
-# A record there already is not replaced, nor is one that cannot be used.
+# A record there already is not replaced by another passphrase alone: one
+# that does not open the key asks for a confirmation, and without it nothing
+# changes; nor is a record replaced that cannot be used.
 cp -p "$rec" "$work/before"
-expect "set: a passphrase set already is not changed" \
-    "1|a recovery passphrase is set already (on $(field SET "$ok")), and this release cannot change it; nothing is changed|same" \
+expect "set: a wrong current passphrase without a confirmation changes nothing" \
+    "1|the recovery key is not replaced; nothing is changed|same" \
     "$(set_in "$ok" "$WRONG"$'\n')|$(last_line "$ok")|$(cmp -s "$rec" "$work/before" && echo same)"
 mkdir -p "$work/bad/disks"
 printf 'SCHEME=other\n' >"$work/bad/disks/recovery.env"
@@ -231,14 +235,14 @@ expect "recovery_status: a record" "passphrase set on $(field SET "$ok")" "$(rec
 expect "recovery_status: a record that cannot be used" "the recovery record cannot be used: $work/bad/disks/recovery.env names no scheme this release knows" \
     "$(recovery_record=$work/bad/disks/recovery.env; recovery_status)"
 # disks status: one line after the disks, nothing written.
-status_with() {  # status_with RECORD: the last line of disks status, and what lies in the records after it
+status_with() {  # status_with RECORD: the line recovery: of disks status, and what lies in the records after it
     (
         d=$(mktemp -d "$work/status.XXXXXX")
         records=$d/disks recovery_record=$1
         data_disk_move=$d/disks/move.env data_disk_switch=$d/disks/switch.env data_disk_former=$d/disks/former-disks
         .() { :; }
         out=$(cmd_status 2>&1)
-        printf '%s|%s' "$(tail -n1 <<<"$out")" "$(ls -A "$d" 2>&1)"
+        printf '%s|%s' "$(grep '^recovery:' <<<"$out")" "$(ls -A "$d" 2>&1)"
     )
 }
 expect "disks status: without a passphrase, the notice, nothing written" "recovery: $notice|" "$(status_with "$work/none.env")"
@@ -274,7 +278,8 @@ expect "update status: the notice" "0|Recovery:       $notice" "$(tool status)|$
 expect "console: the notice" "0|  recovery: no passphrase set (see: disks recovery set)" "$(tool issue)|$(issue_line)"
 expect "R2: nothing written for it" "" "$(ls -A "$SB/var/lib/kamerplanter/disks")"
 cp -p "$rec" "$SB/var/lib/kamerplanter/disks/recovery.env"
-expect "update status --json: a passphrase set" "0|{\"passphrase\":true,\"set\":\"$(field SET "$ok")\",\"copies\":[],\"exported\":null,\"problem\":null}" \
+expect "update status --json: a passphrase set, no backup disk" \
+    "0|{\"passphrase\":true,\"set\":\"$(field SET "$ok")\",\"generation\":1,\"previousSet\":null,\"copiesIn\":null,\"noCopies\":\"no backup disk kp-backup is set up\",\"lastFailure\":null,\"copies\":[],\"withoutCopy\":[],\"kept\":null,\"exported\":null,\"problem\":null}" \
     "$(tool status --json)|$(jq -c .recovery "$SB/out" 2>&1)"
 expect "update status: when it was set, never the public key" "0|Recovery:       passphrase set on $(field SET "$ok")|no" \
     "$(tool status)|$(grep '^Recovery:' "$SB/out")|$(grep -qF "$recipient" "$SB/out" && echo yes || echo no)"

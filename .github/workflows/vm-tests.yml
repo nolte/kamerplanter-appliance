@@ -689,9 +689,11 @@ jobs:
   # data back onto the system disk (d13), then runs the scripts of that
   # release on what the switch left there (d16-system). recovery sets the
   # recovery passphrase (r1, #232) on the appliance of backup, after the
-  # notice its absence shows. A chain stays within
-  # the job's 120 minutes: the switch chain waits out one health check of 4
-  # minutes (d11).
+  # notice its absence shows, checks its copies on the backup disk and
+  # changes it; recovery-older then boots a release before the copies (the
+  # variant pre-recovery, its scripts fetched below) on those disks (r7). A
+  # chain stays within the job's 120 minutes: the switch chain waits out one
+  # health check of 4 minutes (d11).
   data-disk:
     name: data-disk (${{ matrix.name }})
     needs: build
@@ -733,10 +735,11 @@ jobs:
             id: system
             steps: build none data system system-older
             dev-disk: false
-          # The recovery passphrase (#232): r1 on the appliance of d8.
+          # The recovery passphrase and its copies (#232): r1 on the
+          # appliance of d8, r7 on its disks.
           - name: recovery
             id: recovery
-            steps: build none data replace backup recovery
+            steps: build none data replace backup recovery recovery-older
             dev-disk: false
     steps:
       # The consent again, right after the build (#180); the comment above
@@ -850,6 +853,29 @@ jobs:
           chmod 0755 "$dir/usr/libexec/kamerplanter/disks" "$dir/usr/bin/kamerplanter-update"
           chmod 0644 "$dir/usr/lib/kamerplanter/env.sh" "$dir/usr/lib/kamerplanter/features"
           ! grep -qx data-disk-switch "$dir/usr/lib/kamerplanter/features"
+
+      # r7: the scripts of the last release before the recovery passphrase
+      # and its copies (develop at e6da0c6, before #239), which know the
+      # backup disk but not recovery/ at its top; the variant pre-recovery
+      # puts them on the image under test.
+      - name: Fetch the scripts of the release before the recovery copies
+        if: matrix.id == 'recovery'
+        env:
+          PRE_RECOVERY: e6da0c6770c62ae69138dd4cc5c60d2b080c8395
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$PRE_RECOVERY"
+          dir=.build/data-disk/pre-recovery/rootfs
+          for f in usr/libexec/kamerplanter/disks usr/bin/kamerplanter-update \
+              usr/lib/kamerplanter/env.sh usr/lib/kamerplanter/features \
+              usr/lib/systemd/system/kamerplanter-config.service; do
+            install -d "$dir/${f%/*}"
+            git show "$PRE_RECOVERY:image/rootfs/$f" >"$dir/$f"
+          done
+          chmod 0755 "$dir/usr/libexec/kamerplanter/disks" "$dir/usr/bin/kamerplanter-update"
+          chmod 0644 "$dir/usr/lib/kamerplanter/env.sh" "$dir/usr/lib/kamerplanter/features" \
+            "$dir/usr/lib/systemd/system/kamerplanter-config.service"
+          ! grep -q recovery_record "$dir/usr/lib/kamerplanter/env.sh"
 
       - name: Run the data-disk tests
         env:

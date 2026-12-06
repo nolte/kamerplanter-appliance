@@ -43,6 +43,13 @@ After=avahi-daemon.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/libexec/kamerplanter/configure
+# The recovery copy of the configuration on the backup disk
+# (spec/distribution-requirements/ E20): written anew when the check
+# generated a secret or the user file changed, also after `systemctl restart
+# kamerplanter.target`, which restarts neither disk unit. Without a recovery
+# passphrase it does nothing; the leading - keeps a copy that cannot be
+# written from failing this unit (the status shows it).
+ExecStartPost=-/usr/libexec/kamerplanter/disks recovery refresh
 # A secret may be supplied as the system credential kamerplanter.secret.<KEY>,
 # one per key, for example as an SMBIOS type 11 string; configure fills a key
 # that the secrets file does not hold with it, on every start

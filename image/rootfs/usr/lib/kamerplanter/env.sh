@@ -630,7 +630,8 @@ backup_entries() {
 }
 
 # backup_delete LOCATION NAME: deletes the backup NAME at LOCATION, never
-# through a symbolic link and never on another file system; fails, deleting
+# through a symbolic link and never on another file system, and on the backup
+# disk the recovery copy beside it (recovery/NAME.kpr); fails, deleting
 # nothing, when backup_entry_problem names a problem, and says it.
 backup_delete() {
     local problem dir
@@ -640,8 +641,10 @@ backup_delete() {
         return 1
     fi
     dir=$(backup_base "$1")/$2
-    [ -e "$dir" ] || return 0
-    rm -rf --one-file-system -- "$dir"
+    if [ -e "$dir" ]; then rm -rf --one-file-system -- "$dir" || return 1; fi
+    # The recovery copy beside a backup on the backup disk goes with it
+    # (recovery_copy_delete below; R3 of #232).
+    [ "$1" != backup-disk ] || recovery_copy_delete "$2"
 }
 
 # backup_create LOCATION NAME: an empty directory (0700) for the backup NAME
@@ -950,7 +953,12 @@ restore_problem() {
 # disk, root only, in recovery_record: SCHEME (recovery_scheme), RECIPIENT
 # (the public key, which no status shows), WRAPPED (the wrapped identity, the
 # age file in base64 on one line), SET (when) and GENERATION. Never the
-# passphrase, never the identity unwrapped.
+# passphrase, never the identity unwrapped. A change of the passphrase (R9)
+# raises GENERATION and keeps the time the earlier one was set as
+# PREVIOUS_SET; the copies on the backup disk (below) add CURRENT_DIGEST,
+# CURRENT_DISK, CURRENT_GENERATION and CURRENT_WRITTEN (what current.kpr
+# holds, on which disk, under which generation, since when), and
+# CURRENT_PROBLEM and CURRENT_FAILED when the last copy could not be written.
 #
 # age reads a passphrase only from its terminal, so age_passphrase below runs
 # it on a pseudo-terminal of its own (age-passphrase.py beside this file),
@@ -1094,4 +1102,509 @@ recovery_status() {
     else
         printf 'passphrase set on %s' "$(record_field SET "$recovery_record")"
     fi
+}
+
+# ---------------------------------------------------------------------------
+# Recovery copies (spec/distribution-requirements/ E20,
+# project/requirements/data-disk-recovery.md R3, R9). While a recovery
+# passphrase is set and a backup disk is usable, the configuration
+# (/etc/kamerplanter: secrets.env, kamerplanter.env) and the pins
+# (/var/lib/kamerplanter/pinned) are kept on the backup disk, encrypted to
+# the public key of recovery_record, in the directory recovery/ at the top of
+# the disk (recovery_dir), beside update-backup/ and never inside it: a
+# release before the copies refuses a backup disk whose update-backup/ holds
+# anything but backups, and verifies a backup over everything in its
+# directory. Every release since the backup disk ignores other names at the
+# top of the disk.
+#
+#   current.kpr   the configuration and the pins as they are now, written by
+#                 `disks recovery set`, at the end of `disks start backup`,
+#                 and by `disks recovery refresh` after the configuration
+#                 check (kamerplanter-config.service), each time only when
+#                 they changed, the backup disk is another one, or the key's
+#                 generation is another (the CURRENT_* fields of
+#                 recovery_record)
+#   D.kpr         beside the pre-update backup update-backup/D: the
+#                 configuration and the pins at that backup, and the
+#                 backup's record with its checksums, which are otherwise
+#                 kept on the system disk only; written by the update tool's
+#                 guard after the backup, deleted with it (backup_delete)
+#
+# A recovery file (*.kpr; the export of a later change of #232 is one too)
+# is a plaintext header, then an age stream encrypted to the public key:
+#
+#   KAMERPLANTER-RECOVERY 1
+#   FORMAT=1
+#   KIND=copy|backup|export
+#   SCHEME=age-wrapped-1
+#   GENERATION=<the key's generation in recovery_record>
+#   WRAPPED=<the identity wrapped with the passphrase, as in recovery_record>
+#   APPLIANCE_ID=<the ID of the appliance that wrote it>
+#   CREATED=<UTC time>
+#   BACKUP=<the digest D of the backup beside it, or empty>
+#   DATA_RELEASE=<the release of the data, or unknown>
+#   <an empty line>
+#   <age v1, binary, to the X25519 public key>
+#
+# Each file carries the wrapped identity, so it opens with the passphrase
+# alone, also on another machine and with stock age, by hand: the header's
+# WRAPPED in base64, decoded and opened with age -d, is the identity that
+# opens the rest (age -d -i). Writing needs no passphrase: the public key
+# and the wrapped identity are in recovery_record. The public key is never
+# written into a file, an argument, the journal or an output: only the
+# appliance can write a copy that opens with the passphrase (B7 of the plan;
+# age itself does not authenticate the writer). The header is a hint, read
+# without the passphrase (which appliance wrote it, beside which backup); the
+# payload is a tar stream (pax, names sorted, numeric owners) whose first
+# member, manifest.env, repeats the header's fields except GENERATION and
+# WRAPPED, which a change of the passphrase rewrites without touching the
+# payload, and adds CONFIG_SHA256 (backup_checksums legacy of etc and pinned),
+# and for a backup copy the backup's record; then etc/ and pinned/. Nothing
+# is ever decrypted to a file: the manifest is read from a pipe.
+#
+# One writer at a time: every writer holds recovery_lock (recovery_locked).
+# A file is written as replace writes a record: a hidden temporary file in
+# recovery/, synced, then renamed over the old one.
+recovery_lock=/run/kamerplanter-recovery.lock
+recovery_etc=/etc/kamerplanter
+recovery_pins=/var/lib/kamerplanter/pinned
+appliance_id_file=/var/lib/kamerplanter/disks/appliance-id
+recovery_magic='KAMERPLANTER-RECOVERY 1'
+recovery_header_max=4096
+recovery_manifest_max=65536
+# The header's keys, in the order they are written; the manifest repeats
+# those of recovery_manifest_keys.
+recovery_header_keys=(FORMAT KIND SCHEME GENERATION WRAPPED APPLIANCE_ID CREATED BACKUP DATA_RELEASE)
+recovery_manifest_keys=(FORMAT KIND SCHEME APPLIANCE_ID CREATED BACKUP DATA_RELEASE)
+# The bounds of age's scrypt work factor (log2 N) in a wrapped identity that
+# is read from a file: age wraps with 18; a file that asks for far more would
+# take the memory of the appliance to open.
+recovery_kdf_min=10
+recovery_kdf_max=22
+
+# recovery_dir: the directory of the copies at the top of the backup disk.
+recovery_dir() { printf '%s/recovery' "$backup_disk_mount"; }
+
+# recovery_copy_name_ok NAME: whether NAME is the name of a copy:
+# current.kpr, or D.kpr with D the name of a backup (backup_name_ok).
+recovery_copy_name_ok() {
+    [ "$1" = current.kpr ] || { [[ $1 == *.kpr ]] && backup_name_ok "${1%.kpr}"; }
+}
+
+# recovery_appliance_id: the ID of this appliance (appliance-id, which the
+# disk service records), in lower case; empty when none is recorded or the
+# record cannot be read as one.
+recovery_appliance_id() {
+    local id
+    [ -f "$appliance_id_file" ] && [ ! -L "$appliance_id_file" ] || return 0
+    id=$(head -c 64 -- "$appliance_id_file" 2>/dev/null) || return 0
+    id=${id%%$'\n'*}
+    if [[ $id =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+        printf '%s' "${id,,}"
+    fi
+}
+
+# recovery_ready: whether a recovery passphrase is set with a record this
+# release can use. Without one, nothing of the copies acts (R2).
+recovery_ready() {
+    { [ -e "$recovery_record" ] || [ -L "$recovery_record" ]; } && [ -z "$(recovery_record_problem "$recovery_record")" ]
+}
+
+# recovery_dir_problem: why no copy is written to or deleted from
+# recovery_dir; empty when it may be: the mount point is a directory, and
+# recovery/, when it exists, a directory on the same file system; neither is
+# a symbolic link. A bad recovery/ does not refuse the backup disk (a release
+# before the copies would accept it): only the copies stop, and the status
+# says why. Reads only.
+recovery_dir_problem() {
+    local root=$backup_disk_mount dir
+    dir=$(recovery_dir)
+    if [ -L "$root" ] || [ ! -d "$root" ]; then echo "$root is not a directory"; return; fi
+    if [ -L "$dir" ]; then echo "$dir is a symbolic link"; return; fi
+    [ -e "$dir" ] || return 0
+    if [ ! -d "$dir" ]; then echo "$dir is not a directory"; return; fi
+    [ "$(stat -c %d -- "$dir")" = "$(stat -c %d -- "$root")" ] || echo "$dir is on another file system than $root"
+}
+
+# recovery_disk_problem DATA_RECORD BACKUP_RECORD: why the backup disk takes
+# no copy now; empty when it does: it is set up (BACKUP_RECORD), mounted
+# under the identity recorded for it and answering, and with an encrypted
+# data disk (DATA_RECORD) encrypted as well (E16, OQ-15 of the plan), as
+# the update tool's location_state and backup_refusal decide for a backup.
+recovery_disk_problem() {
+    local state uuid enc=0 prot=0
+    if [ ! -e "$2" ]; then
+        state=not-set-up
+    elif ! mount_present "$backup_disk_mount"; then
+        state=missing
+    else
+        uuid=$(record_field UUID "$2")
+        if [ "$(mounted_uuid "$backup_disk_mount")" != "${uuid,,}" ]; then state=foreign; else state=ok; fi
+    fi
+    if [ -e "$1" ] && [ "$(record_field ENCRYPTION "$1")" = luks2 ]; then enc=1; fi
+    if [ "$(record_field ENCRYPTION "$2")" = luks2 ]; then prot=1; fi
+    backup_refusal backup-disk "$state" "$enc" "$prot"
+}
+
+# recovery_sources: "ROOT ./NAME" per line for what a copy holds, as
+# backup_checksums takes them: /etc/kamerplanter, and the pins when there
+# are any. Fails when /etc/kamerplanter is no directory.
+recovery_sources() {
+    [ -d "$recovery_etc" ] && [ ! -L "$recovery_etc" ] || return 1
+    printf '%s ./%s\n' "$(dirname -- "$recovery_etc")" "${recovery_etc##*/}"
+    if [ -d "$recovery_pins" ] && [ ! -L "$recovery_pins" ]; then
+        printf '%s ./%s\n' "$(dirname -- "$recovery_pins")" "${recovery_pins##*/}"
+    fi
+}
+
+# recovery_digest: the checksum of what a copy holds (backup_checksums
+# legacy over /etc/kamerplanter and the pins: the type, mode, owner, path and
+# content of everything, never a time), which tells whether current.kpr must
+# be written anew. Fails when anything cannot be read.
+recovery_digest() {
+    local sources args=() root name
+    sources=$(recovery_sources) || return 1
+    while read -r root name; do args+=("$root" "$name"); done <<<"$sources"
+    backup_checksums legacy "${args[@]}"
+}
+
+# recovery_wrapped_problem WRAPPED: why WRAPPED, read from a file, is not
+# taken as a wrapped identity; empty when it is: base64 of an age v1 file
+# with one scrypt recipient whose work factor lies within recovery_kdf_min
+# and recovery_kdf_max. Opens nothing.
+recovery_wrapped_problem() {
+    local text first second logn re='^-> scrypt [A-Za-z0-9+/]{22} ([0-9]{1,2})$'
+    if ! [[ $1 =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || [ "${#1}" -gt 2048 ]; then
+        echo "the wrapped key is not base64 of at most 2048 characters"
+        return
+    fi
+    text=$(printf '%s' "$1" | base64 -d 2>/dev/null | head -c 256 | tr -d '\000' | head -n 3) || true
+    first=${text%%$'\n'*}
+    second=${text#*$'\n'}
+    second=${second%%$'\n'*}
+    if [ "$first" != age-encryption.org/v1 ]; then echo "the wrapped key is no age file"; return; fi
+    if ! [[ $second =~ $re ]]; then echo "the wrapped key is not wrapped with a passphrase alone"; return; fi
+    logn=$((10#${BASH_REMATCH[1]}))
+    if [ "$logn" -lt "$recovery_kdf_min" ] || [ "$logn" -gt "$recovery_kdf_max" ]; then
+        echo "the work factor of the wrapped key (2^$logn) lies outside 2^$recovery_kdf_min to 2^$recovery_kdf_max"
+    fi
+}
+
+# recovery_value_problem KEY VALUE: why VALUE is not taken for KEY of a
+# header or a manifest; empty when it is.
+recovery_value_problem() {
+    local uuid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    local time='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+    case $1 in
+        FORMAT) [ "$2" = 1 ] || echo "FORMAT is not 1" ;;
+        KIND) case $2 in copy | backup | export) ;; *) echo "KIND is none of copy, backup, export" ;; esac ;;
+        SCHEME) [ "$2" = "$recovery_scheme" ] || echo "SCHEME is not $recovery_scheme" ;;
+        GENERATION) [[ $2 =~ ^[1-9][0-9]{0,8}$ ]] || echo "GENERATION is no whole number" ;;
+        WRAPPED) recovery_wrapped_problem "$2" ;;
+        APPLIANCE_ID) [[ $2 =~ $uuid ]] || echo "APPLIANCE_ID is no UUID in lower case" ;;
+        CREATED) [[ $2 =~ $time ]] || echo "CREATED is no UTC time" ;;
+        BACKUP) [ -z "$2" ] || backup_name_ok "$2" || echo "BACKUP is not the digest of a version" ;;
+        DATA_RELEASE) [ "$2" = unknown ] || release_version "$2" >/dev/null || echo "DATA_RELEASE is neither a release nor unknown" ;;
+        *) echo "$1 is no key of a recovery file" ;;
+    esac
+}
+
+# recovery_header_text KIND GENERATION WRAPPED APPLIANCE_ID CREATED BACKUP
+# DATA_RELEASE: the header of a recovery file, its empty last line included.
+recovery_header_text() {
+    printf '%s\nFORMAT=1\nKIND=%s\nSCHEME=%s\nGENERATION=%s\nWRAPPED=%s\nAPPLIANCE_ID=%s\nCREATED=%s\nBACKUP=%s\nDATA_RELEASE=%s\n\n' \
+        "$recovery_magic" "$1" "$recovery_scheme" "$2" "$3" "$4" "$5" "$6" "$7"
+}
+
+# recovery_header_parse < FILE: reads the header of a recovery file from
+# stdin, up to and including its empty line, and nothing after it. Prints
+# its fields, one KEY=VALUE per line in the order of recovery_header_keys,
+# then LENGTH=<the bytes of the header>, where the age stream starts. When
+# the header is not taken, prints PROBLEM=<why> and fails: no line
+# KAMERPLANTER-RECOVERY 1 first, more than recovery_header_max bytes, a line
+# that is not KEY=VALUE in printable ASCII, a key twice, unknown or missing,
+# a value recovery_value_problem refuses, or a KIND that does not go with
+# BACKUP (a backup copy names its backup; a copy and an export do not).
+recovery_header_parse() {
+    local LC_ALL=C line total key value k problem re='^([A-Z_]+)=([ -~]*)$'
+    local -A seen=()
+    if ! IFS= read -r -n 64 line || [ "$line" != "$recovery_magic" ]; then
+        echo "PROBLEM=it does not begin with the line $recovery_magic"
+        return 1
+    fi
+    total=$((${#line} + 1))
+    while true; do
+        if ! IFS= read -r -n "$recovery_header_max" line; then
+            echo "PROBLEM=its header ends before the empty line"
+            return 1
+        fi
+        total=$((total + ${#line} + 1))
+        if [ "$total" -gt "$recovery_header_max" ]; then
+            echo "PROBLEM=its header is longer than $recovery_header_max bytes"
+            return 1
+        fi
+        [ -n "$line" ] || break
+        if ! [[ $line =~ $re ]]; then
+            echo "PROBLEM=a line of its header is not KEY=VALUE in printable characters"
+            return 1
+        fi
+        key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+        if [ -n "${seen[$key]+set}" ]; then echo "PROBLEM=its header holds $key twice"; return 1; fi
+        problem=$(recovery_value_problem "$key" "$value")
+        if [ -n "$problem" ]; then echo "PROBLEM=$problem"; return 1; fi
+        seen[$key]=$value
+    done
+    for k in "${recovery_header_keys[@]}"; do
+        if [ -z "${seen[$k]+set}" ]; then echo "PROBLEM=its header lacks $k"; return 1; fi
+    done
+    case ${seen[KIND]} in
+        backup) [ -n "${seen[BACKUP]}" ] || { echo "PROBLEM=KIND backup names no backup"; return 1; } ;;
+        *) [ -z "${seen[BACKUP]}" ] || { echo "PROBLEM=KIND ${seen[KIND]} names a backup"; return 1; } ;;
+    esac
+    for k in "${recovery_header_keys[@]}"; do printf '%s=%s\n' "$k" "${seen[$k]}"; done
+    printf 'LENGTH=%s\n' "$total"
+}
+
+# recovery_field KEY < LINES: the value of KEY in KEY=VALUE lines (a parsed
+# header or a manifest); empty when it is missing.
+recovery_field() { sed -n "s/^$1=//p" | tail -n1; }
+
+# recovery_manifest_problem HEADER MANIFEST: why the manifest (the first
+# member of the payload, which the passphrase alone opens and age
+# authenticates) does not confirm the header (recovery_header_parse); empty
+# when it does: every key of recovery_manifest_keys with the same value,
+# every line KEY=VALUE, no key twice.
+recovery_manifest_problem() {
+    local LC_ALL=C line k re='^([A-Z][A-Z0-9_]*)=([ -~]*)$'
+    local -A seen=()
+    if [ "${#2}" -gt "$recovery_manifest_max" ]; then echo "the manifest is longer than $recovery_manifest_max bytes"; return; fi
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if ! [[ $line =~ $re ]]; then echo "a line of the manifest is not KEY=VALUE"; return; fi
+        if [ -n "${seen[${BASH_REMATCH[1]}]+set}" ]; then echo "the manifest holds ${BASH_REMATCH[1]} twice"; return; fi
+        seen[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+    done <<<"$2"
+    for k in "${recovery_manifest_keys[@]}"; do
+        if [ -z "${seen[$k]+set}" ]; then echo "the manifest lacks $k"; return; fi
+        if [ "${seen[$k]}" != "$(recovery_field "$k" <<<"$1")" ]; then
+            echo "the header says another $k than the manifest"
+            return
+        fi
+    done
+}
+
+# recovery_payload MANIFEST_DIR: the payload of a copy on stdout, a tar
+# stream: MANIFEST_DIR/manifest.env first, then /etc/kamerplanter as etc/
+# and the pins as pinned/ (recovery_sources). Fails when tar does.
+recovery_payload() {
+    local sources root name args=(-C "$1" manifest.env) xform=()
+    sources=$(recovery_sources) || return 1
+    while read -r root name; do
+        name=${name#./}
+        args+=(-C "$root" "$name")
+        case $root/$name in
+            "$recovery_etc") xform+=("--transform=flags=rhS;s,^$name,etc,") ;;
+            *) xform+=("--transform=flags=rhS;s,^$name,pinned,") ;;
+        esac
+    done <<<"$sources"
+    LC_ALL=C tar --create --file=- --format=pax --sort=name --numeric-owner \
+        --pax-option=delete=atime,delete=ctime "${xform[@]}" "${args[@]}"
+}
+
+# recovery_write NAME KIND BACKUP DATA_RELEASE APPLIANCE_ID [LINE...]: writes
+# the recovery file recovery_dir/NAME of KIND, encrypted to the public key of
+# recovery_record and with its wrapped identity and generation in the header;
+# each LINE (KEY=VALUE) is added to the manifest. Needs no passphrase.
+# Prints the checksum of what it holds (CONFIG_SHA256). Fails, saying why on
+# stderr and leaving an earlier file of that NAME as it was, when anything
+# cannot be read or written; recovery/ is created (0700) when missing, never
+# over a link. The caller holds recovery_lock.
+recovery_write() (
+    set -o pipefail
+    umask 077
+    name=$1 kind=$2 backup=$3 release=$4 id=$5
+    shift 5
+    say() { echo "$*" >&2; exit 1; }
+    recovery_copy_name_ok "$name" || say "$name is no name of a recovery copy"
+    [ -z "$(recovery_record_problem "$recovery_record")" ] || say "the recovery record cannot be used"
+    recipient=$(record_field RECIPIENT "$recovery_record")
+    wrapped=$(record_field WRAPPED "$recovery_record")
+    generation=$(record_field GENERATION "$recovery_record")
+    created=$(date -u +%FT%TZ)
+    header=$(recovery_header_text "$kind" "$generation" "$wrapped" "$id" "$created" "$backup" "$release")
+    parsed=$(recovery_header_parse <<<"$header"$'\n') || say "its header is not taken: ${parsed#PROBLEM=}"
+    problem=$(recovery_dir_problem)
+    [ -z "$problem" ] || say "$problem"
+    dir=$(recovery_dir)
+    digest=$(recovery_digest) || say "the configuration in $recovery_etc or the pins in $recovery_pins could not be read"
+    work=$(mktemp -d) || say "no temporary directory"
+    copy_tmp=
+    trap 'rm -rf -- "$work"; if [ -n "$copy_tmp" ]; then rm -f -- "$copy_tmp"; fi' EXIT
+    {
+        for k in "${recovery_manifest_keys[@]}"; do printf '%s=%s\n' "$k" "$(recovery_field "$k" <<<"$parsed")"; done
+        printf 'CONFIG_SHA256=%s\n' "$digest"
+        for line in "$@"; do printf '%s\n' "${line//$'\n'/ }"; done
+    } >"$work/manifest.env" || say "the manifest could not be written"
+    if [ ! -e "$dir" ]; then mkdir -m 0700 -- "$dir" || say "$dir could not be created"; fi
+    copy_tmp=$(mktemp "$dir/.$name.XXXXXX") || say "no temporary file in $dir"
+    # age's messages are dropped: one about its recipient might quote the
+    # public key.
+    if ! { printf '%s\n\n' "$header" && recovery_payload "$work" | age -e -R <(printf '%s\n' "$recipient") 2>/dev/null; } >"$copy_tmp"; then
+        say "the copy could not be encrypted and written to $dir"
+    fi
+    again=$(recovery_header_parse <"$copy_tmp") || say "the copy written does not read back: ${again#PROBLEM=}"
+    [ "$(recovery_field WRAPPED <<<"$again")" = "$wrapped" ] || say "the copy written does not read back"
+    { sync "$copy_tmp" && mv -fT -- "$copy_tmp" "$dir/$name" && sync "$dir"; } || say "the copy could not be put in place as $dir/$name"
+    copy_tmp=
+    printf '%s' "$digest"
+)
+
+# recovery_backup_copy D RECORD DATA_RELEASE RELEASE VOLUMES: the copy
+# beside the pre-update backup D on the backup disk (D.kpr, KIND backup),
+# holding the backup's record RECORD (its location, disk, checksums, when
+# and for which version it was taken), the release DATA_RELEASE of its data,
+# the release RELEASE that wrote it and the names VOLUMES of its volumes.
+# As recovery_write; the caller holds recovery_lock. Fails when RECORD does
+# not say the backup is on the backup disk, or no appliance ID is recorded.
+recovery_backup_copy() {
+    local id
+    backup_name_ok "$1" || { echo "$1 is not the name of a backup" >&2; return 1; }
+    [ "$(record_field LOCATION "$2")" = backup-disk ] || { echo "the backup of $1 is not on the backup disk" >&2; return 1; }
+    id=$(recovery_appliance_id)
+    [ -n "$id" ] || { echo "no ID of this appliance is recorded in $appliance_id_file" >&2; return 1; }
+    recovery_write "$1.kpr" backup "$1" "$3" "$id" "RELEASE=$4" \
+        "BACKUP_LOCATION=backup-disk" "BACKUP_DISK_UUID=$(record_field UUID "$2")" \
+        "BACKUP_SHA256=$(record_field SHA256 "$2")" "BACKUP_SHA256_FULL=$(record_field SHA256_FULL "$2")" \
+        "BACKUP_TAKEN=$(record_field TAKEN "$2")" "BACKUP_TO=$(record_field TO "$2")" "VOLUMES=$5" >/dev/null
+}
+
+# recovery_locked SECONDS COMMAND...: COMMAND under recovery_lock, waiting
+# for it up to SECONDS; fails, saying so, when it is not free by then.
+recovery_locked() {
+    local wait=$1
+    shift
+    (
+        exec 7>"$recovery_lock" || exit 1
+        flock -w "$wait" 7 || { echo "another recovery command holds $recovery_lock" >&2; exit 1; }
+        "$@"
+    )
+}
+
+# recovery_copy_delete NAME: deletes the copy beside the backup NAME on the
+# backup disk (NAME.kpr), as backup_delete deletes the backup: only as a
+# regular file in a recovery/ that may be used, never through a link.
+# Succeeds when there is none.
+recovery_copy_delete() {
+    local f
+    [ -z "$(recovery_dir_problem)" ] || return 0
+    f=$(recovery_dir)/$1.kpr
+    [ -f "$f" ] && [ ! -L "$f" ] || return 0
+    rm -f -- "$f"
+}
+
+# recovery_copies_list: the copies in recovery_dir, one line per file named
+# as a copy (recovery_copy_name_ok), its fields separated by |: NAME KIND
+# GENERATION CREATED BACKUP OWN PROBLEM, with OWN yes for a copy this
+# appliance wrote (APPLIANCE_ID), no for another appliance's, and PROBLEM why
+# its header is not taken (the other fields empty then). Nothing when
+# recovery/ may not be used or does not exist. Fails, after listing what it
+# found, when recovery/ could not be read through.
+recovery_copies_list() {
+    local dir own id found=() entry type name h rc=0
+    [ -z "$(recovery_dir_problem)" ] || return 0
+    dir=$(recovery_dir)
+    [ -d "$dir" ] || return 0
+    id=$(recovery_appliance_id)
+    list found find "$dir" -ignore_readdir_race -mindepth 1 -maxdepth 1 -printf '%y %f\0' || rc=$?
+    for entry in ${found[@]+"${found[@]}"}; do
+        type=${entry%% *} name=${entry#* }
+        recovery_copy_name_ok "$name" || continue
+        if [ "$type" != f ]; then
+            printf '%s||||||%s\n' "$name" "it is not a regular file"
+        elif h=$(recovery_header_parse <"$dir/$name" 2>/dev/null); then
+            own=no
+            if [ -n "$id" ] && [ "$(recovery_field APPLIANCE_ID <<<"$h")" = "$id" ]; then own=yes; fi
+            printf '%s|%s|%s|%s|%s|%s|\n' "$name" "$(recovery_field KIND <<<"$h")" "$(recovery_field GENERATION <<<"$h")" \
+                "$(recovery_field CREATED <<<"$h")" "$(recovery_field BACKUP <<<"$h")" "$own"
+        else
+            printf '%s||||||%s\n' "$name" "its header is not taken: ${h#PROBLEM=}"
+        fi
+    done
+    return "$rc"
+}
+
+# recovery_copy_own NAME: whether the copy recovery_dir/NAME is a regular
+# file whose header names this appliance; not when its header is not taken.
+recovery_copy_own() {
+    local f id h
+    id=$(recovery_appliance_id)
+    f=$(recovery_dir)/$1
+    [ -n "$id" ] && [ -f "$f" ] && [ ! -L "$f" ] || return 1
+    h=$(recovery_header_parse <"$f" 2>/dev/null) || return 1
+    [ "$(recovery_field APPLIANCE_ID <<<"$h")" = "$id" ]
+}
+
+# recovery_manifest IDENTITY FILE: the manifest of the recovery file FILE,
+# decrypted with the age identity IDENTITY (the text age-keygen writes),
+# which goes to age through a pipe only: never to a file or an argument.
+# Fails, saying why on stderr, when the header is not taken, the payload
+# does not open with IDENTITY, its first member is not manifest.env, or the
+# manifest does not confirm the header (recovery_manifest_problem).
+recovery_manifest() (
+    set -o pipefail
+    h=$(recovery_header_parse <"$2") || { echo "${h#PROBLEM=}" >&2; exit 1; }
+    from=$(($(recovery_field LENGTH <<<"$h") + 1))
+    members=$(tail -c +"$from" -- "$2" | age -d -i <(printf '%s\n' "$1") 2>/dev/null | tar -tf - 2>/dev/null) ||
+        { echo "it does not open with the recovery key, or holds no tar stream" >&2; exit 1; }
+    [ "${members%%$'\n'*}" = manifest.env ] || { echo "its first member is not manifest.env" >&2; exit 1; }
+    manifest=$(tail -c +"$from" -- "$2" | age -d -i <(printf '%s\n' "$1") 2>/dev/null |
+        tar -xOf - manifest.env 2>/dev/null | head -c "$((recovery_manifest_max + 1))") ||
+        { echo "its manifest could not be read" >&2; exit 1; }
+    problem=$(recovery_manifest_problem "$h" "$manifest")
+    [ -z "$problem" ] || { echo "$problem" >&2; exit 1; }
+    printf '%s\n' "$manifest"
+)
+
+# recovery_reheader FILE WRAPPED GENERATION IDENTITY: rewrites the header of
+# the recovery file FILE with WRAPPED and GENERATION (a change of the
+# passphrase, R9), every other field and the payload byte for byte as they
+# were; checks before it replaces FILE that the new file reads back with
+# them, its payload unchanged, and that IDENTITY, unwrapped from WRAPPED with
+# the new passphrase, opens its manifest. As replace: FILE is the old or the
+# new file. Fails, FILE unchanged, when anything does not hold.
+recovery_reheader() (
+    set -o pipefail
+    umask 077
+    f=$1
+    h=$(recovery_header_parse <"$f") || exit 1
+    len=$(recovery_field LENGTH <<<"$h")
+    header=$(recovery_header_text "$(recovery_field KIND <<<"$h")" "$3" "$2" "$(recovery_field APPLIANCE_ID <<<"$h")" \
+        "$(recovery_field CREATED <<<"$h")" "$(recovery_field BACKUP <<<"$h")" "$(recovery_field DATA_RELEASE <<<"$h")")
+    copy_tmp=$(mktemp "$(dirname -- "$f")/.$(basename -- "$f").XXXXXX") || exit 1
+    trap 'rm -f -- "$copy_tmp"' EXIT
+    { printf '%s\n\n' "$header" && tail -c +"$((len + 1))" -- "$f"; } >"$copy_tmp" || exit 1
+    again=$(recovery_header_parse <"$copy_tmp") || exit 1
+    [ "$(recovery_field WRAPPED <<<"$again")" = "$2" ] && [ "$(recovery_field GENERATION <<<"$again")" = "$3" ] || exit 1
+    cmp -s <(tail -c +"$((len + 1))" -- "$f") <(tail -c +"$(($(recovery_field LENGTH <<<"$again") + 1))" -- "$copy_tmp") || exit 1
+    recovery_manifest "$4" "$copy_tmp" >/dev/null || exit 1
+    sync "$copy_tmp" && mv -fT -- "$copy_tmp" "$f" && sync "$(dirname -- "$f")"
+)
+
+# recovery_hold BACKUPS: while a recovery passphrase is set, the backup that
+# the cleanup keeps past its period (OQ-2 of the plan; spec/update-and-
+# rollback/ D4): the newest one recorded in the directory BACKUPS (by TAKEN)
+# on the backup disk, so that a recovery from the backup disk has a database
+# to restore until a newer one is taken there. Empty without a passphrase,
+# and when no backup is recorded on the backup disk.
+recovery_hold() {
+    local rec taken newest='' when=''
+    recovery_ready || return 0
+    for rec in "$1"/*; do
+        [ -f "$rec" ] && [ ! -L "$rec" ] || continue
+        backup_name_ok "${rec##*/}" || continue
+        [ "$(record_field LOCATION "$rec")" = backup-disk ] || continue
+        taken=$(record_field TAKEN "$rec")
+        if [ -z "$newest" ] || [[ $taken > $when ]]; then newest=${rec##*/} when=$taken; fi
+    done
+    printf '%s' "$newest"
 }

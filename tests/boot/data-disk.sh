@@ -36,7 +36,12 @@
 #   luks     an encrypted data disk with its key from a credential (d7)
 #   backup   a backup disk next to the data disk (d8)
 #   recovery on the appliance of backup, the notice while no recovery
-#            passphrase is set, then `disks recovery set` (r1, E19)
+#            passphrase is set, then `disks recovery set` and the copies on
+#            the backup disk, a reboot and a change of the user file, then a
+#            change of the passphrase (r1, E19, E20)
+#   recovery-older  a release before the copies (the variant pre-recovery,
+#            its scripts fetched by vm-tests.yml) on the disks of recovery:
+#            the backup disk accepted, recovery/ left as it is (r7)
 #   retire   retiring that backup disk, then a reboot without it (d9)
 #   luks-switch  the encrypted disk of luks switched onto a blank disk with a
 #            new key (d14, E17)
@@ -875,18 +880,25 @@ step_retire() {
     stop_vm
 }
 
-# --- the recovery passphrase (E19, #232) -----------------------------------
+# --- the recovery passphrase and its copies (E19, E20, #232) ---------------
 
-# A throwaway passphrase of a throwaway VM; it goes to the guest on stdin only.
+# Throwaway passphrases of a throwaway VM; they go to the guest on stdin only.
 RECOVERY_PASSPHRASE='recovery test passphrase 1234'
+RECOVERY_NEW='recovery test passphrase 5678 changed'
 RECOVERY_RECORD=/var/lib/kamerplanter/disks/recovery.env
 RECOVERY_NOTICE='no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)'
-# passphrase_in WHAT: whether the guest's WHAT (a file, or journal for the
-# journal of this boot) holds the passphrase, which grep reads through a pipe.
+COPIES=/var/mnt/kamerplanter-backup/recovery
+# The pre-update backup of r1, made by hand on the backup disk with the
+# checksums the update tool records, and the version it was taken for.
+RECOVERY_BACKUP=sha256:$(printf '2%.0s' {1..64})
+RECOVERY_BACKUP_TO=sha256:$(printf '3%.0s' {1..64})
+# passphrase_in WHAT [PASSPHRASE]: whether the guest's WHAT (a file, or
+# journal for the journal of this boot) holds PASSPHRASE (by default the
+# first one), which grep reads through a pipe.
 passphrase_in() {
     local source="cat -- '$1'"
     [ "$1" != journal ] || source='journalctl -b --no-pager -o cat'
-    printf '%s\n' "$RECOVERY_PASSPHRASE" | guest "p=\$(cat); $source 2>/dev/null | grep -qF -f <(printf '%s\n' \"\$p\")"
+    printf '%s\n' "${2:-$RECOVERY_PASSPHRASE}" | guest "p=\$(cat); $source 2>/dev/null | grep -qF -f <(printf '%s\n' \"\$p\")"
 }
 # recovery_opens PASSPHRASE: whether the recorded wrapped identity opens with
 # PASSPHRASE on the guest, through its age and age-passphrase.py, to the
@@ -896,8 +908,42 @@ recovery_opens() {
         r=\$(recovery_recipient \"\$p\" \"\$(record_field WRAPPED $RECOVERY_RECORD)\") &&
             [ \"\$r\" = \"\$(record_field RECIPIENT $RECOVERY_RECORD)\" ]"
 }
+# copy_opens PASSPHRASE NAME: whether the copy NAME on the backup disk opens
+# with PASSPHRASE on the guest: the identity wrapped in its header unwrapped
+# with it, and its manifest decrypted with that identity and matching the
+# header (recovery_manifest in env.sh, as a change of the passphrase checks a
+# copy). Nothing of it leaves the guest.
+copy_opens() {
+    printf '%s\n' "$1" | guest "p=\$(cat); . /usr/lib/kamerplanter/env.sh
+        h=\$(recovery_header_parse <$COPIES/$2) &&
+            i=\$(recovery_unwrap \"\$p\" \"\$(recovery_field WRAPPED <<<\"\$h\")\" 2>/dev/null) &&
+            recovery_manifest \"\$i\" $COPIES/$2 >/dev/null"
+}
+# copy_field NAME KEY: KEY of the header of the copy NAME on the backup disk.
+copy_field() { guest ". /usr/lib/kamerplanter/env.sh; recovery_header_parse <$COPIES/$1 | recovery_field $2"; }
+copy_sum() { guest "sha256sum <$COPIES/$1 | cut -d' ' -f1"; }
+# recovery_backup: a pre-update backup on the backup disk, made by hand with
+# the record the update tool writes, and the copy beside it written by the
+# function the guard writes it with (recovery_backup_copy, under the lock).
+recovery_backup() {
+    guest bash -s <<EOS
+set -euo pipefail
+. /usr/lib/kamerplanter/env.sh
+b=$backup_disk_mount_guest/update-backup/$RECOVERY_BACKUP
+install -d -m 0700 $backup_disk_mount_guest/update-backup "\$b" "\$b/arangodb_data"
+echo r1 >"\$b/arangodb_data/data"
+read -r legacy full <<<"\$(backup_checksums both "\$b" .)"
+install -d -m 0700 /var/lib/kamerplanter/update/backups
+printf 'LOCATION=backup-disk\nUUID=%s\nSHA256=%s\nSHA256_FULL=%s\nTAKEN=%s\nTO=%s\n' \
+    "\$(record_field UUID /var/lib/kamerplanter/disks/backup.env)" "\$legacy" "\$full" "\$(date -u +%FT%TZ)" "$RECOVERY_BACKUP_TO" \
+    >/var/lib/kamerplanter/update/backups/$RECOVERY_BACKUP
+recovery_locked 120 recovery_backup_copy $RECOVERY_BACKUP /var/lib/kamerplanter/update/backups/$RECOVERY_BACKUP \
+    $RELEASE $RELEASE "arangodb_data valkey_data"
+EOS
+}
+backup_disk_mount_guest=/var/mnt/kamerplanter-backup
 
-# Extra: the recovery passphrase (r1; R1, R2 of
+# Extra: the recovery passphrase and its copies (r1; R1, R2, R3, R9 of
 # project/requirements/data-disk-recovery.md). The appliance of d3 with the
 # data disk and the backup disk of d8 (set up by its record). Without a
 # passphrase, the notice in disks status, in kamerplanter-update status (text
@@ -905,8 +951,15 @@ recovery_opens() {
 # `disks recovery set` with the passphrase as a line on stdin: the record,
 # root 0600, holds neither the passphrase nor an identity, and opens with the
 # passphrase (not with another) on the appliance; the passphrase is not in
-# the journal; the notice is gone; a second set is refused and changes
-# nothing; no copy is written yet.
+# the journal; the notice is gone; current.kpr is written on the backup
+# disk, opens with the passphrase, and holds no public key. A pre-update
+# backup on the backup disk gets its copy beside it, and is the one kept for
+# a recovery. A reboot without a change leaves current.kpr as it is; a
+# change of the user file and `systemctl restart kamerplanter.target` write
+# it anew (B8). The passphrase changed with the current one: generation 2,
+# the same public key, every copy opens with the new passphrase and no longer
+# with the old, and the status says what that means for files kept off the
+# appliance. What recovery/ holds then is kept for r7.
 step_recovery() {
     [ -f "$WORK/d3.qcow2" ] && [ -f "$(disk_file backup)" ] || { record r1 SKIP - "needs the backup disk of d8"; return 1; }
     reset_extras
@@ -928,7 +981,7 @@ step_recovery() {
         problems+=("kamerplanter-update status --json says $out about the recovery")
     guest "grep -qxF '  recovery: no passphrase set (see: disks recovery set)' /run/issue.d/50-kamerplanter.issue" ||
         problems+=("the console message lacks the notice")
-    guest "! test -e $RECOVERY_RECORD && ! test -e /var/mnt/kamerplanter-backup/recovery && ! test -e $MNT/recovery" ||
+    guest "! test -e $RECOVERY_RECORD && ! test -e $COPIES && ! test -e $MNT/recovery" ||
         problems+=("a recovery record or a recovery directory exists before a passphrase is set")
     # Set, with the passphrase as a line on stdin (no terminal).
     out=$(printf '%s\n' "$RECOVERY_PASSPHRASE" | guest '/usr/libexec/kamerplanter/disks recovery set 2>&1; echo "rc=$?"')
@@ -943,26 +996,131 @@ step_recovery() {
     ! passphrase_in journal || problems+=("the journal holds the passphrase")
     recovery_opens "$RECOVERY_PASSPHRASE" || problems+=("the wrapped identity does not open with the passphrase to the public key recorded")
     ! recovery_opens "another passphrase 5678" || problems+=("the wrapped identity opens with another passphrase")
+    # E20: current.kpr on the backup disk, set with the passphrase.
+    [ "$(guest "stat -c '%U %a' $COPIES $COPIES/current.kpr | paste -sd' '" 2>&1)" = "root 700 root 600" ] ||
+        problems+=("$COPIES/current.kpr was not written, or the modes are not 0700/0600")
+    [ "$(copy_field current.kpr KIND)|$(copy_field current.kpr GENERATION)" = "copy|1" ] || problems+=("the header of current.kpr is not that of a copy of generation 1")
+    copy_opens "$RECOVERY_PASSPHRASE" current.kpr || problems+=("current.kpr does not open with the passphrase")
+    ! copy_opens "another passphrase 5678" current.kpr || problems+=("current.kpr opens with another passphrase")
+    guest ". /usr/lib/kamerplanter/env.sh; ! grep -aqF -f <(record_field RECIPIENT $RECOVERY_RECORD) $COPIES/current.kpr" ||
+        problems+=("current.kpr holds the public key")
+    ! passphrase_in "$COPIES/current.kpr" || problems+=("current.kpr holds the passphrase")
     status=$(guest /usr/libexec/kamerplanter/disks status 2>&1)
     echo "$status" >"$OUT/r1-after.status.txt"
     grep -qx 'recovery: passphrase set on [0-9T:Z-]*' <<<"$status" || problems+=("disks status does not say the passphrase is set (see r1-after.status.txt)")
+    grep -qx '  current.kpr: the configuration and pins, written [0-9T:Z-]*' <<<"$status" ||
+        problems+=("disks status does not list current.kpr (see r1-after.status.txt)")
     [ "$(guest 'kamerplanter-update status --json | jq -r .recovery.passphrase' 2>&1)" = true ] ||
         problems+=("kamerplanter-update status --json does not say the passphrase is set")
     ! guest "grep -q '^  recovery:' /run/issue.d/50-kamerplanter.issue" || problems+=("the console message still names the recovery")
-    # A second set changes nothing.
-    sum=$(guest "sha256sum <$RECOVERY_RECORD")
-    out=$(printf '%s\n' "another passphrase 5678" | guest '/usr/libexec/kamerplanter/disks recovery set 2>&1; echo "rc=$?"')
-    echo "$out" >>"$OUT/r1-set.status.txt"
-    { grep -qx 'rc=1' <<<"$out" && grep -qF 'a recovery passphrase is set already' <<<"$out"; } ||
-        problems+=("a second disks recovery set was not refused (see r1-set.status.txt)")
-    [ "$(guest "sha256sum <$RECOVERY_RECORD")" = "$sum" ] || problems+=("the refused second set changed $RECOVERY_RECORD")
-    guest "! test -e /var/mnt/kamerplanter-backup/recovery && ! test -e $MNT/recovery" || problems+=("a recovery directory was written")
+    # The copy beside a pre-update backup on the backup disk, written as the
+    # guard writes it; that backup is the one kept for a recovery (OQ-2).
+    recovery_backup >"$OUT/r1-backup.status.txt" 2>&1 || problems+=("the backup on the backup disk or its copy could not be made (see r1-backup.status.txt)")
+    [ "$(copy_field "$RECOVERY_BACKUP.kpr" KIND)|$(copy_field "$RECOVERY_BACKUP.kpr" BACKUP)|$(copy_field "$RECOVERY_BACKUP.kpr" DATA_RELEASE)" = "backup|$RECOVERY_BACKUP|$RELEASE" ] ||
+        problems+=("the copy beside the backup has another header")
+    copy_opens "$RECOVERY_PASSPHRASE" "$RECOVERY_BACKUP.kpr" || problems+=("the copy beside the backup does not open with the passphrase")
+    out=$(guest "kamerplanter-update status --json | jq -c '[(.recovery.copies | map(select(.kind == \"backup\" and .own)) | length),
+        (.backups[] | select(.of == \"$RECOVERY_BACKUP\") | .keptForRecovery), .recovery.kept]'" 2>&1)
+    [ "$out" = "[1,true,\"$RECOVERY_BACKUP\"]" ] || problems+=("kamerplanter-update status --json says $out about the copy beside the backup and the backup kept")
+    if [ ${#problems[@]} -gt 0 ]; then fail r1 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record r1 PASS "${secs}s" "without a recovery passphrase the notice in disks status, kamerplanter-update status (text, JSON) and on the console; disks recovery set from stdin: record root 0600 without passphrase or identity, opens with the passphrase only, passphrase not in the journal, notice gone; current.kpr on the backup disk (0700/0600) opens with the passphrase only, without the public key; the copy beside a backup on the backup disk, which is kept for a recovery"
+    # A reboot changes nothing: current.kpr stays as it is.
+    sum=$(copy_sum current.kpr)
+    if ! secs=$(reboot_guest); then fail r1-copies "no answer after the reboot"; return 1; fi
+    health_done 1500 || problems+=("kamerplanter-update-health.service still runs after 1500s, or its state cannot be read")
+    [ "$(copy_sum current.kpr)" = "$sum" ] || problems+=("current.kpr was written anew at a reboot without a change")
+    # B8: the user file changed, the services restarted (not the disk units).
+    guest "echo '# r1: changed' >>/etc/kamerplanter/kamerplanter.env && systemctl restart kamerplanter.target" >/dev/null 2>&1 ||
+        problems+=("the user file could not be changed, or the services not restarted")
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services did not come back after the restart")
+    [ "$(copy_sum current.kpr)" != "$sum" ] || problems+=("current.kpr was not written anew after the user file changed")
+    copy_opens "$RECOVERY_PASSPHRASE" current.kpr || problems+=("current.kpr written anew does not open with the passphrase")
+    if [ ${#problems[@]} -gt 0 ]; then fail r1-copies "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record r1-copies PASS "${secs}s" "a reboot without a change left current.kpr as it was; a change of the user file and a restart of kamerplanter.target wrote it anew"
+    # R9: the passphrase changed with the current one.
+    out=$(printf '%s\n%s\n' "$RECOVERY_PASSPHRASE" "$RECOVERY_NEW" | guest '/usr/libexec/kamerplanter/disks recovery set 2>&1; echo "rc=$?"')
+    echo "$out" >"$OUT/r1-change.status.txt"
+    grep -qx 'rc=0' <<<"$out" || problems+=("disks recovery set did not change the passphrase (see r1-change.status.txt)")
+    ! grep -qF -e "$RECOVERY_PASSPHRASE" -e "$RECOVERY_NEW" <<<"$out" || problems+=("disks recovery set printed a passphrase")
+    [ "$(guest ". /usr/lib/kamerplanter/env.sh; record_field GENERATION $RECOVERY_RECORD; test -n \"\$(record_field PREVIOUS_SET $RECOVERY_RECORD)\" && echo previous")" = $'2\nprevious' ] ||
+        problems+=("$RECOVERY_RECORD does not hold generation 2 and the time the earlier passphrase was set")
+    recovery_opens "$RECOVERY_NEW" || problems+=("the record does not open with the new passphrase to the same public key")
+    ! recovery_opens "$RECOVERY_PASSPHRASE" || problems+=("the record still opens with the earlier passphrase")
+    local name
+    for name in current.kpr "$RECOVERY_BACKUP.kpr"; do
+        [ "$(copy_field "$name" GENERATION)" = 2 ] || problems+=("$name is not of generation 2")
+        copy_opens "$RECOVERY_NEW" "$name" || problems+=("$name does not open with the new passphrase")
+        ! copy_opens "$RECOVERY_PASSPHRASE" "$name" || problems+=("$name still opens with the earlier passphrase")
+    done
+    ! passphrase_in journal "$RECOVERY_NEW" || problems+=("the journal holds the new passphrase")
+    status=$(guest /usr/libexec/kamerplanter/disks status 2>&1)
+    echo "$status" >"$OUT/r1-change-after.status.txt"
+    grep -q '^  files kept off the appliance from before .* open with the earlier passphrase, set on ' <<<"$status" ||
+        problems+=("disks status does not say what the change means for files kept off the appliance (see r1-change-after.status.txt)")
+    ! grep -q 'opens with an earlier passphrase only' <<<"$status" || problems+=("disks status names a copy under the earlier passphrase")
+    # What r7 checks a release before the copies leaves as it is.
+    guest "cd $COPIES && sha256sum -- *" >"$WORK/r1-recovery.sums" 2>&1 || problems+=("the copies could not be listed")
     wait_up 120 >/dev/null || problems+=("the services did not keep running")
-    if [ ${#problems[@]} -gt 0 ]; then
-        fail r1 "$(IFS=';'; echo "${problems[*]}")"
+    if [ ${#problems[@]} -gt 0 ]; then fail r1-change "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record r1-change PASS - "the passphrase changed with the current one: generation 2, the same public key; the record and every copy open with the new passphrase only; the status says files kept off the appliance open with the earlier one"
+    stop_vm
+}
+
+# r7: a release before the copies (the variant pre-recovery: the scripts of
+# develop at e6da0c6, before #239, which vm-tests.yml fetches) on the disks
+# of r1, as a fresh appliance with both disks named: it adopts the data disk,
+# accepts the backup disk with recovery/ at its top, runs its guard and its
+# cleanup, and leaves recovery/ and the backup of r1 as they are (§7 of the
+# plan of #232).
+PRE_RECOVERY_IMAGE=localhost/kamerplanter-appliance:test-pre-recovery
+R7_OLD_BACKUP=sha256:$(printf '4%.0s' {1..64})
+step_recovery_older() {
+    [ -f "$WORK/r1-recovery.sums" ] && [ -f "$(disk_file backup)" ] || { record r7 SKIP - "needs the disks of r1"; return 1; }
+    local context=$WORK/pre-recovery secs start=$SECONDS problems=() status
+    [ -f "$context/rootfs/usr/libexec/kamerplanter/disks" ] || {
+        record r7 FAIL - "the scripts of the release before the copies are not in $context/rootfs (the workflow vm-tests.yml fetches them)"
         return 1
-    fi
-    record r1 PASS "${secs}s" "without a recovery passphrase the notice in disks status, kamerplanter-update status (text, JSON) and on the console; disks recovery set from stdin: record root 0600 without passphrase or identity, opens with the passphrase only, passphrase not in the journal, notice gone, a second set refused"
+    }
+    podman build --quiet -t "$PRE_RECOVERY_IMAGE" --build-arg BASE="$BASE" --build-arg VERSION=1.2.0 \
+        -f tests/boot/variants/pre-recovery.Containerfile "$context" >/dev/null ||
+        { record r7 FAIL - "build of the variant pre-recovery failed"; return 1; }
+    DISK_OUT=$WORK/pre-recovery.raw build/disk.sh "$PRE_RECOVERY_IMAGE" >"$OUT/r7.disk.log" 2>&1 ||
+        { record r7 FAIL - "disk build of the variant pre-recovery failed, see r7.disk.log"; return 1; }
+    rm -f "$WORK/r7.qcow2"
+    overlay_of "$PWD/$WORK/pre-recovery.raw" "$WORK/r7.qcow2"
+    reset_extras
+    with_disk data
+    with_disk backup
+    named data
+    VM_CREDENTIALS+=("kamerplanter.backup-disk $(by_id backup)")
+    start_vm r7 bios virtio-scsi virtio off "$WORK/r7.qcow2" || { record r7 FAIL - "qemu did not start"; return 1; }
+    secs=$(boot_up r7 "$FIRST_BOOT_TIMEOUT") || return 1
+    health_done 1500 || problems+=("kamerplanter-update-health.service still runs after 1500s, or its state cannot be read")
+    guest 'grep -qx pre-recovery /usr/share/kamerplanter/test-variant && ! grep -q recovery_record /usr/lib/kamerplanter/env.sh' ||
+        problems+=("the release booted is not the variant pre-recovery")
+    status=$(guest /usr/libexec/kamerplanter/disks status 2>&1)
+    echo "$status" >"$OUT/r7.status.txt"
+    grep -q '^backup disk: kp-backup, UUID .*, mounted at /var/mnt/kamerplanter-backup' <<<"$status" ||
+        problems+=("the backup disk with recovery/ was not accepted (see r7.status.txt)")
+    guest 'systemctl is-active -q kamerplanter-backup-disk.service && systemctl is-active -q kamerplanter-update-guard.service' ||
+        problems+=("the backup disk service or the guard is not active")
+    [ "$(secrets_sum)" = "$(cat "$WORK/secrets.sum")" ] || problems+=("secrets.env differs")
+    # Its cleanup, at the run of the fetch unit (as d4-cleanup): an unrecorded
+    # backup older than the period, put on the backup disk for it, goes; the
+    # backup of r1 is younger and stays, and recovery/ is not looked at.
+    guest "b=/var/mnt/kamerplanter-backup/update-backup/$R7_OLD_BACKUP && install -d -m 0700 \$b &&
+        touch -d 2000-01-01T00:00:00Z \$b && systemctl start kamerplanter-update-fetch.service" >"$OUT/r7-fetch.status.txt" 2>&1 || true
+    guest "! test -e /var/mnt/kamerplanter-backup/update-backup/$R7_OLD_BACKUP" ||
+        problems+=("the cleanup of the release before the copies did not delete an old unrecorded backup (see r7-fetch.status.txt)")
+    guest "! grep -q '\"event\":\"cleanup\",\"result\":\"error\"' /var/lib/kamerplanter/update/log.jsonl 2>/dev/null" ||
+        problems+=("the cleanup of the release before the copies logged an error")
+    [ "$(guest "cd $COPIES && sha256sum -- *" 2>&1)" = "$(cat "$WORK/r1-recovery.sums")" ] ||
+        problems+=("recovery/ on the backup disk was changed by the release before the copies")
+    guest "test -d /var/mnt/kamerplanter-backup/update-backup/$RECOVERY_BACKUP" ||
+        problems+=("the backup of r1 on the backup disk is gone")
+    wait_up 120 >/dev/null || problems+=("the services did not keep running")
+    if [ ${#problems[@]} -gt 0 ]; then fail r7 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record r7 PASS "$((SECONDS - start))s" "a release before the copies (pre-recovery, 1.2.0) on the disks of r1: backup disk with recovery/ accepted, data disk adopted with the same secrets, guard and cleanup ran, recovery/ and the backup of r1 left as they were"
     stop_vm
 }
 
@@ -1437,7 +1595,7 @@ step_system_older() {
 kill_vm 2>/dev/null
 : >"$RESULTS"
 steps=("$@")
-[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup recovery retire
+[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup recovery recovery-older retire
     switch fallback reuse refuse older system system-older)
 for step in "${steps[@]}"; do
     # Only first-reuse, move, refuse and system-older continue on the VM a
