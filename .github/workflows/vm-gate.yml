@@ -60,7 +60,8 @@ name: vm-gate
 # sets the label, and a push that arrived a moment before has made B the
 # head the label's event names. So on `labeled`, on `opened` and on
 # `synchronize` (but for the one label named below, which a push found
-# set), the head gets pending only if
+# set), and on the event of another label that stands in for the label's
+# own (#217, below), the head gets pending only if
 #   - it has been the tip of the head branch, and the pull request open
 #     since it was last reopened, for the grace time (5 minutes) when the
 #     label was set, or
@@ -87,7 +88,20 @@ name: vm-gate
 # request in step with its configuration only until another account has
 # changed them, which the removal here is (docs.renovatebot.com,
 # configuration options, `labels`; not yet seen live), so someone sets it
-# by hand. Both times and both accounts are
+# by hand.
+#
+# The event of another label (`automerge`, or `gh pr create --label vm-tests
+# --label other`) can replace the waiting run of the label's own event in
+# the concurrency group below (#217, seen on #216). So its run, on a head
+# that is not accepted yet while the label is set, stands in for that run:
+# it decides from the same records, and so the same, but only for a label
+# that the records date on this head, not before the push that brought it
+# nor before the last reopening. A label older than the head is for the
+# run of that push and the rules of #130, which another label's event
+# cannot apply: there vm-gate fails with "no VM test result for this
+# commit: remove the label vm-tests and set it again", as it did before,
+# and keeps the label; so it does when the records cannot be read. Both
+# times and both accounts are
 # GitHub's own records, none of them the commit's: the newest `labeled`
 # event of vm-tests and the newest `reopened` event in the pull request's
 # events (pull-requests: read), and the newest entry of the head branch in
@@ -153,8 +167,11 @@ permissions:
 # an older decision never overwrites a newer one. A waiting run is replaced
 # by a newer event's run: every run therefore decides from the state it
 # finds. A dropped run leaves its head without a status, or with the one
-# an earlier run wrote; only `opened`, `synchronize` and the label's own
-# `labeled` event ever set pending, so no later event accepts that head.
+# an earlier run wrote. `opened`, `synchronize` and the label's own
+# `labeled` event set pending; the event of another label does so only in
+# place of the label's own run, for a label the records date on this head
+# (#217): `reopened`, and another label's event on a head that a dropped
+# push's run should have judged, accept nothing.
 # The run of a push and the run of a label that was set right after it can
 # come in either order, or one of them is dropped as the waiting run.
 # Whichever of them finds the label reads the same records (#151), and
@@ -280,6 +297,7 @@ jobs:
           # An account that is gone (null) equals no other. One reading:
           grace=300
           unread="the time of the push or of the label could not be read"
+          older="the label is older than this head"
           measured() {
             local label push label_at reopened_at label_by push_at push_by
             late=$unread
@@ -298,6 +316,15 @@ jobs:
             IFS=$'\t' read -r label_at reopened_at label_by <<<"$label"
             IFS=$'\t' read -r push_at push_by <<<"$push"
             [ -n "$label_at" ] && [ -n "$push_at" ] || return 1
+            # A run that stands in for the label's own (#217) judges only a
+            # label that was set on this head, after the push that brought
+            # it and since the last reopening: the label's own run would
+            # have judged it. A label older than the head is for the run of
+            # that push and the rules of #130, which this event cannot apply.
+            if [ "$standin" = true ] && { [ "$label_at" -lt "$push_at" ] || [ "$label_at" -lt "$reopened_at" ]; }; then
+              late=$older
+              return 1
+            fi
             if [ "$at_push" = true ] && [ "$head_repo" = "$base_repo" ] && [ "$label_at" -lt "$push_at" ]; then
               return 0
             fi
@@ -327,6 +354,16 @@ jobs:
           }
 
           has_label=$(labelled)
+          # Whether this run stands in for the run of the label's own event
+          # (#217): the event of another label, or of a label removed (and
+          # vm-tests set again since). A later event replaces the waiting run
+          # of the label's own event (concurrency, below), and `gh pr create
+          # --label vm-tests --label other` and a label added seconds later
+          # fire such events right after it.
+          standin=false
+          case $ACTION in
+            labeled | unlabeled) [ "$ACTION $LABEL" = "labeled vm-tests" ] || standin=true ;;
+          esac
           # Whether a push found the label set, by its event: also true for
           # a label set a moment after the push, which measured() tells
           # apart by the records.
@@ -371,10 +408,20 @@ jobs:
               *)
                 status failure "changes the image, build or boot tests: add the label vm-tests" ;;
             esac
-          elif [ "$ACTION" = opened ] || [ "$ACTION" = synchronize ] ||
-            { [ "$ACTION" = labeled ] && [ "$LABEL" = vm-tests ]; }; then
+          elif [ "$standin" = true ] && accepted "$(latest "$SHA")"; then
+            # Another label on a head that is accepted: vm-tests.yml tests
+            # nothing new, so what vm-gate says for this head stands.
+            echo "vm-gate: unchanged"
+          elif [ "$ACTION" != reopened ]; then
             # A new head or the label just set: the VM tests start now, and
             # vm-gate-finalize.yml sets the result when they have completed.
+            # Or another label's event on a head that is not accepted yet
+            # (#217): its run can have replaced the waiting run of the
+            # label's own event, so it decides as that run would have, from
+            # the same records and never from its own event, but only for a
+            # label that was set on this head (measured()). A bot's label is
+            # an event the author can cause, and it gains nothing here: the
+            # label's own run, had it run, would have decided the same.
             # Only for the commit that is the head right now: a run that
             # waited while the head moved on reads a label that was set on
             # another commit, and pending here would accept this one.
@@ -390,7 +437,16 @@ jobs:
               status failure "no VM test result for this commit: it is not the head of the pull request any more"
             elif [ "$pr_state" != open ]; then
               status failure "no VM test result for this commit: the pull request is not open ($pr_state)"
-            elif ! timely; then
+            elif timely; then
+              status pending "waiting for the VM tests of this commit (vm-gate-finalize sets the result)"
+            elif [ "$standin" = true ] && { [ "$late" = "$older" ] || [ "$late" = "$unread" ]; }; then
+              # Another label's event, and the label is older than this head
+              # or its time cannot be read: nothing tells that the label was
+              # set on this head (the run of the push that brought it or of
+              # the label was dropped). The label stays, as it did before
+              # #217; setting it again starts the VM tests of this head.
+              status failure "no VM test result for this commit: remove the label vm-tests and set it again"
+            else
               # The label was set after this head arrived, and too soon
               # after it for the one who set it to have seen this head
               # (#151), also when the push's event already holds it
@@ -398,15 +454,12 @@ jobs:
               # rules above instead.
               withdraw "$late"
               status failure "$late: the label vm-tests was removed, add the label vm-tests again after review"
-            else
-              status pending "waiting for the VM tests of this commit (vm-gate-finalize sets the result)"
             fi
           else
-            # Reopened, or another label changed: nothing starts the VM tests
-            # now, and this event says nothing about which head the label
-            # was set on. An old status is no ground for pending: the commit
-            # can have become the head again by a push whose own run was
-            # dropped, and a bot's label is an event the author can cause.
+            # Reopened: nothing starts the VM tests now, and this event says
+            # nothing about which head the label was set on. An old status
+            # is no ground for pending: the commit can have become the head
+            # again by a push whose own run was dropped.
             if accepted "$(latest "$SHA")"; then
               # vm-tests.yml tests nothing new, so what vm-gate says for
               # this head stands.

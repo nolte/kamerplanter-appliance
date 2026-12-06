@@ -21,6 +21,9 @@
 # (#180), or when the commit is not the head or the pull request not open
 # (#193); vm-gate-finalize takes that failure for no result while the label
 # is gone. vm-gate refuses a label on a pull request that is not open.
+# The run of another label's event, which can replace the waiting run of
+# the label's own event, decides in its place for a label set on its head
+# (#217).
 #
 # The stub keeps the pull request in files: its labels and events, the
 # vm-gate statuses of each commit, the activity of the head repository, and
@@ -383,18 +386,24 @@ had new pending "waiting"
 gate labeled LABEL=automerge LABEL_AT_EVENT=true
 expect "another label on an accepted head: nothing written" "" "$(log)"
 
+# The label is older than the head: the run of the push that brought it was
+# dropped, and the event of another label cannot apply the rules of #130.
 reset vm-tests automerge
 compare base new image/Containerfile=a1
 had new failure "changes the image, build or boot tests: add the label vm-tests"
+pushed 13:30:00 2
 gate labeled LABEL=automerge LABEL_AT_EVENT=true
-expect "another label on a head that says the label is missing: no pending from an old status" \
+expect "another label on a head pushed after the label was set: no pending from an old status" \
     "failure no VM test result for this commit: remove the label vm-tests and set it again" "$(last new)"
+expect "another label on a head pushed after the label was set: the label stays" set "$(label)"
 
 reset vm-tests cicd
 compare base new .github/workflows/vm-tests.yml=n2
 had new failure "a push from a fork: $again"
+pushed 13:30:00 2 new someone
+fork
 gate unlabeled LABEL=cicd LABEL_AT_EVENT=true HEAD_REPO=someone/appliance
-expect "another label removed on a head whose label was withdrawn: no pending" \
+expect "another label removed on a fork's head pushed after the label was set: no pending" \
     "failure no VM test result for this commit: remove the label vm-tests and set it again" "$(last new)"
 
 reset vm-tests
@@ -931,6 +940,106 @@ gate labeled LABEL=vm-tests LABEL_AT_EVENT=true
 expect "nothing the VM tests cover, the label set a moment after the push: success, the label stays" \
     "success no change the VM tests cover set" "$(last new) $(label)"
 
+echo "# vm-gate.yml: another label's event stands in for the label's own (#217)"
+# `gh pr create --label vm-tests --label test` and `automerge` a few seconds
+# later (#216): the runs of opened and of the label's own event wait in the
+# concurrency group and are replaced by the runs of the other labels, which
+# decide as the label's own run would have, from the records.
+reset vm-tests test automerge
+compare base new image/Containerfile=a1
+pushed 12:59:58 1
+labelled 13:00:00 1 test
+labelled 13:00:04 1 automerge
+gate labeled LABEL=test LABEL_AT_EVENT=true
+expect "opened with vm-tests and another label, only that label's run left: pending" "status new $pending" "$(log)"
+expect "opened with vm-tests and another label: the label stays" set "$(label)"
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "a label added seconds later, its run after it: nothing more" "status new $pending" "$(log)"
+
+reset vm-tests test automerge
+compare base new image/Containerfile=a1
+pushed 12:59:58 1
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "a label added seconds later replaced every other run: pending" "status new $pending" "$(log)"
+
+# The script before #217 (another label's event never accepts) must come out
+# differently on that case, or it would not show the fix.
+# shellcheck disable=SC2016  # the script's own variables, not this one's
+sed 's/elif \[ "$ACTION" != reopened \]; then/elif [ "$standin" != true ] \&\& [ "$ACTION" != reopened ]; then/' \
+    "$work/vm-gate.sh" >"$work/changed.sh"
+gate_script=$work/changed.sh
+reset vm-tests test automerge
+compare base new image/Containerfile=a1
+pushed 12:59:58 1
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "the script before #217: another label's run fails the head" \
+    "failure no VM test result for this commit: remove the label vm-tests and set it again" "$(last new)"
+gate_script=$work/vm-gate.sh
+
+# Every rule of the label's own run holds for the run that stands in for it.
+reset vm-tests automerge
+compare base new image/Containerfile=a1
+pushed 12:59:30 2
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "another label's run, vm-tests set 30 s after someone else's push: removed, no pending" \
+    "remove-label|status new $soon" "$(log)"
+
+reset vm-tests automerge
+compare base new image/Containerfile=a1
+pushed 12:59:30 2 new someone
+fork
+gate unlabeled LABEL=automerge LABEL_AT_EVENT=true HEAD_REPO=someone/appliance
+expect "another label removed, a fork's head pushed 30 s before vm-tests: no pending" "$soon" "$(last new)"
+
+reset vm-tests automerge
+compare base new image/Containerfile=a1
+echo newer >"$work/state/head"
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "another label's run on a commit that is not the head any more: no pending" "$moved" "$(last new)"
+
+reset vm-tests automerge
+compare base new image/Containerfile=a1
+echo closed >"$work/state/pull-state"
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "another label's run on a closed pull request: no pending" \
+    "failure no VM test result for this commit: the pull request is not open (closed)" "$(last new)"
+
+# vm-tests set while the pull request was closed: its own run refused it, and
+# a reopening and another label do not make it count.
+reset vm-tests automerge
+compare base new image/Containerfile=a1
+printf 'reopened\t\t2026-01-01T13:10:00Z\t2\n' >>"$work/state/events"
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "another label after a reopening, vm-tests set before it: no pending, the label stays" \
+    "failure no VM test result for this commit: remove the label vm-tests and set it again set" "$(last new) $(label)"
+
+# A label older than the head, set by the one who pushed it: on the label's
+# own event the pusher's label counts, but here it was set on an older head,
+# and only the push's run can apply the rules of #130 to it.
+reset vm-tests automerge
+compare base new tests/boot/run.sh=n2
+pushed 13:30:00 1
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "another label, vm-tests set by the pusher before the push: no pending, the label stays" \
+    "failure no VM test result for this commit: remove the label vm-tests and set it again set" "$(last new) $(label)"
+# shellcheck disable=SC2016  # the script's own variable, not this one's
+sed 's/if \[ "$standin" = true \] && { \[ "$label_at" -lt/if false \&\& { [ "$label_at" -lt/' "$work/vm-gate.sh" >"$work/changed.sh"
+gate_script=$work/changed.sh
+reset vm-tests automerge
+compare base new tests/boot/run.sh=n2
+pushed 13:30:00 1
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "the script without the look at the label's age: pending past the rules of #130" "$pending" "$(last new)"
+gate_script=$work/vm-gate.sh
+
+# Records that cannot be read: nothing says the label was set on this head.
+reset vm-tests automerge
+compare base new image/Containerfile=a1
+touch "$work/state/events-gone"
+gate labeled LABEL=automerge LABEL_AT_EVENT=true
+expect "another label's run, the events cannot be read: no pending, the label stays" \
+    "status new failure no VM test result for this commit: remove the label vm-tests and set it again" "$(log)"
+
 echo "# vm-gate.yml: a label in the push's own event that was set after the push (#182)"
 # GitHub builds the event of a push a moment after the push: a label that
 # another account set a second after it is in that event, and the push looks
@@ -1161,7 +1270,7 @@ expect "a label set 1 s after the push that cannot be removed: failure, not pend
 # asked) must come out differently on the first case, or the cases above
 # would not tell the two apart.
 # shellcheck disable=SC2016  # the script's own variable, not this one's
-sed 's/elif ! timely; then/elif [ "$at_push" != true ] \&\& ! timely; then/' "$work/vm-gate.sh" >"$work/changed.sh"
+sed 's/elif timely; then/elif [ "$at_push" = true ] || timely; then/' "$work/vm-gate.sh" >"$work/changed.sh"
 gate_script=$work/changed.sh
 at_push
 pushed 12:59:59 2
