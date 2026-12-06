@@ -2196,63 +2196,93 @@ services_running() {
     done
 }
 
-# move_bytes: the bytes the move copies, as du counts them on the system disk.
+# move_endpoints KIND DIRECTORY PATH SRC_MNT DST_MNT: the source and the
+# target of the location "DIRECTORY PATH" of data_disk_places in a copy of
+# KIND, on one line: "SRC DST". On a data disk the location is DIRECTORY on
+# the file system mounted at its MNT; on the system disk it is PATH below its
+# MNT, "" for the running system. KIND is system-to-disk (the first move,
+# SRC_MNT ""), disk-to-disk or disk-to-system (DST_MNT ""). Fails on another
+# KIND, on a disk side without its MNT (the location would be DIRECTORY below
+# /), and on an endpoint with a blank in it, which the line could not carry.
+move_endpoints() {
+    local kind=$1 dir=$2 path=$3 src_mnt=$4 dst_mnt=$5 src dst
+    case $kind in
+        system-to-disk) src=$src_mnt$path dst=$dst_mnt/$dir ;;
+        disk-to-disk) src=$src_mnt/$dir dst=$dst_mnt/$dir ;;
+        disk-to-system) src=$src_mnt/$dir dst=$dst_mnt$path ;;
+        *) return 1 ;;
+    esac
+    case $kind in
+        system-to-disk) [ -n "$dst_mnt" ] || return 1 ;;
+        disk-to-disk) [ -n "$src_mnt" ] && [ -n "$dst_mnt" ] || return 1 ;;
+        disk-to-system) [ -n "$src_mnt" ] || return 1 ;;
+    esac
+    [[ $src$dst != *[[:space:]]* ]] || return 1
+    printf '%s %s\n' "$src" "$dst"
+}
+
+# move_bytes KIND SRC_MNT DST_MNT: the bytes a copy of KIND copies, as du
+# counts them at the source (move_endpoints): the system disk in the first
+# move.
 move_bytes() {
-    local place dir path total=0 n
+    local kind=$1 src_mnt=$2 dst_mnt=$3 place dir path ends src dst total=0 n
     for place in "${data_disk_places[@]}"; do
         read -r dir path <<<"$place"
-        [ -d "$path" ] || continue
-        n=$(du -sbx -- "$path" | cut -f1) || return 1
+        ends=$(move_endpoints "$kind" "$dir" "$path" "$src_mnt" "$dst_mnt") || return 1
+        read -r src dst <<<"$ends"
+        [ -d "$src" ] || continue
+        n=$(du -sbx -- "$src" | cut -f1) || return 1
         total=$((total + n))
     done
     echo "$total"
 }
 
-# copy_place DIRECTORY PATH: copies the system disk's PATH to DIRECTORY on the
-# disk: a volume whole, with owners, modes, links, extended attributes and
-# times; of etc and pinned the regular files only, which is all they hold.
+# copy_place DIRECTORY SRC DST: copies the location DIRECTORY (data_disk_places)
+# from SRC to DST (move_endpoints): a volume whole, with owners, modes, links,
+# extended attributes and times, into DST, which is not there yet; of etc and
+# pinned the regular files only, which is all they hold, into DST.
 copy_place() {
-    local dir=$1 path=$2 f others=()
-    [ -d "$path" ] || return 0
+    local dir=$1 src=$2 dst=$3 f others=()
+    [ -d "$src" ] || return 0
     case $dir in
         volumes/*)
-            install -d -m 0700 "$mnt/volumes" || return 1
-            cp -a -- "$path" "$mnt/$dir" || return 1
+            install -d -m 0700 "${dst%/*}" || return 1
+            cp -a -- "$src" "$dst" || return 1
             ;;
         *)
-            install -d -m 0700 "$mnt/$dir" || return 1
+            install -d -m 0700 "$dst" || return 1
             # What is not moved is named, each name read whole and shown
             # (shown): a name may hold a newline or an escape sequence. A
             # search that fails is a copy that failed, as the one below.
-            list others find "$path" -mindepth 1 -maxdepth 1 ! -type f -printf '%f\0' || return 1
+            list others find "$src" -mindepth 1 -maxdepth 1 ! -type f -printf '%f\0' || return 1
             for f in ${others[@]+"${others[@]}"}; do
-                echo "$path/$(shown "$f") is not a regular file and is not moved" >&2
+                echo "$src/$(shown "$f") is not a regular file and is not moved" >&2
             done
-            find "$path" -mindepth 1 -maxdepth 1 -type f -exec cp -p -t "$mnt/$dir" -- {} + || return 1
+            find "$src" -mindepth 1 -maxdepth 1 -type f -exec cp -p -t "$dst" -- {} + || return 1
             ;;
     esac
 }
 
-# same_place DIRECTORY PATH: whether DIRECTORY on the disk holds what PATH
-# holds after copy_place: a volume the same tree (same_tree: its checksums,
-# which take in the bytes of every file, its extended attributes and its
-# hard links, #79); etc and pinned every regular file with the same bytes.
-# Those are copied with cp -p, which carries no extended attribute, and
-# relabelled once in place (relabel), so their attributes are not compared.
-# Fails as well when PATH, or the copy of a volume, cannot be searched
-# through: files that were not listed were not compared (#149).
+# same_place DIRECTORY SRC DST: whether DST holds what SRC holds after
+# copy_place: a volume the same tree (same_tree: its checksums, which take in
+# the bytes of every file, its extended attributes and its hard links, #79);
+# etc and pinned every regular file with the same bytes. Those are copied
+# with cp -p, which carries no extended attribute, and relabelled once in
+# place (relabel), so their attributes are not compared. Fails as well when
+# SRC, or the copy of a volume, cannot be searched through: files that were
+# not listed were not compared (#149).
 same_place() {
-    local dir=$1 path=$2 f files=()
-    [ -d "$path" ] || return 0
+    local dir=$1 src=$2 dst=$3 f files=()
+    [ -d "$src" ] || return 0
     case $dir in
         volumes/*)
-            same_tree "$path" "$mnt/$dir"
+            same_tree "$src" "$dst"
             return
             ;;
     esac
-    list files find "$path" -mindepth 1 -maxdepth 1 -type f -printf '%P\0' || return 1
+    list files find "$src" -mindepth 1 -maxdepth 1 -type f -printf '%P\0' || return 1
     for f in ${files[@]+"${files[@]}"}; do
-        cmp -s -- "$path/$f" "$mnt/$dir/$f" || return 1
+        cmp -s -- "$src/$f" "$dst/$f" || return 1
     done
 }
 
@@ -2290,28 +2320,51 @@ abandon_move() {
 }
 
 # move_in: the copy of a move (state copying), after the disk is mounted and
-# before anything is bound. Empties the disk's locations and the release
-# marker, then copies, compares and syncs, comments out the disk naming in
-# the copied user file (unname_user_file); records the move as moved. When
-# the move is abandoned instead (abandon_move), the record says failed, and
-# nothing is placed. Called as a command of its own, never in a condition, so
-# that set -e holds for every step, the record above all: the disk's
-# locations are bound only once it says moved (cmd_start).
+# before anything is bound: the copy from the system disk onto the disk at
+# mnt (move_copy system-to-disk). Called as a command of its own, never in a
+# condition, as move_copy requires.
 move_in() {
-    local place dir path running entry need free mid app left=()
+    move_copy system-to-disk "" "$mnt"
+}
+
+# move_copy KIND SRC_MNT DST_MNT: the copy of a move of KIND (move_endpoints)
+# onto the data disk mounted at DST_MNT, from the system disk (system-to-disk,
+# SRC_MNT "") or from the data disk mounted at SRC_MNT (disk-to-disk). Empties
+# the target disk's locations and the release marker, then copies, compares
+# and syncs, comments out the disk naming in the copied user file
+# (unname_user_file); records the move as moved. When the move is abandoned
+# instead (abandon_move), the record says failed, and nothing is placed.
+# Called as a command of its own, never in a condition, so that set -e holds
+# for every step, the record above all: the disk's locations are bound only
+# once it says moved (cmd_start). A copy onto the system disk
+# (disk-to-system) empties and fills the locations themselves, not the top of
+# a disk, and is not made here: it fails before anything is touched.
+move_copy() {
+    local kind=$1 src_mnt=$2 dst_mnt=$3 place dir path ends src dst running entry need free mid app left=()
+    case $kind in
+        system-to-disk | disk-to-disk) ;;
+        *) echo "move_copy: a copy of kind $kind is not made here" >&2; return 1 ;;
+    esac
     running=$(services_running)
     if [ -n "$running" ]; then
         undo
         die "the data cannot be moved onto the $label disk while ${running% } run" \
             "run: systemctl restart $unit (it stops the services, moves the data, and starts them again), or reboot"
     fi
-    for place in "${data_disk_places[@]}"; do
-        read -r dir path <<<"$place"
-        if mountpoint -q "$path"; then
-            undo
-            die "$path is a mount point; the copy on the system disk cannot be read there and is not moved"
-        fi
-    done
+    # The system disk's side of a location must be the system disk: a mount
+    # there would be read, or written, in its place. A data disk's side is
+    # read below its MNT, where the binds do not reach.
+    if [ "$kind" = system-to-disk ]; then
+        for place in "${data_disk_places[@]}"; do
+            read -r dir path <<<"$place"
+            ends=$(move_endpoints "$kind" "$dir" "$path" "$src_mnt" "$dst_mnt")
+            read -r src dst <<<"$ends"
+            if mountpoint -q "$src"; then
+                undo
+                die "$src is a mount point; the copy on the system disk cannot be read there and is not moved"
+            fi
+        done
+    fi
     # A copy left by a reset, or an earlier move onto this disk, starts over:
     # everything at the top of the disk but lost+found goes, the release
     # marker too.
@@ -2319,15 +2372,15 @@ move_in() {
     # names are read whole, into an array (list): read line by line, a name
     # with a newline named other entries, lost+found among them, and stayed
     # itself (#176).
-    list left top_entries "$mnt" || { move_failed "the top of the disk could not be read"; return 0; }
+    list left top_entries "$dst_mnt" || { move_failed "the top of the disk could not be read"; return 0; }
     if [ ${#left[@]} -gt 0 ]; then
         log_event move-restarted "the copy left on the disk by an interrupted or an earlier move is removed; the copy starts over from the system disk"
     fi
     for entry in ${left[@]+"${left[@]}"}; do
         [ -n "$entry" ] || continue
-        rm -rf -- "${mnt:?}/$entry" || { move_failed "the copy left on the disk could not be removed"; return 0; }
+        rm -rf -- "${dst_mnt:?}/$entry" || { move_failed "the copy left on the disk could not be removed"; return 0; }
     done
-    sync -f "$mnt" || { move_failed "the disk could not be synced"; return 0; }
+    sync -f "$dst_mnt" || { move_failed "the disk could not be synced"; return 0; }
     # R8: the disk carries the IDs of this appliance and of this move before
     # anything is copied, so a later naming tells a move that never completed
     # from a former data disk. A move an older release began has no move ID
@@ -2339,12 +2392,12 @@ move_in() {
             die "the ID of this appliance in $records/appliance-id cannot be read or written; nothing is copied onto the $label disk" \
                 "check $records on the system disk (free space; a record that is no regular file holding one UUID: delete it, then every earlier move target needs the force), then run: systemctl restart kamerplanter.target"
         }
-        write_move_id "$mnt" "$app" "$mid" || { move_failed "the move-id could not be written onto the disk"; return 0; }
+        write_move_id "$dst_mnt" "$app" "$mid" || { move_failed "the move-id could not be written onto the disk"; return 0; }
     fi
-    need=$(move_bytes) || { undo; die "the size of the data on the system disk could not be determined; nothing is moved"; }
+    need=$(move_bytes "$kind" "$src_mnt" "$dst_mnt") || { undo; die "the size of the data on the system disk could not be determined; nothing is moved"; }
     # Room for the copy, and 10 % and 32 MiB more for the databases to go on.
     need=$((need * 11 / 10 + 32 * 1024 * 1024))
-    free=$(($(stat -f -c '%a * %S' "$mnt")))
+    free=$(($(stat -f -c '%a * %S' "$dst_mnt")))
     if [ "$free" -lt "$need" ]; then
         abandon_move "the $label disk has $free bytes free, $need are needed"
         return 0
@@ -2352,14 +2405,18 @@ move_in() {
     echo "copying the data of the system disk onto the $label disk"
     for place in "${data_disk_places[@]}"; do
         read -r dir path <<<"$place"
-        copy_place "$dir" "$path" || { move_failed "$path could not be copied"; return 0; }
+        ends=$(move_endpoints "$kind" "$dir" "$path" "$src_mnt" "$dst_mnt")
+        read -r src dst <<<"$ends"
+        copy_place "$dir" "$src" "$dst" || { move_failed "$path could not be copied"; return 0; }
     done
-    sync -f "$mnt" || { move_failed "the copy could not be synced"; return 0; }
+    sync -f "$dst_mnt" || { move_failed "the copy could not be synced"; return 0; }
     for place in "${data_disk_places[@]}"; do
         read -r dir path <<<"$place"
-        same_place "$dir" "$path" || { move_failed "the copy of $path differs from the original"; return 0; }
+        ends=$(move_endpoints "$kind" "$dir" "$path" "$src_mnt" "$dst_mnt")
+        read -r src dst <<<"$ends"
+        same_place "$dir" "$src" "$dst" || { move_failed "the copy of $path differs from the original"; return 0; }
     done
-    if ! unname_user_file "$mnt/etc/kamerplanter.env" || ! sync -f "$mnt"; then
+    if ! unname_user_file "$dst_mnt/etc/kamerplanter.env" || ! sync -f "$dst_mnt"; then
         move_failed "the disk naming in the copy of the user file could not be commented out"
         return 0
     fi

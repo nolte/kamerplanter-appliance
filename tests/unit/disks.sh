@@ -1288,7 +1288,7 @@ notice=$(
     mnt=$work/notice
     mkdir -p "$mnt" "$work/notice-sys/etc/"$'sub\ndir'
     echo x >"$work/notice-sys/etc/f"
-    copy_place etc "$work/notice-sys/etc" 2>&1 >/dev/null
+    copy_place etc "$work/notice-sys/etc" "$mnt/etc" 2>&1 >/dev/null
 )
 expect "copy place: an entry of etc that is no regular file is named on one line, and the files are copied" \
     "$work/notice-sys/etc/sub?dir is not a regular file and is not moved|x" "$notice|$(cat "$work/notice/etc/f" 2>/dev/null)"
@@ -1298,7 +1298,7 @@ expect "copy place: an entry of etc that is no regular file is named on one line
 same() {  # same DIRECTORY PATH: whether same_place holds, with the disk at $work/moved
     (
         mnt=$work/moved records=$work/tree-records
-        if same_place "$1" "$2" 2>/dev/null; then echo same; else echo differs; fi
+        if same_place "$1" "$2" "$mnt/$1" 2>/dev/null; then echo same; else echo differs; fi
     )
 }
 sys=$(mktemp -d "$work/sys.XXXXXX")
@@ -1328,6 +1328,111 @@ if [ "$(id -u)" != 0 ]; then
     expect "top entries: a top that cannot be read fails" failed "$(if top_entries "$t" >/dev/null 2>&1; then echo listed; else echo failed; fi)"
     chmod 0700 "$t"
 fi
+
+# The endpoints of a copy (move_endpoints, #22): the first move copies each
+# location from its path on the system disk to its directory on the disk; a
+# copy from one data disk to another from directory to directory; one back
+# onto the system disk from the directory to the path. Every location of
+# data_disk_places, each kind.
+ends_all() {  # ends_all KIND SRC_MNT DST_MNT: "SRC DST" of every location, joined by ","
+    local place dir path ends_out=()
+    for place in "${data_disk_places[@]}"; do
+        read -r dir path <<<"$place"
+        ends_out+=("$(move_endpoints "$1" "$dir" "$path" "$2" "$3" || echo refused)")
+    done
+    (IFS=,; echo "${ends_out[*]}")
+}
+d=/var/mnt/kamerplanter-data n=/run/kamerplanter-switch
+expect "endpoints: system to disk, every location" \
+    "/etc/kamerplanter $d/etc,/var/lib/kamerplanter/pinned $d/pinned,/var/lib/containers/storage/volumes/arangodb_data $d/volumes/arangodb_data,/var/lib/containers/storage/volumes/valkey_data $d/volumes/valkey_data" \
+    "$(ends_all system-to-disk "" "$d")"
+expect "endpoints: disk to disk, every location" \
+    "$d/etc $n/etc,$d/pinned $n/pinned,$d/volumes/arangodb_data $n/volumes/arangodb_data,$d/volumes/valkey_data $n/volumes/valkey_data" \
+    "$(ends_all disk-to-disk "$d" "$n")"
+expect "endpoints: disk to system, every location" \
+    "$d/etc /etc/kamerplanter,$d/pinned /var/lib/kamerplanter/pinned,$d/volumes/arangodb_data /var/lib/containers/storage/volumes/arangodb_data,$d/volumes/valkey_data /var/lib/containers/storage/volumes/valkey_data" \
+    "$(ends_all disk-to-system "$d" "")"
+expect "endpoints: the system side below a root of its own" "/sysroot/etc/kamerplanter $d/etc" \
+    "$(move_endpoints system-to-disk etc /etc/kamerplanter /sysroot "$d")"
+expect "endpoints: another kind is refused" refused "$(move_endpoints system-to-system etc /etc/kamerplanter "" "" || echo refused)"
+expect "endpoints: a disk side without its mount is refused (it would be below /)" "refused|refused|refused|refused" \
+    "$(move_endpoints system-to-disk etc /etc/kamerplanter "" "" || echo refused)|$(move_endpoints disk-to-disk etc /etc/kamerplanter "" "$n" || echo refused)|$(move_endpoints disk-to-disk etc /etc/kamerplanter "$d" "" || echo refused)|$(move_endpoints disk-to-system etc /etc/kamerplanter "" "" || echo refused)"
+expect "endpoints: an endpoint with a blank is refused" "refused|refused" \
+    "$(move_endpoints disk-to-disk etc /etc/kamerplanter "$d" $'/run/a b' || echo refused)|$(move_endpoints disk-to-disk etc /etc/kamerplanter $'/run/a\nb' "$n" || echo refused)"
+mc=$( (move_copy disk-to-system "$d" "") 2>&1); rc=$?
+expect "move copy: a copy onto the system disk is not made, nothing is run" \
+    "1|move_copy: a copy of kind disk-to-system is not made here" "$rc|$mc"
+
+# The first move runs the commands it ran before move_copy took endpoints:
+# the trace of move_in (tests/unit/lib/move-trace.sh), every case of a copy
+# that succeeds, fails or is abandoned, is that of 51840d4
+# (tests/unit/fixtures/move-copy.trace).
+trace_diff=$(diff -u "$root/tests/unit/fixtures/move-copy.trace" \
+    <(bash "$root/tests/unit/lib/move-trace.sh" "$root/image/rootfs/usr/libexec/kamerplanter/disks" 2>&1))
+expect "move copy: the trace of the first move is that of 51840d4" "" "$trace_diff"
+
+# copy_place and same_place between endpoints that are not the system disk's
+# paths (#22): from one data disk to another, and from a data disk to the
+# system disk (here below a root of its own). A volume keeps its extended
+# attributes, ACLs and hard links; a name with a newline is copied and
+# compared whole, in a volume and in etc; what is not a regular file in etc
+# is named and not copied; a location the source lacks is not created.
+u9_src=$(mktemp -d "$work/u9.XXXXXX")
+mkdir -p "$u9_src/etc/sub" "$u9_src/volumes/arangodb_data/_data/dir" "$u9_src/volumes/valkey_data/_data"
+echo one >"$u9_src/etc/kamerplanter.env"; echo two >"$u9_src/etc/"$'new\nline.env'
+v=$u9_src/volumes/arangodb_data/_data
+printf 'db' >"$v/f"; ln "$v/f" "$v/f-link"; printf 'nl' >"$v/dir/"$'a\nb'
+setfattr -n user.kamerplanter -v x "$v/f"
+setfacl -m u:0:r "$v/dir"
+echo v >"$u9_src/volumes/valkey_data/_data/dump.rdb"
+u9() {  # u9 KIND DST_MNT: copies and compares every location of the disk at $u9_src; prints what holds
+    (
+        records=$work/tree-records
+        local place dir path ends src dst u9_out=()
+        for place in "${data_disk_places[@]}"; do
+            read -r dir path <<<"$place"
+            ends=$(move_endpoints "$1" "$dir" "$path" "$u9_src" "$2") || { echo "no endpoints"; return; }
+            read -r src dst <<<"$ends"
+            copy_place "$dir" "$src" "$dst" 2>>"$work/u9-notice" || u9_out+=("$dir not copied")
+            if same_place "$dir" "$src" "$dst" 2>/dev/null; then u9_out+=("$dir same"); else u9_out+=("$dir differs"); fi
+        done
+        (IFS=,; echo "${u9_out[*]}")
+    )
+}
+u9_check() {  # u9_check ETC VOLUME: what the copy at ETC and VOLUME (arangodb_data) kept
+    local w=$2/_data
+    printf '%s|' "$(cat "$1/"$'new\nline.env' 2>/dev/null)"
+    if [ -e "$1/sub" ]; then printf 'sub copied|'; else printf 'sub not copied|'; fi
+    printf '%s|' "$(getfattr -h --only-values -n user.kamerplanter -- "$w/f" 2>/dev/null)"
+    printf '%s|' "$(getfacl -cpn -- "$w/dir" 2>/dev/null | grep -c '^user:0:r--')"
+    if [ "$(command stat -c %i -- "$w/f" 2>/dev/null)" = "$(command stat -c %i -- "$w/f-link" 2>/dev/null)" ]; then
+        printf 'linked|'
+    else
+        printf 'split|'
+    fi
+    cat "$w/dir/"$'a\nb' 2>/dev/null
+}
+all_same="etc same,pinned same,volumes/arangodb_data same,volumes/valkey_data same"
+dd=$(mktemp -d "$work/u9-disk.XXXXXX")
+: >"$work/u9-notice"
+expect "copy place: disk to disk, every location copied and the same" "$all_same" "$(u9 disk-to-disk "$dd")"
+expect "copy place: disk to disk keeps a newline name, attributes, ACLs and hard links; names what is not a file" \
+    "two|sub not copied|x|1|linked|nl|$u9_src/etc/sub is not a regular file and is not moved" \
+    "$(u9_check "$dd/etc" "$dd/volumes/arangodb_data")|$(cat "$work/u9-notice")"
+expect "copy place: disk to disk, a location the source lacks is not created" absent \
+    "$(if [ -e "$dd/pinned" ]; then echo created; else echo absent; fi)"
+echo changed >"$dd/etc/"$'new\nline.env'; printf 'xx' >"$dd/volumes/arangodb_data/_data/dir/"$'a\nb'
+expect "same place: disk to disk, other bytes behind a newline name differ" "differs|differs" \
+    "$(same_place etc "$u9_src/etc" "$dd/etc" && echo same || echo differs)|$(records=$work/tree-records; same_place volumes/arangodb_data "$u9_src/volumes/arangodb_data" "$dd/volumes/arangodb_data" && echo same || echo differs)"
+sr=$(mktemp -d "$work/u9-sysroot.XXXXXX")
+: >"$work/u9-notice"
+expect "copy place: disk to system, every location copied and the same" "$all_same" "$(u9 disk-to-system "$sr")"
+expect "copy place: disk to system keeps a newline name, attributes, ACLs and hard links; names what is not a file" \
+    "two|sub not copied|x|1|linked|nl|$u9_src/etc/sub is not a regular file and is not moved" \
+    "$(u9_check "$sr/etc/kamerplanter" "$sr/var/lib/containers/storage/volumes/arangodb_data")|$(cat "$work/u9-notice")"
+setfattr -x user.kamerplanter "$sr/var/lib/containers/storage/volumes/arangodb_data/_data/f"
+expect "same place: disk to system, a dropped attribute differs" differs \
+    "$(records=$work/tree-records; same_place volumes/arangodb_data "$u9_src/volumes/arangodb_data" "$sr/var/lib/containers/storage/volumes/arangodb_data" && echo same || echo differs)"
 
 # The move record: written whole and durably, one line per value.
 records=$work/records data_disk_move=$work/records/move.env

@@ -1,0 +1,328 @@
+== ok
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+write_move_id SANDBOX/disk 11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222
+du -sbx -- SANDBOX/sys/etc
+du -sbx -- SANDBOX/sys/vol/arangodb_data
+du -sbx -- SANDBOX/sys/vol/valkey_data
+stat -f -c %a\ \*\ %S SANDBOX/disk
+copying the data of the system disk onto the kp-data disk
+install -d -m 0700 SANDBOX/disk/etc
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 \! -type f -printf %f\\0
+SANDBOX/sys/etc/sub?dir is not a regular file and is not moved
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -exec cp -p -t SANDBOX/disk/etc -- \{\} +
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/valkey_data SANDBOX/disk/volumes/valkey_data
+sync -f SANDBOX/disk
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -printf %P\\0
+cmp -s -- SANDBOX/sys/etc/kamerplanter.env SANDBOX/disk/etc/kamerplanter.env
+cmp -s -- SANDBOX/sys/etc/secrets.env SANDBOX/disk/etc/secrets.env
+same_tree SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+same_tree SANDBOX/sys/vol/valkey_data SANDBOX/disk/volumes/valkey_data
+unname_user_file SANDBOX/disk/etc/kamerplanter.env
+sync -f SANDBOX/disk
+move_advance copied MOVED=2026-01-01T00:00:00Z
+log_event move-copied the\ data\ of\ the\ system\ disk\ is\ on\ the\ disk\,\ compared\ and\ synced\;\ the\ services\ start\ from\ it\,\ and\ the\ copy\ on\ the\ system\ disk\ is\ kept\ until\ they\ passed\ the\ health\ check\ and\ UPDATE_BACKUP_KEEP_DAYS\ have\ passed
+first_use 1
+== ok: exit 0
+== legacy
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+du -sbx -- SANDBOX/sys/etc
+du -sbx -- SANDBOX/sys/vol/arangodb_data
+du -sbx -- SANDBOX/sys/vol/valkey_data
+stat -f -c %a\ \*\ %S SANDBOX/disk
+copying the data of the system disk onto the kp-data disk
+install -d -m 0700 SANDBOX/disk/etc
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 \! -type f -printf %f\\0
+SANDBOX/sys/etc/sub?dir is not a regular file and is not moved
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -exec cp -p -t SANDBOX/disk/etc -- \{\} +
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/valkey_data SANDBOX/disk/volumes/valkey_data
+sync -f SANDBOX/disk
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -printf %P\\0
+cmp -s -- SANDBOX/sys/etc/kamerplanter.env SANDBOX/disk/etc/kamerplanter.env
+cmp -s -- SANDBOX/sys/etc/secrets.env SANDBOX/disk/etc/secrets.env
+same_tree SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+same_tree SANDBOX/sys/vol/valkey_data SANDBOX/disk/volumes/valkey_data
+unname_user_file SANDBOX/disk/etc/kamerplanter.env
+sync -f SANDBOX/disk
+move_advance copied MOVED=2026-01-01T00:00:00Z
+log_event move-copied the\ data\ of\ the\ system\ disk\ is\ on\ the\ disk\,\ compared\ and\ synced\;\ the\ services\ start\ from\ it\,\ and\ the\ copy\ on\ the\ system\ disk\ is\ kept\ until\ they\ passed\ the\ health\ check\ and\ UPDATE_BACKUP_KEEP_DAYS\ have\ passed
+first_use 1
+== legacy: exit 0
+== running
+services_running
+undo
+die the\ data\ cannot\ be\ moved\ onto\ the\ kp-data\ disk\ while\ kamerplanter-backend\ run run:\ systemctl\ restart\ kamerplanter-data-disk.service\ \(it\ stops\ the\ services\,\ moves\ the\ data\,\ and\ starts\ them\ again\)\,\ or\ reboot
+== running: exit 1
+== mount-point
+services_running
+mountpoint -q SANDBOX/sys/etc
+undo
+die SANDBOX/sys/etc\ is\ a\ mount\ point\;\ the\ copy\ on\ the\ system\ disk\ cannot\ be\ read\ there\ and\ is\ not\ moved
+== mount-point: exit 1
+== top-fails
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+move_failed the\ top\ of\ the\ disk\ could\ not\ be\ read
+first_use 0
+== top-fails: exit 0
+== rm-fails
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+move_failed the\ copy\ left\ on\ the\ disk\ could\ not\ be\ removed
+first_use 0
+== rm-fails: exit 0
+== id-fails
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+undo
+die the\ ID\ of\ this\ appliance\ in\ SANDBOX/records/appliance-id\ cannot\ be\ read\ or\ written\;\ nothing\ is\ copied\ onto\ the\ kp-data\ disk check\ SANDBOX/records\ on\ the\ system\ disk\ \(free\ space\;\ a\ record\ that\ is\ no\ regular\ file\ holding\ one\ UUID:\ delete\ it\,\ then\ every\ earlier\ move\ target\ needs\ the\ force\)\,\ then\ run:\ systemctl\ restart\ kamerplanter.target
+== id-fails: exit 1
+== move-id-fails
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+write_move_id SANDBOX/disk 11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222
+move_failed the\ move-id\ could\ not\ be\ written\ onto\ the\ disk
+first_use 0
+== move-id-fails: exit 0
+== du-fails
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+write_move_id SANDBOX/disk 11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222
+du -sbx -- SANDBOX/sys/etc
+undo
+die the\ size\ of\ the\ data\ on\ the\ system\ disk\ could\ not\ be\ determined\;\ nothing\ is\ moved
+== du-fails: exit 1
+== no-space
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+write_move_id SANDBOX/disk 11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222
+du -sbx -- SANDBOX/sys/etc
+du -sbx -- SANDBOX/sys/vol/arangodb_data
+du -sbx -- SANDBOX/sys/vol/valkey_data
+stat -f -c %a\ \*\ %S SANDBOX/disk
+abandon_move the\ kp-data\ disk\ has\ 1\ bytes\ free\,\ 33557732\ are\ needed
+first_use 0
+== no-space: exit 0
+== cp-fails
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+write_move_id SANDBOX/disk 11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222
+du -sbx -- SANDBOX/sys/etc
+du -sbx -- SANDBOX/sys/vol/arangodb_data
+du -sbx -- SANDBOX/sys/vol/valkey_data
+stat -f -c %a\ \*\ %S SANDBOX/disk
+copying the data of the system disk onto the kp-data disk
+install -d -m 0700 SANDBOX/disk/etc
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 \! -type f -printf %f\\0
+SANDBOX/sys/etc/sub?dir is not a regular file and is not moved
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -exec cp -p -t SANDBOX/disk/etc -- \{\} +
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+move_failed SANDBOX/sys/vol/arangodb_data\ could\ not\ be\ copied
+first_use 0
+== cp-fails: exit 0
+== sync-fails
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_failed the\ disk\ could\ not\ be\ synced
+first_use 0
+== sync-fails: exit 0
+== cmp-differs
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+write_move_id SANDBOX/disk 11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222
+du -sbx -- SANDBOX/sys/etc
+du -sbx -- SANDBOX/sys/vol/arangodb_data
+du -sbx -- SANDBOX/sys/vol/valkey_data
+stat -f -c %a\ \*\ %S SANDBOX/disk
+copying the data of the system disk onto the kp-data disk
+install -d -m 0700 SANDBOX/disk/etc
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 \! -type f -printf %f\\0
+SANDBOX/sys/etc/sub?dir is not a regular file and is not moved
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -exec cp -p -t SANDBOX/disk/etc -- \{\} +
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/valkey_data SANDBOX/disk/volumes/valkey_data
+sync -f SANDBOX/disk
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -printf %P\\0
+cmp -s -- SANDBOX/sys/etc/kamerplanter.env SANDBOX/disk/etc/kamerplanter.env
+move_failed the\ copy\ of\ SANDBOX/sys/etc\ differs\ from\ the\ original
+first_use 0
+== cmp-differs: exit 0
+== tree-differs
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+write_move_id SANDBOX/disk 11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222
+du -sbx -- SANDBOX/sys/etc
+du -sbx -- SANDBOX/sys/vol/arangodb_data
+du -sbx -- SANDBOX/sys/vol/valkey_data
+stat -f -c %a\ \*\ %S SANDBOX/disk
+copying the data of the system disk onto the kp-data disk
+install -d -m 0700 SANDBOX/disk/etc
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 \! -type f -printf %f\\0
+SANDBOX/sys/etc/sub?dir is not a regular file and is not moved
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -exec cp -p -t SANDBOX/disk/etc -- \{\} +
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/valkey_data SANDBOX/disk/volumes/valkey_data
+sync -f SANDBOX/disk
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -printf %P\\0
+cmp -s -- SANDBOX/sys/etc/kamerplanter.env SANDBOX/disk/etc/kamerplanter.env
+cmp -s -- SANDBOX/sys/etc/secrets.env SANDBOX/disk/etc/secrets.env
+same_tree SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+move_failed the\ copy\ of\ SANDBOX/sys/vol/arangodb_data\ differs\ from\ the\ original
+first_use 0
+== tree-differs: exit 0
+== unname-fails
+services_running
+mountpoint -q SANDBOX/sys/etc
+mountpoint -q SANDBOX/sys/pinned
+mountpoint -q SANDBOX/sys/vol/arangodb_data
+mountpoint -q SANDBOX/sys/vol/valkey_data
+find SANDBOX/disk -mindepth 1 -maxdepth 1 \! -name lost+found -printf %f\\0
+log_event move-restarted the\ copy\ left\ on\ the\ disk\ by\ an\ interrupted\ or\ an\ earlier\ move\ is\ removed\;\ the\ copy\ starts\ over\ from\ the\ system\ disk
+rm -rf -- $'SANDBOX/disk/a\nb'
+rm -rf -- SANDBOX/disk/old
+sync -f SANDBOX/disk
+move_get MOVE_ID
+appliance_id_ensure
+write_move_id SANDBOX/disk 11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222
+du -sbx -- SANDBOX/sys/etc
+du -sbx -- SANDBOX/sys/vol/arangodb_data
+du -sbx -- SANDBOX/sys/vol/valkey_data
+stat -f -c %a\ \*\ %S SANDBOX/disk
+copying the data of the system disk onto the kp-data disk
+install -d -m 0700 SANDBOX/disk/etc
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 \! -type f -printf %f\\0
+SANDBOX/sys/etc/sub?dir is not a regular file and is not moved
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -exec cp -p -t SANDBOX/disk/etc -- \{\} +
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+install -d -m 0700 SANDBOX/disk/volumes
+cp -a -- SANDBOX/sys/vol/valkey_data SANDBOX/disk/volumes/valkey_data
+sync -f SANDBOX/disk
+find SANDBOX/sys/etc -mindepth 1 -maxdepth 1 -type f -printf %P\\0
+cmp -s -- SANDBOX/sys/etc/kamerplanter.env SANDBOX/disk/etc/kamerplanter.env
+cmp -s -- SANDBOX/sys/etc/secrets.env SANDBOX/disk/etc/secrets.env
+same_tree SANDBOX/sys/vol/arangodb_data SANDBOX/disk/volumes/arangodb_data
+same_tree SANDBOX/sys/vol/valkey_data SANDBOX/disk/volumes/valkey_data
+unname_user_file SANDBOX/disk/etc/kamerplanter.env
+move_failed the\ disk\ naming\ in\ the\ copy\ of\ the\ user\ file\ could\ not\ be\ commented\ out
+first_use 0
+== unname-fails: exit 0
