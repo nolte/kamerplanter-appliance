@@ -237,7 +237,7 @@ Ein fehlender Sicherungs-Datenträger hält nichts an: Die Datenbank-Kopie vor e
 
 Ein Datenträger kann ausfallen oder verloren gehen. Was er hält, geht mit ihm: deine Datei `kamerplanter.env`, die erzeugten Secrets in `secrets.env` und die Aufzeichnungen in `/var/lib/kamerplanter/pinned/`. Der Sicherungs-Datenträger hält nur die Datenbank-Kopien vor Updates, und eine Datenbank, die ohne ihre Secrets zurückgespielt wird, nützt wenig: Ihre verschlüsselten Felder bleiben unlesbar. Ohne Weiteres lässt sich eine Appliance, deren Datenträger verloren ist, daher nicht wieder so herstellen, wie sie war.
 
-Eine **Wiederherstellungs-Passphrase** ändert das. Sie ist das eine Secret, das die Appliance nie aufbewahrt und das eine Wiederherstellung braucht. Sobald sie gesetzt ist, hält die Appliance [Kopien der Konfiguration, der Secrets und der Aufzeichnungen](#recovery-copies-on-the-backup-disk) auf dem Sicherungs-Datenträger, so verschlossen, dass die Passphrase allein sie öffnet. Ohne Sicherungs-Datenträger, oder zusätzlich, kannst du eine Datei zum Aufbewahren außerhalb der Appliance [exportieren](#exporting-a-recovery-file). Ein Befehl, der eine Appliance daraus wiederherstellt, ist für ein späteres Release geplant. Solange keine Passphrase gesetzt ist, zeigen `disks status` und `kamerplanter-update status`:
+Eine **Wiederherstellungs-Passphrase** ändert das. Sie ist das eine Secret, das die Appliance nie aufbewahrt und das eine Wiederherstellung braucht. Sobald sie gesetzt ist, hält die Appliance [Kopien der Konfiguration, der Secrets und der Aufzeichnungen](#recovery-copies-on-the-backup-disk) auf dem Sicherungs-Datenträger, so verschlossen, dass die Passphrase allein sie öffnet. Ohne Sicherungs-Datenträger, oder zusätzlich, kannst du eine Datei zum Aufbewahren außerhalb der Appliance [exportieren](#exporting-a-recovery-file). [`disks recover`](#recovering-an-appliance) stellt eine Appliance daraus wieder her. Solange keine Passphrase gesetzt ist, zeigen `disks status` und `kamerplanter-update status`:
 
 ```text
 recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
@@ -312,6 +312,35 @@ Scheitert er unterwegs, sagt der Befehl das und endet mit Status 1: Lösche, was
 Es fragt einmal nach der Passphrase, ohne sie anzuzeigen; ohne Terminal liest es sie als erste Zeile der Standardeingabe. Es öffnet damit den Schlüssel im Kopf der Datei, entschlüsselt den Rest in eine Pipe und prüft im Vorbeifließen, dass die Datei vollständig ist und dass ihr Inhalt zu den Prüfsummen passt, die beim Schreiben vermerkt wurden. Nichts wird in eine Datei geschrieben. Danach sagt es, welche Art Datei es ist, wann und von welcher Appliance sie geschrieben wurde, die Schlüsselgeneration, das Release ihrer Daten und, bei einem Export, die Datenbank-Kopie darin. Eine falsche Passphrase, eine irgendwo geänderte oder abgeschnittene Datei oder ein Inhalt, der nicht passt, endet mit Status 1 und sagt, warum.
 
 Auf der Konsole der Appliance liest `disks recovery verify - < DATEI` die Datei von der Standardeingabe und fragt auf dem Terminal nach der Passphrase; ohne Terminal wird das abgelehnt, nenne über SSH also die Datei. Die Prüfung erfasst Inhalt, Typ, Rechte, Eigentümer und Namen von allem; die erweiterten Attribute und die harten Links einer Datenbank-Kopie werden beim Wiederherstellen geprüft.
+
+### Eine Appliance wiederherstellen { #recovering-an-appliance }
+
+`disks recover` setzt eine Wiederherstellungskopie oder einen Export an Ort und Stelle wieder ein: die Konfiguration, die Secrets, die Aufzeichnungen und die Datenbank der Datenbank-Kopie vor einem Update darin. Nutze es auf einer neuen Appliance, nachdem der Datenträger verloren ging, oder auf derselben, nachdem ihre Daten kaputt gingen. Als root, auf der Konsole oder über SSH:
+
+```bash
+# vom Sicherungs-Datenträger: die neueste Kopie neben einer Datenbank-Kopie, oder die genannte
+/usr/libexec/kamerplanter/disks recover --from-backup [--backup sha256:…]
+# aus einem Export, der auf die Appliance kopiert wurde
+/usr/libexec/kamerplanter/disks recover --from-export kamerplanter-2026-12-07.kpr
+```
+
+**Bevor du beginnst, auf neuer Hardware:** Installiere die Appliance wie gewohnt und lass sie einmal starten. Nutzt du einen Datenträger, benenne einen neuen, leeren wie unter [Eine Platte einrichten](#setting-up-a-disk); die Wiederherstellung geht auf ihn, und auf die Systemplatte, wenn kein Datenträger eingerichtet ist. Für `--from-backup` benenne auch den alten Sicherungs-Datenträger (`kamerplanter.backup-disk` oder `disks name backup …`) und gib seinen Schlüssel mit, wenn er [verschlüsselt](#encryption) ist. Die neue Appliance braucht keine eigene Passphrase: Die Datei öffnet sich mit der, unter der sie geschrieben wurde.
+
+**Was er prüft, bevor er etwas ändert:** Er fragt einmal nach der Passphrase, ohne sie anzuzeigen; ohne Terminal liest er sie als erste Zeile der Standardeingabe. Er lehnt ab und ändert nichts, solange ein Update, ein Umzug oder Wechsel des Datenträgers oder eine andere Wiederherstellung nicht abgeschlossen ist; wenn die Passphrase die Datei nicht öffnet, die Datei geändert oder abgeschnitten ist oder die Konfiguration oder die Datenbank-Kopie darin nicht zu ihrer vermerkten Prüfsumme passt; wenn die Datei keine Datenbank hält (ein `current.kpr` allein); wenn ihre Daten von einem neueren Release als dem laufenden sind, oder ohne `--force` von einem unbekannten; und wenn das Ziel keinen Platz für die Datenbank mit 10 % und 512 MiB Reserve hat. Er entpackt nur auf das eigene Dateisystem des Ziels, in ein Verzeichnis, das nur root lesen kann, und löscht es wieder, wenn er ablehnt oder du abbrichst. Vom Sicherungs-Datenträger stellt er die Konfiguration aus `current.kpr` wieder her, wenn sie neuer ist als die Kopie neben der Datenbank-Kopie und die Prüfung besteht, sonst die daneben.
+
+**Eine Appliance, die schon Daten hält:** Hält die Datenbank dieser Appliance ein anderes Konto als das eingebaute Systemkonto oder eine Pflanze, lehnt der Befehl ab und nennt, was er fand; eine Datenbank, die er nicht fragen kann, gilt als eine mit Daten. `--force` überschreibt sie und behält dann das Ersetzte, bis die [Aufbewahrungsfrist](updates.md) `UPDATE_BACKUP_KEEP_DAYS` abgelaufen ist.
+
+**Was verloren geht:** Der Befehl sagt dann, was er wiederherstellt, und fragt `Continue? [y/N]`; ohne Terminal gib `yes` als Zeile nach der Passphrase. Lies die Zeile `lost`: Die Datenbank ist die der Datenbank-Kopie vor einem Update, also **wird alles, was nach dem Nehmen dieser Kopie geschrieben wurde, nicht wiederhergestellt**, etwa seitdem angelegte Pflanzen, Messwerte und Konten. Konfiguration und Secrets sind die der Kopie, die meist neuer ist. Die Wiederherstellungs-Passphrase selbst wird nicht wiederhergestellt (sie liegt auf der Systemplatte): [Setze sie danach neu](#die-wiederherstellungs-passphrase-setzen). In deiner wiederhergestellten `kamerplanter.env` sind Zeilen, die Platten der alten Appliance benannten, auskommentiert.
+
+**Das Einsetzen:** Die Dienste halten an, die Appliance setzt das Wiederhergestellte ein, behält das Ersetzte auf derselben Platte und startet die Dienste darauf. Dann entscheidet dieselbe Gesundheitsprüfung wie nach einem Update: Besteht sie, ist die Wiederherstellung **bestätigt** (`verified`) und das Ersetzte wird gelöscht (oder nach `--force` behalten, siehe oben); fällt sie durch, **kehrt die Appliance zu dem zurück, worauf sie vorher lief**, und vermerkt die Wiederherstellung als **fehlgeschlagen** (`failed`). Ein Reset oder Stromausfall an jeder Stelle setzt beim nächsten Start dort fort oder kehrt von dort zurück. Solange eine Wiederherstellung nicht abgeschlossen ist, wird kein Update geholt oder aktiviert, eine Rückkehr zu einem früheren Release abgelehnt, auch mit `--force`, und die Datenbank-Kopien werden nicht aufgeräumt.
+
+**Sie prüfen:** `disks status` zeigt eine Zeile wie
+
+```text
+  recovered onto the data disk kp-data on 2026-12-07T10:02:11Z, from the pre-update backup of 5a5a5a5a5a5a taken 2026-12-01T03:00:12Z; healthy since 2026-12-07T10:06:40Z
+```
+
+und `kamerplanter-update status` dasselbe (`dataRecovery` in `--json`). Melde dich dann mit einem Konto an, das du hattest, und öffne einen Datensatz mit einem verschlüsselten Feld: Er lässt sich nur lesen, wenn die Secrets zur Datenbank passen. Ist die Wiederherstellung fehlgeschlagen, sagt der Status warum; die Appliance läuft wie zuvor, und du kannst es erneut versuchen.
 
 ### Was du aufbewahrst, und was ohne es verloren ist
 

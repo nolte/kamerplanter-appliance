@@ -1023,6 +1023,22 @@ cmd_status() {
              formerDisks: ($former | split("\n") | map(select(test("^[0-9A-Fa-f-]{36} ")) | split(" ")
                  | {uuid: .[0], kind: .[1], moveId: .[2], since: .[3], labelPending: (.[4] == "pending")}))}')
     fi
+    # A recovery in place (E21), when one is recorded.
+    local data_recovery=null
+    if [ -f "$data_disk_recover" ]; then
+        data_recovery=$(jq -n --arg state "$(recover_field STATE)" --arg source "$(recover_field SOURCE)" \
+            --arg file "$(recover_field FILE)" --arg target "$(recover_field TARGET)" --arg backup "$(recover_field BACKUP)" \
+            --arg taken "$(recover_field TAKEN)" --arg release "$(recover_field DATA_RELEASE)" \
+            --arg config "$(recover_field CONFIG_FROM)" --arg forced "$(recover_field FORCED)" \
+            --arg requested "$(recover_field REQUESTED)" --arg placed "$(recover_field PLACED)" \
+            --arg verified "$(recover_field VERIFIED)" --arg failed "$(recover_field FAILED)" \
+            --arg reason "$(recover_field REASON)" --arg kept "$(recover_field KEPT)" --arg cleaned "$(recover_field CLEANED)" '
+            def n: if . == "" then null else . end;
+            {state: ($state | n), source: ($source | n), file: ($file | n), target: ($target | n),
+             backup: ($backup | n), backupTaken: ($taken | n), dataRelease: ($release | n), configFrom: ($config | n),
+             forced: ($forced == "1"), requested: ($requested | n), placed: ($placed | n), healthy: ($verified | n),
+             failed: ($failed | n), reason: ($reason | n), keptIn: ($kept | n), deleted: ($cleaned | n)}')
+    fi
     # The recovery passphrase (E19): whether it is set, or why its record
     # cannot be used; with one set, its copies on the backup disk (E20,
     # recovery_json), and the last export (E20a).
@@ -1048,7 +1064,7 @@ cmd_status() {
     doc=$(host | jq --arg window "$(next_window)" --arg postponed "$(postponed_until || true)" --arg risk "$risk" \
         --arg pending "$(pending)" --rawfile failed <(cat "$state/failed" 2>/dev/null || true) \
         --argjson disk "$disk" --argjson move "$move" --argjson switch "$switch" --argjson backups "$backups_json" \
-        --argjson recovery "$recovery" \
+        --argjson recovery "$recovery" --argjson recover "$data_recovery" \
         --slurpfile log <(tail -n 20 "$state/log.jsonl" 2>/dev/null || true) '
         def slot(s): .status[s].image // null | if . == null then null else
             {version, digest: .imageDigest, image: .image.image, timestamp} end;
@@ -1065,6 +1081,7 @@ cmd_status() {
           dataDiskSwitch: $switch,
           backups: $backups,
           recovery: $recovery,
+          dataRecovery: $recover,
           record: $log
         }')
     if [ "$json" = 1 ]; then
@@ -1121,6 +1138,16 @@ cmd_status() {
                elif .keptForRecovery then "; kept while a recovery passphrase is set, as the newest on the backup disk"
                elif .deleteAfter then "; deleted after \(.deleteAfter)"
                else "" end)),
+        (.dataRecovery // empty | (if .target == "system" then "the system disk" else "the data disk kp-data" end) as $onto |
+            (select(.state) | "Data recovery:  " + (
+            if .state == "requested" then "onto \($onto), requested on \(.requested); placed when kamerplanter-data-disk.service starts next"
+            elif .state == "placing" then "onto \($onto), being placed"
+            elif .state == "placed" then "onto \($onto) on \(.placed), from the pre-update backup of \(.backup[7:19]) taken \(.backupTaken); the health check is pending"
+            elif .state == "verified" then "onto \($onto) on \(.placed), from the pre-update backup of \(.backup[7:19]) taken \(.backupTaken), healthy since \(.healthy)"
+                + (if .keptIn then "; what it replaced is kept in \(.keptIn)" else "" end)
+            elif .state == "falling-back" then "unhealthy after the recovery (\(.reason)); returning to what ran before"
+            elif .state == "failed" then "onto \($onto) failed on \(.failed): \(.reason); the appliance runs on what it ran on before"
+            else .state end))),
         "Recovery:       " + (.recovery | if .problem then "the recovery record cannot be used: \(.problem)"
             elif .passphrase then "passphrase set on \(.set // "an unknown date")"
             else $notice end),
@@ -1239,6 +1266,11 @@ cmd_fetch() {
     update_lock || die "another update action is running"
     write_issue || true
     [ -z "$(pending)" ] || { echo "an update is being checked; not fetching"; return 0; }
+    # E18, E21: nothing is downloaded while a recovery is placed or checked.
+    if recover_unsettled; then
+        echo "a recovery is $(recover_field STATE) (see: /usr/libexec/kamerplanter/disks status); not fetching"
+        return 0
+    fi
     local ref transport remote booted staged
     ref=$(slot booted ref)
     transport=$(slot booted transport)
@@ -1310,6 +1342,12 @@ cmd_apply() {
         log apply refused "the data disk is being switched to another disk ($(data_disk_switch_field STATE)); updates are applied once the switch is verified or failed (see: /usr/libexec/kamerplanter/disks status)" "$booted" "$staged"
         return 1
     fi
+    # E18, E21: not while a recovery is placed or checked; its health check
+    # decides on the data it restored, not on a new release.
+    if recover_unsettled; then
+        log apply refused "a recovery is $(recover_field STATE); updates are applied once it is verified or failed (see: /usr/libexec/kamerplanter/disks status)" "$booted" "$staged"
+        return 1
+    fi
     # D5: some location of D8 must take the backup; the guard chooses it
     # again on the activating boot, when the disks may have changed.
     if ! reason=$(backup_possible); then
@@ -1368,6 +1406,9 @@ cmd_rollback() {
     # either.
     if switch_unsettled; then
         die "the data disk is being switched to another disk ($(data_disk_switch_field STATE)); return to an earlier version once the switch is verified or failed (see: /usr/libexec/kamerplanter/disks status)"
+    fi
+    if recover_unsettled; then
+        die "a recovery is $(recover_field STATE); return to an earlier version once it is verified or failed (see: /usr/libexec/kamerplanter/disks status)"
     fi
     if relabel_pending && [ "$(rollback_support "$previous" data-disk-switch)" != supported ]; then
         die "a disk a switch of the data disk left still carries the label kp-data until it is attached again (see: /usr/libexec/kamerplanter/disks status), and the previous version $(slot rollback version) ($(short "$previous")) does not know switches, or cannot be checked for them; it would find two data disks, so it is not returned to; attach that disk once, or wipe it, then try again"
@@ -1578,6 +1619,7 @@ cmd_health() {
     booted=$(slot booted digest)
     if ! { [ "${phase-}" = checking ] && [ "$booted" = "$to" ]; }; then
         check_move || return 0
+        check_recover || return 0
         mark_when_healthy
         return 0
     fi
@@ -1688,6 +1730,30 @@ check_move() {
     return 1
 }
 
+# check_recover: after a recovery was placed (spec/distribution-requirements/
+# E21), the health check of the services on what it restored, the same check
+# and time budget as for an update. Healthy: the disk service records it as
+# verified. Not healthy: the disk service puts back what ran before (a
+# restart of kamerplanter-data-disk.service), unless the data disk it was
+# placed on no longer answers, which is no failed start (E12). Fails when
+# the services are being returned or stopped. A recovery is refused while an
+# update is undecided, so the two are never checked on one boot.
+check_recover() {
+    [ "$(recover_field STATE)" = placed ] || return 0
+    if [ "$(recover_field TARGET)" = data ]; then data_disk_placed || return 0; fi
+    if healthy_now; then
+        "$disks_tool" recover healthy ||
+            log health error "the recovery could not be recorded as healthy; it is checked again at the next boot"
+        return 0
+    fi
+    if [ "$(recover_field TARGET)" = data ] && ! data_disk_present; then
+        "$disks_tool" recover missing "$health_problem" || true
+    else
+        "$disks_tool" recover unhealthy "$health_problem" || true
+    fi
+    return 1
+}
+
 # mark_when_healthy: raises the marker of the data disk once the services of
 # a release that would raise it are healthy, by the same health check as an
 # update. Not on a disk this release is refused on: its services stay
@@ -1752,6 +1818,11 @@ cleanup() {
     # relies on a backup that is being deleted; fetch takes it before.
     if ! update_lock; then
         echo "another update action is running; the backups are cleaned up at the next run" >&2
+        return 0
+    fi
+    # E18, E21: nothing is deleted while a recovery is placed or checked.
+    if recover_unsettled; then
+        echo "a recovery is $(recover_field STATE); the backups are cleaned up once it is verified or failed" >&2
         return 0
     fi
     keep=$(keep_period)
@@ -1819,7 +1890,10 @@ cleanup() {
     if recovery_ready && [ "$(location_state backup-disk)" = ok ] && [ -z "$(recovery_dir_problem)" ] && [ -d "$(recovery_dir)" ]; then
         recovery_orphans
     fi
-    if [ "$(data_disk_move_field STATE)" = verified ]; then
+    # The disk service deletes the system disk's copy of moved data, and what
+    # a verified recovery replaced (E21).
+    if [ "$(data_disk_move_field STATE)" = verified ] ||
+        { [ "$(recover_field STATE)" = verified ] && [ -z "$(recover_field CLEANED)" ]; }; then
         "$disks_tool" cleanup "$keep" ||
             log cleanup error "the copy on the system disk of the data moved onto the data disk kp-data could not be deleted; it is tried again at the next run (see /var/lib/kamerplanter/disks/log.jsonl)"
     fi

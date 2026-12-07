@@ -33,11 +33,19 @@
 #   disks recovery verify FILE | disks recovery verify -
 #                        check a copy or an export with the passphrase, end
 #                        to end, changing nothing (see Recovery)
+#   disks recover --from-backup [--backup D] | --from-export FILE|- [--force]
+#                        as root: restore the configuration, the secrets, the
+#                        pins and the database of a pre-update backup from
+#                        the backup disk or an export onto this appliance,
+#                        checked before anything is placed, with the health
+#                        check of an update; --force overwrites user data of
+#                        its own, which it keeps (see Recovering)
 #
 # Run by the update tool (/usr/bin/kamerplanter-update), not by the user:
 #   disks move healthy | unhealthy REASON | missing REASON
-#                        the result of the health check after a move or a
-#                        switch of the data disk
+#   disks recover healthy | unhealthy REASON | missing REASON
+#                        the result of the health check after a move, a
+#                        switch of the data disk, or a recovery
 #   disks cleanup DAYS   deletes the system disk's copy of moved data, DAYS
 #                        days after the services passed that check
 # Run by kamerplanter-config.service after the configuration check:
@@ -130,7 +138,11 @@
 #   recovery.env  the recovery passphrase is set: the public key and the
 #               private key wrapped with the passphrase, and what the copy
 #               current.kpr on the backup disk holds (see Recovery)
-#   log.jsonl   one JSON object per set-up, and per step of a move or switch
+#   recover.env  a recovery in place (see Recovering): its state, source,
+#               target, the backup it restores and where what it replaced is
+#               kept (data_disk_recover in /usr/lib/kamerplanter/env.sh)
+#   log.jsonl   one JSON object per set-up, and per step of a move, switch
+#               or recovery
 #
 # Every boot. A disk that is set up is found by its label and accepted only
 # under the recorded UUID; it is checked (e2fsck -p) and mounted nosuid,
@@ -366,6 +378,56 @@
 # it says what the file holds. With FILE "-" the file comes on standard
 # input, and the passphrase is asked for on the terminal (/dev/tty); without
 # a terminal that is refused, and the file is to be named instead.
+#
+# Recovering (E21, R5-R8 of project/requirements/data-disk-recovery.md).
+# `disks recover --from-backup [--backup D]` restores, onto the appliance as
+# it runs (the data disk in place, else the system disk), the database of the
+# pre-update backup D on the backup disk (by default the newest whose copy
+# recovery/D.kpr and directory update-backup/D are there) and the
+# configuration, the secrets and the pins of the newest current.kpr of the
+# same installation under the same key, or else those of D.kpr; `disks
+# recover --from-export FILE` all of it from an export (FILE "-": on
+# standard input, the passphrase and the answer then from the terminal).
+# What was written after that backup is not in it (R5). Every check runs
+# before anything changes (recover_refusal): no update undecided, no move,
+# switch or recovery unsettled, the data disk in place or none set up (a
+# data disk set up and not in place is not recovered onto by this release);
+# the file's header, the passphrase asked for once (on the terminal, or as
+# the first line of standard input), which opens the key wrapped in it, the
+# manifest confirming the header, the KIND (a copy without a database is
+# refused: secrets without their database lock a fresh one out), the release
+# of the data not newer than the running one (R8; not known: only with
+# --force), the room, and, without --force, an appliance without user data
+# of its own (A3: no account but the system account and no plant, asked of
+# the running database by recover_fresh_query; a database that cannot be
+# asked counts as holding some). Then it stages the copy on the target's
+# file system (recover_dirs) and checks it against the checksums of its
+# manifest (CONFIG_SHA256; the backup's SHA256_FULL, or SHA256 for a backup
+# of an earlier release); a mismatch deletes the stage and changes nothing.
+# It states what happens and asks (without a terminal, the line after the
+# passphrase must be yes), records recover.env (data_disk_recover in
+# /usr/lib/kamerplanter/env.sh) and restarts this unit, which places it with
+# the services stopped:
+#
+#   requested -> placing   what is in each location is kept in
+#                          recover_before (renamed on the same file system;
+#                          /etc/kamerplanter on the system disk is copied),
+#                          the staged copy moved in and labelled; on the
+#                          system disk /etc/kamerplanter is written into every
+#                          other deployment, so a rollback runs on the secrets
+#                          restored (as a switch onto the system disk does)
+#   placing -> placed      the commit; the stage is gone, the health check of
+#                          an update runs (kamerplanter-update health)
+#   placed -> verified     healthy: what it replaced is deleted, or kept for
+#                          UPDATE_BACKUP_KEEP_DAYS after --force (disks cleanup)
+#   placed -> falling-back unhealthy, or placing failed: the unit restarts
+#   falling-back -> failed and puts back what it kept; the appliance runs on
+#                          what it ran on before (R6)
+#
+# Every step finds where a reset left it: the plan of the placing is written
+# once before anything moves (recover_plan), and each rename is atomic. While
+# the recovery is unsettled the update tool neither fetches, applies, returns
+# to a release nor cleans up (E18), and no switch starts.
 set -euo pipefail
 umask 077
 
@@ -3714,10 +3776,12 @@ switch_system_clear() {
     log_event switch-system-cleared "the copy on the system disk of the failed switch is deleted: the paths of the data, the pre-update backups taken along, and /etc/kamerplanter of the other deployments"
 }
 
-# switch_deploy_etc write|clear: /etc/kamerplanter of every installed
+# switch_deploy_etc write|clear [EVENT]: /etc/kamerplanter of every installed
 # deployment but the booted one written from /etc/kamerplanter (write), or
 # emptied (clear), in a mount namespace of its own (cmd_deploy_etc), where
-# /sysroot is writable. Sets why and fails when that fails.
+# /sysroot is writable; logged as EVENT-deployments-write|clear (by default
+# switch; a recovery onto the system disk passes recover). Sets why and fails
+# when that fails.
 switch_deploy_etc() {
     local out rc=0
     out=$(unshare --mount --propagation private -- "$self" deploy-etc "$1" 2>&1) || rc=$?
@@ -3725,7 +3789,7 @@ switch_deploy_etc() {
         why="/etc/kamerplanter of the other deployments could not be $(if [ "$1" = write ]; then echo written; else echo deleted; fi): ${out##*$'\n'}"
         return 1
     fi
-    log_event "switch-deployments-$1" "${out//$'\n'/, }"
+    log_event "${2:-switch}-deployments-$1" "${out//$'\n'/, }"
 }
 
 # switch_checked EVENT REASON: the result of the health check after a switch
@@ -3904,6 +3968,8 @@ cmd_switch() {
     why=$(switch_refusal "$target" "$pending_status" "$(move_get STATE)" "$(switch_get STATE)" "$data" \
         "${from_enc:-none}" "$keyed" "$unencrypted")
     [ -z "$why" ] || switch_refuse "$why"
+    # E21: not while a recovery is placed or checked.
+    if recover_unsettled; then switch_refuse "a recovery is $(recover_get STATE) (see: disks status); switch the data disk once it is verified or failed"; fi
     why=$(owner_problem "$naming_file" "the naming file")
     [ -z "$why" ] || switch_refuse "$why"
     # The disk named, or the system disk: no disk to look at, its room that
@@ -4165,7 +4231,10 @@ cmd_cleanup() {
     # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
     . /usr/lib/kamerplanter/env.sh
     days=$(keep_days "$days")
-    [ "$(move_get STATE)" = verified ] || return 0
+    # E21: what a recovery replaced, kept after --force.
+    local recover_rc=0
+    recover_cleanup "$days" || recover_rc=1
+    [ "$(move_get STATE)" = verified ] || return "$recover_rc"
     verified=$(move_get VERIFIED)
     epoch=$(date -d "$verified" +%s 2>/dev/null) || epoch=
     if ! cleanup_due "$epoch" "$days" "$(date +%s)"; then
@@ -4397,6 +4466,9 @@ cmd_start() {
     fi
     # E11: the services failed the health check after a move.
     if [ "$role" = data ] && [ "$(move_get STATE)" = falling-back ]; then fall_back; fi
+    # E21: a recovery onto the system disk is placed, or returns, before
+    # anything of a data disk.
+    if [ "$role" = data ]; then recover_run system; fi
     # R8: move-targets lists only the disk of a move that is not over.
     if [ "$role" = data ]; then prune_targets; fi
     # After a return to the system copy, whose user file names disks again.
@@ -4463,6 +4535,9 @@ cmd_start() {
             undo
             die "the move onto the $label disk is recorded as copying still; its locations are not bound"
         fi
+        # E21: a recovery onto the data disk is placed, or returns, with the
+        # disk mounted and nothing bound.
+        recover_run data
         place
         refresh_window
         if [ "$(move_get STATE)" = moved ] || [ "$(switch_get STATE)" = moved ]; then request_check; fi
@@ -4564,6 +4639,7 @@ cmd_status() {
     # E19: whether the recovery passphrase is set (R2); E20: its copies.
     echo "recovery: $(recovery_status)"
     recovery_details
+    recover_status
 }
 
 # recovery_details: for disks status, while a recovery passphrase is set,
@@ -5349,7 +5425,878 @@ cmd_recovery() {
     echo "the recovery passphrase is set; it is not stored on the appliance: keep it safe, off the appliance, since nothing encrypted to its key can be opened without it"
 }
 
-usage() { sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+# ---------------------------------------------------------------------------
+# A recovery in place (E21; "Recovering" above).
+
+# The fields of recover.env, in the order they are written.
+recover_fields=(STATE ID SOURCE FILE TARGET BACKUP TAKEN DATA_RELEASE CONFIG_FROM FORCED
+    REQUESTED STARTED PLACED VERIFIED FAILED REASON KEPT CLEANED)
+# Where a recovery onto the system disk stages what it restores and keeps
+# what it replaces: on /var, beside the pins and the volumes.
+recover_system_dir=/var/lib/kamerplanter/recovery
+# A3 of project/requirements/data-disk-recovery.md (B6 of the plan of #232):
+# the appliance holds no user data of its own while its database holds no
+# account but the system account of the light mode (system-user) and no
+# plant. Pinned by tests/unit/recover.sh: it follows the backend's schema
+# (the collections users and plant_instances), and a schema that no longer
+# has them makes the query fail, which counts as user data present.
+recover_aql='RETURN [LENGTH(FOR u IN users FILTER u._key != "system-user" LIMIT 1 RETURN 1), LENGTH(FOR p IN plant_instances LIMIT 1 RETURN 1)]'
+
+recover_get() { recover_field "$1"; }
+
+# recover_write [--new] KEY=VALUE...: replaces recover.env durably with its
+# fields changed as given (as switch_write does for switch.env); --new starts
+# from an empty record.
+recover_write() {
+    local -A m=()
+    local f arg
+    if [ "${1-}" = --new ]; then
+        shift
+    else
+        for f in "${recover_fields[@]}"; do m[$f]=$(recover_get "$f"); done
+    fi
+    for arg in "$@"; do m[${arg%%=*}]=$(shown "${arg#*=}"); done
+    install -d -m 0700 "$records" || return 1
+    {
+        echo "# A recovery in place (disks recover), kept by"
+        echo "# /usr/libexec/kamerplanter/disks; see its comments."
+        for f in "${recover_fields[@]}"; do
+            if [ -n "${m[$f]-}" ]; then echo "$f=${m[$f]}"; fi
+        done
+    } | replace "$data_disk_recover" || {
+        echo "the record of the recovery $data_disk_recover could not be written (a directory in its place, or a failed write)" >&2
+        return 1
+    }
+}
+
+# recover_transition STATE EVENT: the state of recover.env after EVENT, from
+# STATE ("none" without a record); prints nothing when EVENT cannot happen in
+# STATE (see "Recovering" above). Events: request (disks recover, after all
+# its checks), start (the unit places the staged copy; also over a placing
+# that a reset cut short), abandon (it cannot be placed: before anything is
+# moved it fails at once, once something is it returns), committed (all of it
+# placed), healthy, unhealthy, missing (the data disk does not answer: no
+# failed start, E12), returned (what ran before is back).
+recover_transition() {
+    case $1/$2 in
+        none/request | verified/request | failed/request) echo requested ;;
+        requested/start | placing/start) echo placing ;;
+        requested/abandon | falling-back/returned) echo failed ;;
+        placing/committed | placed/missing) echo placed ;;
+        placing/abandon | placed/unhealthy) echo falling-back ;;
+        placed/healthy) echo verified ;;
+    esac
+}
+
+# recover_advance EVENT KEY=VALUE...: the recovery record after EVENT
+# (recover_transition), with the fields given; fails when EVENT cannot happen
+# in the state recorded.
+recover_advance() {
+    local state next
+    state=$(recover_get STATE)
+    next=$(recover_transition "${state:-none}" "$1")
+    if [ -z "$next" ]; then
+        echo "the recovery cannot go from ${state:-none} on $1" >&2
+        return 1
+    fi
+    shift
+    recover_write STATE="$next" "$@"
+}
+
+# recover_refusal PENDING MOVE SWITCH RECOVER DATA [SOURCE HEADER UNWRAPPED
+# MANIFEST KIND DATABASE DATA_RELEASE RUNNING FRESH ROOM NEED FORCE]: why
+# `disks recover` is refused (R5-R8 of project/requirements/data-disk-
+# recovery.md); empty when it may go on. Pure. A field left empty is not
+# known yet and not checked, so the command asks it at every step with what
+# it knows by then, and never asks for the passphrase on an appliance it
+# refuses anyway. PENDING is the status of pending_record (1: no update
+# undecided); MOVE, SWITCH and RECOVER the states of move.env, switch.env
+# and recover.env; DATA ok (the data disk in place), not-set-up, named (named
+# but not set up yet), missing or foreign; SOURCE backup or export (the KIND
+# the file must have); HEADER why its header is not taken; UNWRAPPED 1 when
+# the passphrase opened the key in it, 0 when not; MANIFEST why its manifest
+# does not confirm the header; KIND the KIND it has; DATABASE 1 when a
+# pre-update backup comes with it, 0 when none; DATA_RELEASE that of its
+# data, RUNNING the running release (R8); FRESH what fresh_verdict found;
+# ROOM and NEED the bytes free on the target and those the copy needs; FORCE
+# 1 with --force.
+recover_refusal() {
+    local pending=$1 move=${2:-none} switch=${3:-none} recover=${4:-none} data=$5 source=${6-} header=${7-}
+    local unwrapped=${8-} manifest=${9-} kind=${10-} database=${11-} release=${12-} running=${13-} fresh=${14-}
+    local room=${15-} need=${16-} force=${17:-0}
+    if [ "$pending" != 1 ]; then
+        echo "an update is not decided yet (see: kamerplanter-update status); recover once it is decided"
+        return
+    fi
+    case $move in
+        none | verified | cleaned) ;;
+        *) echo "the move from the system disk onto the data disk is $move, not verified yet (see: disks status)"; return ;;
+    esac
+    case $switch in
+        requested | copying | moved | falling-back) echo "a switch of the data disk is $switch (see: disks status)"; return ;;
+    esac
+    case $recover in
+        requested | placing | placed | falling-back) echo "a recovery is $recover already (see: disks status)"; return ;;
+    esac
+    case $data in
+        ok | not-set-up) ;;
+        named) echo "a data disk is named but not set up yet; let it be set up first (systemctl restart kamerplanter-data-disk.service kamerplanter.target), then recover onto it"; return ;;
+        missing) echo "the data disk is set up but not in place (see: systemctl status kamerplanter-data-disk.service); this release recovers onto the appliance as it runs, onto the system disk or the data disk in place"; return ;;
+        *) echo "the data disk is mounted under another identity than the one it was set up with"; return ;;
+    esac
+    if [ -n "$header" ]; then echo "the recovery file is not taken: $header"; return; fi
+    if [ "$unwrapped" = 0 ]; then echo "the passphrase does not open the key wrapped in the recovery file"; return; fi
+    if [ -n "$manifest" ]; then echo "the recovery file does not hold what its header says: $manifest"; return; fi
+    if [ -n "$kind" ] && [ -n "$source" ] && [ "$kind" != "$source" ]; then
+        case $kind in
+            copy) echo "the recovery file is a copy of the configuration only, without a database: secrets restored without their database lock a fresh one out" ;;
+            *) echo "the recovery file is of KIND $kind, not $source" ;;
+        esac
+        return
+    fi
+    if [ "$database" = 0 ]; then
+        echo "no pre-update backup comes with the recovery file: secrets restored without their database lock a fresh one out"
+        return
+    fi
+    if [ -n "$release" ]; then
+        if ! release_version "$release" >/dev/null; then
+            if [ "$force" != 1 ]; then
+                echo "the release of its data is not known ($release); recover with --force only when it is not newer than the running ${running:-unversioned build}"
+                return
+            fi
+        elif marker_refuses "$release" "$running"; then
+            echo "its data is of release $release, newer than the running ${running:-unversioned build}, which may not read it (R8); update the appliance to $release or later first"
+            return
+        fi
+    fi
+    if [ -n "$fresh" ] && [ "$fresh" != fresh ] && [ "$force" != 1 ]; then
+        echo "this appliance holds user data of its own: ${fresh#data }; recover with --force to overwrite it, which keeps what it replaces"
+        return
+    fi
+    if [ -n "$room" ] && [ -n "$need" ] && [ "$room" -lt "$need" ]; then
+        echo "the target has room for about $room bytes, $need are needed (the database, 10 % and 512 MiB)"
+    fi
+}
+
+# fresh_verdict STATUS OUTPUT: whether the appliance holds no user data of
+# its own (A3), from the exit STATUS and the OUTPUT of recover_fresh_query:
+# "fresh" when the database answered [0,0], else "data REASON". Anything but
+# that answer counts as user data present: a query that failed (the services
+# not running, a collection missing), and output that is not two whole
+# numbers. Pure.
+fresh_verdict() {
+    local line
+    line=$(sed -n 's/\r$//; /^KP-A3 /p' <<<"$2" | tail -n1)
+    if [ "$1" != 0 ]; then
+        echo "data the database could not be asked whether it holds an account or a plant (the services must run)"
+    elif ! [[ $line =~ ^KP-A3\ \[([0-9]+),([0-9]+)\]$ ]]; then
+        echo "data the database gave no answer this release can read about accounts and plants"
+    elif [ "${BASH_REMATCH[1]}" != 0 ]; then
+        echo "data its database holds an account other than the system account"
+    elif [ "${BASH_REMATCH[2]}" != 0 ]; then
+        echo "data its database holds a plant"
+    else
+        echo fresh
+    fi
+}
+
+# recover_fresh_query: asks the running database recover_aql (A3), in the
+# container arangodb, with arangosh, which prints "KP-A3 [ACCOUNTS,PLANTS]".
+# The root password never reaches a command line, a file or the
+# environment of a command started here: it is the container's own
+# ARANGO_ROOT_PASSWORD (EnvironmentFile of kamerplanter-arangodb.container),
+# which the shell in the container hands to arangosh's password prompt on its
+# standard input, by printf, a builtin of that shell. The command line holds
+# only the literal name of that variable and the query. Fails when the
+# container does not run or the query does not answer within 120 seconds.
+recover_fresh_query() {
+    local js script
+    js="print(\"KP-A3 \" + JSON.stringify(db._query('$recover_aql').toArray()[0]))"
+    # shellcheck disable=SC2016 # expanded by the shell in the container
+    script='printf "%s\n" "$ARANGO_ROOT_PASSWORD" | exec arangosh --server.database kamerplanter --server.username root --console.colors false --quiet true --javascript.execute-string "$1"'
+    timeout 120 podman --storage-opt=additionalimagestore=/usr/lib/bootc/storage exec arangodb sh -c "$script" sh "$js" </dev/null 2>&1
+}
+
+# recover_running_release: the release that runs, as bootc names the booted
+# image's version; empty when it cannot be read.
+recover_running_release() {
+    bootc status --format json 2>/dev/null | jq -r '.status.booted.image.version // ""' 2>/dev/null || true
+}
+
+# recover_dirs TARGET ID: sets recover_stage, where the recovery ID stages
+# what it restores, and recover_before, where it keeps what it replaces: on
+# the file system of TARGET (system: recover_system_dir on /var; data: the
+# top of the data disk, a name earlier releases ignore), so that the
+# locations go there and back by a rename.
+recover_dirs() {
+    case $1 in
+        system) recover_stage=$recover_system_dir/stage-$2 recover_before=$recover_system_dir/before-$2 ;;
+        data) recover_stage=$mnt/recovery-stage-$2 recover_before=$mnt/recovery-before-$2 ;;
+        *) return 1 ;;
+    esac
+}
+
+# recover_ends DIR PATH TARGET: "STAGED PLACE SAVED" for the location "DIR
+# PATH" of data_disk_places: where it lies staged (etc and pinned below
+# config/, a volume below backup/), where it is placed on TARGET, and where
+# what is there is kept (recover_dirs set first).
+recover_ends() {
+    local staged place
+    case $1 in
+        etc) staged=$recover_stage/config/kamerplanter ;;
+        pinned) staged=$recover_stage/config/pinned ;;
+        volumes/*) staged=$recover_stage/backup/${1#volumes/} ;;
+        *) return 1 ;;
+    esac
+    if [ "$3" = system ]; then place=$2; else place=$mnt/$1; fi
+    printf '%s %s %s\n' "$staged" "$place" "$recover_before/$1"
+}
+
+# same_mount A B: whether the existing directories A and B lie on one mount,
+# so that a rename between them does not copy.
+same_mount() {
+    [ "$(stat -c '%m %d' -- "$1" 2>/dev/null)" = "$(stat -c '%m %d' -- "$2" 2>/dev/null)" ]
+}
+
+# recover_plan TARGET: the plan of the placing, written once into
+# recover_before/.plan before anything is moved, so that a placing cut short
+# goes on, and a return undoes, by the same plan: one line "DIR KIND MODE"
+# per location that is staged; KIND saved (something is there, which is
+# kept) or new (nothing is there); MODE rename (the location, the stage and
+# recover_before share a mount) or copy (/etc/kamerplanter on the system
+# disk: its content is copied, the directory stays). A location not staged
+# (a volume the backup does not hold) is left as it is.
+recover_plan() {
+    local place dir path ends staged at kind mode
+    for place in "${data_disk_places[@]}"; do
+        read -r dir path <<<"$place"
+        ends=$(recover_ends "$dir" "$path" "$1") || return 1
+        read -r staged at _ <<<"$ends"
+        [ -e "$staged" ] || continue
+        kind=new
+        if [ -e "$at" ] || [ -L "$at" ]; then kind=saved; fi
+        mode=copy
+        if same_mount "$(dirname -- "$at")" "$recover_before"; then mode=rename; fi
+        echo "$dir $kind $mode"
+    done
+}
+
+# recover_place TARGET: STATE placing (recover_run), with the services
+# stopped and nothing bound: keeps what is in each location of the plan in
+# recover_before (renamed, or copied for /etc/kamerplanter on the system
+# disk), moves the staged copy in, labels it, on the system disk writes
+# /etc/kamerplanter into every other deployment (a rollback runs on the
+# secrets restored), deletes the stage and commits. Each step finds where a
+# reset left it. Sets why and fails when a step fails.
+recover_place() {
+    local target=$1 plan dir kind mode path ends staged at saved
+    plan=$recover_before/.plan
+    if [ ! -f "$plan" ]; then
+        [ -d "$recover_stage" ] || { why="the staged copy $recover_stage is gone"; return 1; }
+        install -d -m 0700 "$recover_before" || { why="$recover_before could not be created"; return 1; }
+        recover_plan "$target" | replace "$plan" || { why="the plan of the placing could not be written"; return 1; }
+    fi
+    while read -r dir kind mode; do
+        [ "$kind" = saved ] || continue
+        path=$(recover_path "$dir") || { why="the plan names $dir"; return 1; }
+        ends=$(recover_ends "$dir" "$path" "$target") || { why="the plan names $dir"; return 1; }
+        read -r _ at saved <<<"$ends"
+        [ ! -e "$saved" ] || continue
+        install -d -m 0700 "$(dirname -- "$saved")" || { why="$saved could not be created"; return 1; }
+        if [ "$mode" = rename ]; then
+            [ ! -e "$at" ] || mv -fT -- "$at" "$saved" || { why="$at could not be kept in $saved"; return 1; }
+        else
+            { rm -rf -- "$saved.part" && cp -a -- "$at" "$saved.part" && sync -f "$recover_before" &&
+                mv -fT -- "$saved.part" "$saved"; } || { why="$at could not be kept in $saved"; return 1; }
+        fi
+    done <"$plan"
+    while read -r dir kind mode; do
+        path=$(recover_path "$dir") || { why="the plan names $dir"; return 1; }
+        ends=$(recover_ends "$dir" "$path" "$target") || { why="the plan names $dir"; return 1; }
+        read -r staged at _ <<<"$ends"
+        [ -e "$staged" ] || continue
+        if [ "$mode" = rename ]; then
+            if [ -e "$at" ]; then why="$at is there again before the copy is placed"; return 1; fi
+            mv -fT -- "$staged" "$at" || { why="$staged could not be placed as $at"; return 1; }
+        else
+            { install -d -m 0700 "$at" && empty_dir "$at" && cp -a -- "$staged/." "$at/"; } ||
+                { why="$staged could not be copied into $at"; return 1; }
+        fi
+    done <"$plan"
+    sync
+    if [ "$target" = system ]; then
+        system_places_label || return 1
+        switch_deploy_etc write recover || return 1
+    fi
+    rm -rf -- "$recover_stage" || { why="$recover_stage could not be deleted"; return 1; }
+    sync
+}
+
+# recover_path DIR: the path of the location DIR of data_disk_places.
+recover_path() {
+    local place dir path
+    for place in "${data_disk_places[@]}"; do
+        read -r dir path <<<"$place"
+        if [ "$dir" = "$1" ]; then printf '%s' "$path"; return 0; fi
+    done
+    return 1
+}
+
+# recover_return TARGET: STATE falling-back (recover_run): puts back what
+# the plan kept (a location new to it is emptied away), labels it, on the
+# system disk writes /etc/kamerplanter into the other deployments again, and
+# deletes the stage and recover_before: the appliance runs on what it ran on
+# before (R6). Each step finds where a reset left it. Ends the unit when
+# something cannot be put back: the services must not start on a mix.
+recover_return() {
+    local target=$1 plan=$recover_before/.plan dir kind mode path ends at saved
+    if [ -f "$plan" ]; then
+        while read -r dir kind mode; do
+            path=$(recover_path "$dir") || continue
+            ends=$(recover_ends "$dir" "$path" "$target") || continue
+            read -r _ at saved <<<"$ends"
+            case $kind/$mode in
+                saved/rename)
+                    if [ -e "$saved" ]; then
+                        { rm -rf -- "$at" && mv -fT -- "$saved" "$at"; } || die "$at could not be put back from $saved after the failed recovery"
+                    fi
+                    ;;
+                saved/copy)
+                    if [ -e "$saved" ]; then
+                        { install -d -m 0700 "$at" && empty_dir "$at" && cp -a -- "$saved/." "$at/"; } ||
+                            die "$at could not be put back from $saved after the failed recovery"
+                    fi
+                    ;;
+                new/rename) rm -rf -- "$at" || die "$at could not be deleted after the failed recovery" ;;
+                new/copy) if [ -d "$at" ]; then empty_dir "$at" || die "$at could not be emptied after the failed recovery"; fi ;;
+            esac
+        done <"$plan"
+        sync
+        if [ "$target" = system ]; then
+            system_places_label || die "the locations put back could not be labelled: $why"
+            switch_deploy_etc write recover || echo "$why" >&2
+        fi
+    fi
+    rm -rf -- "$recover_stage" "$recover_before" || die "$recover_stage or $recover_before could not be deleted after the failed recovery"
+    sync
+}
+
+# recover_run TARGET: in cmd_start, for a recovery onto TARGET (system: early,
+# before anything of a data disk; data: with the disk mounted, before it is
+# placed). requested: placing begins; placing: the staged copy is placed and
+# committed, or, when that fails, the recovery returns; falling-back: what
+# ran before is put back, and the recovery failed. Nothing in another state.
+recover_run() {
+    local target=$1 state
+    [ "$(recover_get TARGET)" = "$target" ] || return 0
+    recover_dirs "$target" "$(recover_get ID)" || return 0
+    state=$(recover_get STATE)
+    case $state in
+        requested | placing | falling-back) ;;
+        *) return 0 ;;
+    esac
+    if [ "$state" != falling-back ] && [ "$target" = system ] && [ -e "$record" ]; then
+        recover_abandon "a data disk is set up since the recovery was requested, whose binds would hide what is placed"
+        state=$(recover_get STATE)
+    fi
+    if [ "$state" = requested ]; then
+        if [ ! -d "$recover_stage" ]; then
+            recover_abandon "the staged copy $recover_stage is gone"
+            return 0
+        fi
+        recover_advance start STARTED="$(now)" || die "the recovery record $data_disk_recover could not be written"
+        state=placing
+    fi
+    if [ "$state" = placing ]; then
+        why=
+        if recover_place "$target"; then
+            recover_advance committed PLACED="$(now)" || die "the recovery record $data_disk_recover could not be written"
+            log_event recover-placed "the configuration, the secrets, the pins and the database of the pre-update backup of $(recover_get BACKUP | cut -c8-19) are in place on $(recover_where "$target"); what they replaced is kept in $recover_before until the services passed the health check"
+            request_check
+            return 0
+        fi
+        recover_abandon "$why"
+        state=$(recover_get STATE)
+    fi
+    if [ "$state" = falling-back ]; then
+        recover_return "$target"
+        recover_advance returned FAILED="$(now)" || die "the recovery record $data_disk_recover could not be written"
+        log_event recover-failed "returned to what ran before the recovery: $(recover_get REASON)"
+    fi
+}
+
+# recover_abandon REASON: the recovery cannot be placed. Requested still,
+# nothing was moved: it failed, and the stage goes. Placing: it returns
+# (falling-back, recover_return).
+recover_abandon() {
+    if [ "$(recover_get STATE)" = requested ]; then
+        rm -rf -- "$recover_stage" || true
+        recover_advance abandon FAILED="$(now)" REASON="$1" || die "the recovery record $data_disk_recover could not be written"
+        log_event recover-failed "$1; nothing was changed"
+    else
+        recover_advance abandon REASON="$1" || die "the recovery record $data_disk_recover could not be written"
+        log_event recover-abandoned "the recovery could not be placed: $1; returning to what ran before"
+    fi
+}
+
+recover_where() {
+    case $1 in
+        system) printf 'the system disk' ;;
+        *) printf 'the data disk kp-data' ;;
+    esac
+}
+
+# recover_checked EVENT REASON: the result of the health check after a
+# recovery (kamerplanter-update health). healthy: verified; what it replaced
+# is deleted, or kept for UPDATE_BACKUP_KEEP_DAYS after a recovery with
+# --force (disks cleanup). unhealthy: back to what ran before, by a restart of
+# the unit (recover_return). missing: the data disk does not answer, which is
+# no failed start; the services stay stopped until it is back.
+recover_checked() {
+    role_vars data
+    exec 9>"$lock"
+    flock 9
+    # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
+    . /usr/lib/kamerplanter/env.sh
+    label=recovery
+    local event=${1-} reason=${2:-no reason given}
+    if [ "$(recover_get STATE)" != placed ]; then
+        echo "no recovery awaits its health check"
+        return 0
+    fi
+    recover_dirs "$(recover_get TARGET)" "$(recover_get ID)" || { echo "the recovery record names no target" >&2; return 1; }
+    case $event in
+        healthy)
+            if [ "$(recover_get FORCED)" = 1 ]; then
+                recover_advance healthy VERIFIED="$(now)" KEPT="$recover_before"
+                log_event recover-healthy "the services passed the health check after the recovery; what it replaced is kept in $recover_before until UPDATE_BACKUP_KEEP_DAYS have passed"
+            else
+                recover_advance healthy VERIFIED="$(now)"
+                if rm -rf -- "$recover_before"; then recover_write CLEANED="$(now)" || true; fi
+                log_event recover-healthy "the services passed the health check after the recovery; what it replaced, on an appliance without user data of its own, is deleted"
+            fi
+            ;;
+        unhealthy)
+            recover_advance unhealthy REASON="$reason"
+            log_event recover-unhealthy "the services failed the health check after the recovery: $reason; returning to what ran before"
+            restart_unit
+            ;;
+        missing)
+            log_event recover-disk-missing "the data disk stopped answering before the services passed the health check after the recovery ($reason); that is no failed start: the services stay stopped until it is back"
+            restart_unit
+            ;;
+        *) usage ;;
+    esac
+}
+
+# recover_cleanup DAYS: for disks cleanup: what a verified recovery replaced,
+# once DAYS days passed after it was verified (--force), or at once (a delete
+# a reset cut short). The data disk must be in place for a recovery onto it.
+recover_cleanup() {
+    local days=$1 epoch
+    [ "$(recover_get STATE)" = verified ] && [ -z "$(recover_get CLEANED)" ] || return 0
+    recover_dirs "$(recover_get TARGET)" "$(recover_get ID)" || return 0
+    if [ "$(recover_get TARGET)" = data ] && { ! data_disk_placed || ! data_disk_present; }; then return 0; fi
+    if [ "$(recover_get FORCED)" = 1 ]; then
+        epoch=$(date -d "$(recover_get VERIFIED)" +%s 2>/dev/null) || epoch=
+        if ! cleanup_due "$epoch" "$days" "$(date +%s)"; then
+            echo "what the recovery replaced is kept in $recover_before until ${epoch:+$(date -u -d "@$((epoch + days * 86400))" +%FT%TZ)}"
+            return 0
+        fi
+    fi
+    if ! rm -rf -- "$recover_before"; then
+        log_event recover-cleanup-error "$recover_before could not be deleted completely; tried again at the next run"
+        return 1
+    fi
+    recover_write CLEANED="$(now)" KEPT= || return 1
+    log_event recover-cleaned "deleted $recover_before, what the recovery replaced"
+}
+
+# recover_status: the lines of `disks status` about a recovery.
+recover_status() {
+    local state where kept
+    state=$(recover_get STATE)
+    [ -n "$state" ] || return 0
+    where=$(recover_where "$(recover_get TARGET)")
+    kept=$(recover_get KEPT)
+    case $state in
+        requested) echo "  recovery onto $where: requested on $(recover_get REQUESTED); it is placed when kamerplanter-data-disk.service starts next" ;;
+        placing) echo "  recovery onto $where: being placed since $(recover_get STARTED)" ;;
+        placed) echo "  recovered onto $where on $(recover_get PLACED), from the pre-update backup of $(recover_get BACKUP | cut -c8-19) taken $(recover_get TAKEN); the health check is pending, what it replaced is kept" ;;
+        verified)
+            echo "  recovered onto $where on $(recover_get PLACED), from the pre-update backup of $(recover_get BACKUP | cut -c8-19) taken $(recover_get TAKEN); healthy since $(recover_get VERIFIED)"
+            if [ -n "$kept" ]; then echo "  what the recovery replaced is kept in $kept until UPDATE_BACKUP_KEEP_DAYS have passed"; fi
+            ;;
+        falling-back) echo "  the services failed the health check after the recovery ($(recover_get REASON)); returning to what ran before" ;;
+        failed) echo "  a recovery onto $where failed on $(recover_get FAILED): $(recover_get REASON); the appliance runs on what it ran on before" ;;
+    esac
+}
+
+# recover_unpack IDENTITY FILE FROM DIR KIND: decrypts the age stream of the
+# recovery file FILE ("-": standard input, past its header) from byte FROM
+# with IDENTITY, which goes to age through a pipe only, and unpacks it into
+# the directory DIR: manifest.env, etc/ as config/kamerplanter and pinned/ as
+# config/pinned (the names the checksum of the configuration is made over),
+# and for an export backup/, with the extended attributes, the ACLs and the
+# SELinux labels where this tar carries them. Owners as numbers. Fails when
+# age, which authenticates the whole stream, or tar fails.
+recover_unpack() {
+    local meta=()
+    if [ "$5" = export ]; then mapfile -t meta < <(recovery_tar_meta); fi
+    {
+        if [ "$2" = - ]; then cat; else tail -c +"$3" -- "$2"; fi
+    } | age -d -i <(printf '%s\n' "$1") 2>/dev/null |
+        LC_ALL=C tar --extract --file=- -C "$4" --numeric-owner --same-owner --same-permissions ${meta[@]+"${meta[@]}"} \
+            '--transform=flags=rh;s,^etc$,config/kamerplanter,;s,^etc/,config/kamerplanter/,;s,^pinned$,config/pinned,;s,^pinned/,config/pinned/,'
+    local piped=("${PIPESTATUS[@]}")
+    [ "${piped[0]}" = 0 ] && [ "${piped[1]}" = 0 ] && [ "${piped[2]}" = 0 ]
+}
+
+# recover_unpacked_problem DIR KIND: why what recover_unpack put into DIR is
+# not what a recovery file of KIND holds; empty when it is: manifest.env a
+# regular file of at most recovery_manifest_max bytes, config/kamerplanter a
+# directory, backup/ a directory for an export and none else, nothing else.
+recover_unpacked_problem() {
+    local entries=() e
+    list entries find "$1" -mindepth 1 -maxdepth 1 -printf '%f\0' || { echo "what it holds could not be read"; return; }
+    for e in ${entries[@]+"${entries[@]}"}; do
+        case $e in
+            manifest.env | config) ;;
+            backup) [ "$2" = export ] || { echo "it holds backup/, which only an export holds"; return; } ;;
+            *) echo "it holds $(shown "$e"), which no recovery file holds"; return ;;
+        esac
+    done
+    if [ -L "$1/manifest.env" ] || [ ! -f "$1/manifest.env" ] || [ "$(stat -c %s -- "$1/manifest.env")" -gt "$recovery_manifest_max" ]; then
+        echo "it holds no manifest"
+        return
+    fi
+    if [ -L "$1/config/kamerplanter" ] || [ ! -d "$1/config/kamerplanter" ]; then echo "it holds no configuration"; return; fi
+    if [ "$2" = export ] && { [ -L "$1/backup" ] || [ ! -d "$1/backup" ]; }; then echo "it holds no pre-update backup"; fi
+}
+
+# recover_config_problem DIR MANIFEST: why the configuration and the pins
+# unpacked below DIR/config do not match the CONFIG_SHA256 of MANIFEST;
+# empty when they do.
+recover_config_problem() {
+    local args=("$1/config" ./kamerplanter) sum
+    if [ -d "$1/config/pinned" ] && [ ! -L "$1/config/pinned" ]; then args+=("$1/config" ./pinned); fi
+    sum=$(backup_checksums legacy "${args[@]}") || { echo "the configuration in it could not be read"; return; }
+    [ "$sum" = "$(recovery_field CONFIG_SHA256 <<<"$2")" ] ||
+        echo "the configuration and the pins in it do not match the checksum its manifest records"
+}
+
+# recover_backup_problem DIR MANIFEST: why the pre-update backup staged in
+# DIR does not match the checksum MANIFEST records for it: SHA256_FULL
+# (backup_checksums full: also the extended attributes, the SELinux labels
+# and the hard links), else SHA256 (legacy) for a backup of an earlier
+# release; empty when it does.
+recover_backup_problem() {
+    local format want sum
+    want=$(recovery_field BACKUP_SHA256_FULL <<<"$2") format=full
+    if [ -z "$want" ]; then want=$(recovery_field BACKUP_SHA256 <<<"$2") format=legacy; fi
+    [ -n "$want" ] || { echo "its manifest records no checksum of the pre-update backup"; return; }
+    sum=$(backup_checksums "$format" "$1" .) || { echo "the pre-update backup could not be read"; return; }
+    [ "$sum" = "$want" ] || echo "the pre-update backup does not match the checksum recorded when it was taken"
+}
+
+# recover_refuse REASON: ends `disks recover` before anything is changed;
+# the stage, when one was made, goes (recover_drop).
+recover_refuse() {
+    echo "nothing is recovered: $(shown "$1"); nothing is changed" >&2
+    exit 1
+}
+
+# recover_drop: at the end of `disks recover`: deletes the stage it made
+# unless the request was recorded.
+recover_drop() {
+    if [ -n "${recover_tmp-}" ]; then rm -rf -- "$recover_tmp" || true; fi
+}
+
+# recover_pick: the name of the newest copy beside a pre-update backup
+# (KIND backup) on the backup disk whose header is taken and whose backup is
+# there, by CREATED; empty when there is none.
+recover_pick() {
+    local copies name kind created backup problem best='' when=''
+    copies=$(recovery_copies_list) || true
+    while IFS='|' read -r name kind _ created backup _ problem; do
+        [ "$kind" = backup ] && [ -z "$problem" ] && [ -n "$backup" ] || continue
+        [ -d "$backup_disk_mount/update-backup/$backup" ] && [ ! -L "$backup_disk_mount/update-backup/$backup" ] || continue
+        if [ -z "$best" ] || [[ $created > $when ]]; then best=$name when=$created; fi
+    done <<<"$copies"
+    printf '%s' "$best"
+}
+
+# cmd_recover --from-backup [--backup D] | --from-export FILE|- [--force]: as
+# root, recovers the appliance in place (E21; "Recovering" above). Every
+# check runs before anything changes, in recover_refusal; the copy is staged
+# on the target's file system and checked against its checksums; then the
+# command states what happens, asks, records the request (recover.env),
+# restarts the disk unit, which places it while the services are stopped,
+# and prints the state.
+cmd_recover() {
+    case ${1-} in
+        healthy | unhealthy | missing) recover_checked "$@"; return 0 ;;
+    esac
+    [ "$(id -u)" = 0 ] || { echo "disks recover must be run as root" >&2; exit 1; }
+    local origin='' file='' want='' opt_force=0
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --from-backup) [ -z "$origin" ] || usage; origin=backup ;;
+            --from-export) [ -z "$origin" ] && [ $# -ge 2 ] && [ -n "$2" ] || usage; origin=export file=$2; shift ;;
+            --backup) [ $# -ge 2 ] && [ -n "$2" ] || usage; want=$2; shift ;;
+            --force) opt_force=1 ;;
+            *) usage ;;
+        esac
+        shift
+    done
+    [ -n "$origin" ] || usage
+    [ -z "$want" ] || [ "$origin" = backup ] || usage
+    role_vars data
+    # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
+    . /usr/lib/kamerplanter/env.sh
+    [ -z "$want" ] || backup_name_ok "$want" || usage
+    label=recovery
+    update_quiet "recover"
+    exec 7>"$recovery_lock"
+    flock -n 7 || recover_refuse "another disks recovery command is running; try again once it is done"
+    # The appliance as it is (R6): an update, a move, a switch or a recovery
+    # not settled refuse; the target is the data disk in place, else the
+    # system disk.
+    local pending_status=0 data target root why
+    pending_record "$update_state/pending" >/dev/null || pending_status=$?
+    if [ ! -e "$record" ]; then
+        load "$naming_file"
+        if [ -n "$(get DATA_DISK)" ]; then data=named; else data=not-set-up; fi
+    elif ! data_disk_placed || ! data_disk_present; then
+        data=missing
+    elif [ "$(mounted_uuid "$mnt")" != "$(record_field UUID "$record" | tr '[:upper:]' '[:lower:]')" ]; then
+        data=foreign
+    else
+        data=ok
+    fi
+    local state_args=("$pending_status" "$(move_get STATE)" "$(switch_get STATE)" "$(recover_get STATE)" "$data" "$origin")
+    why=$(recover_refusal "${state_args[@]}")
+    [ -z "$why" ] || recover_refuse "$why"
+    if [ "$data" = ok ]; then target=data root=$mnt; else target=system root=/var; fi
+    # The file: the copy beside a pre-update backup on the backup disk, or
+    # the export.
+    local h path from=1 name d='' dir bytes=''
+    if [ "$origin" = backup ]; then
+        if [ ! -e "$records/backup.env" ] || ! mount_present "$backup_disk_mount" ||
+            [ "$(mounted_uuid "$backup_disk_mount")" != "$(record_field UUID "$records/backup.env" | tr '[:upper:]' '[:lower:]')" ]; then
+            recover_refuse "the backup disk is not set up and in place; on new hardware name it first (disks name backup PATH, with its key when it is encrypted), then restart the services (systemctl restart kamerplanter.target)"
+        fi
+        why=$(recovery_dir_problem)
+        [ -z "$why" ] || recover_refuse "$why"
+        dir=$(recovery_dir)
+        if [ -n "$want" ]; then
+            name=$want.kpr
+        else
+            name=$(recover_pick)
+            [ -n "$name" ] || recover_refuse "the backup disk holds no recovery copy beside a pre-update backup that is there (see: disks status); secrets restored without their database lock a fresh one out"
+        fi
+        path=$dir/$name
+        [ -f "$path" ] && [ ! -L "$path" ] || recover_refuse "$path is not a regular file"
+        h=$(recovery_header_parse <"$path") || true
+        file=$path
+    elif [ "$file" = - ]; then
+        name="the export on standard input"
+        [ ! -t 0 ] || recover_refuse "standard input is a terminal: give the export on it (disks recover --from-export - < FILE), or name it"
+        { exec 4</dev/tty; } 2>/dev/null ||
+            recover_refuse "with the export on standard input the passphrase is asked for on the terminal, and there is none: name the file instead, with the passphrase and the confirmation as lines of standard input"
+        h=$(recovery_header_parse) || true
+    else
+        name=$file
+        [ -f "$file" ] && [ -r "$file" ] || recover_refuse "$(shown "$file") cannot be read as a file"
+        h=$(recovery_header_parse <"$file") || true
+        bytes=$(stat -c %s -- "$file")
+    fi
+    local header_problem='' hkind
+    if [ -z "$h" ]; then
+        header_problem="its header could not be read"
+    elif [[ $h == PROBLEM=* ]]; then
+        header_problem=${h#PROBLEM=}
+    fi
+    why=$(recover_refusal "${state_args[@]}" "${header_problem:-}")
+    [ -z "$why" ] || recover_refuse "$why"
+    from=$(($(recovery_field LENGTH <<<"$h") + 1))
+    hkind=$(recovery_field KIND <<<"$h")
+    local database=''
+    if [ "$origin" = backup ]; then
+        d=$(recovery_field BACKUP <<<"$h")
+        if [ -n "$want" ] && [ "$d" != "$want" ]; then
+            recover_refuse "$name names another pre-update backup than ${want:7:12}"
+        fi
+        database=0
+        if [ -n "$d" ] && [ -d "$backup_disk_mount/update-backup/$d" ] && [ ! -L "$backup_disk_mount/update-backup/$d" ]; then
+            database=1
+            bytes=$(du -sb -- "$backup_disk_mount/update-backup/$d" | cut -f1)
+        fi
+    fi
+    # The passphrase, once (R6).
+    local pass='' identity='' unwrapped=0
+    if [ "$file" = - ]; then
+        IFS= read -rs -p "Recovery passphrase: " pass <&4 || true
+        echo >&2
+    elif [ -t 0 ]; then
+        IFS= read -rs -p "Recovery passphrase: " pass || true
+        echo >&2
+    else
+        IFS= read -r pass || true
+        pass=${pass%$'\r'}
+    fi
+    [ -n "$pass" ] || recover_refuse "no passphrase given"
+    echo "opening the key wrapped in $name with the passphrase: a few seconds, and about 256 MiB of memory" >&2
+    if identity=$(recovery_unwrap "$pass" "$(recovery_field WRAPPED <<<"$h")" 2>/dev/null) && [ -n "$identity" ]; then unwrapped=1; fi
+    pass=''
+    why=$(recover_refusal "${state_args[@]}" "" "$unwrapped")
+    [ -z "$why" ] || recover_refuse "$why"
+    # A3, from the running database; R7 lets --force past it.
+    local asked asked_rc=0 fresh need='' room running
+    running=$(recover_running_release)
+    asked=$(recover_fresh_query) || asked_rc=$?
+    fresh=$(fresh_verdict "$asked_rc" "$asked")
+    if [ -n "$bytes" ]; then need=$(backup_need "$bytes"); fi
+    room=$(stat -f -c '%a * %S' "$root") || recover_refuse "the free space on $root could not be read"
+    room=$((room))
+    why=$(recover_refusal "${state_args[@]}" "" 1 "" "$hkind" "$database" "$(recovery_field DATA_RELEASE <<<"$h")" "$running" \
+        "$fresh" "$room" "$need" "$opt_force")
+    [ -z "$why" ] || recover_refuse "$why"
+    # Staged on the target's file system, then checked (R6).
+    local rid kind manifest config_from current taken release
+    rid=$(new_uuid) || recover_refuse "no ID could be made for the recovery (/proc/sys/kernel/random/uuid)"
+    recover_dirs "$target" "$rid"
+    if [ "$target" = system ]; then
+        if [ -L "$recover_system_dir" ] || { [ -e "$recover_system_dir" ] && [ ! -d "$recover_system_dir" ]; }; then
+            recover_refuse "$recover_system_dir is not a directory"
+        fi
+        install -d -m 0700 "$recover_system_dir"
+    fi
+    recover_tmp=$recover_stage
+    trap recover_drop EXIT
+    mkdir -m 0700 -- "$recover_stage" || recover_refuse "$recover_stage could not be created"
+    kind=$(recovery_field KIND <<<"$h")
+    echo "decrypting $name onto $(recover_where "$target") ($recover_stage)" >&2
+    recover_unpack "$identity" "$file" "$from" "$recover_stage" "$kind" ||
+        recover_refuse "$name could not be decrypted and unpacked whole: it does not open with the key in it, was changed or cut short, or the target ran out of room"
+    why=$(recover_unpacked_problem "$recover_stage" "$kind")
+    [ -z "$why" ] || recover_refuse "$name: $why"
+    manifest=$(cat -- "$recover_stage/manifest.env")
+    why=$(recover_refusal "${state_args[@]}" "" 1 "$(recovery_manifest_problem "$h" "$manifest")" "$kind")
+    [ -z "$why" ] || recover_refuse "$why"
+    why=$(recover_config_problem "$recover_stage" "$manifest")
+    [ -z "$why" ] || recover_refuse "$name: $why"
+    config_from=$name
+    if [ "$origin" = backup ]; then
+        # OQ-7: the configuration of the newest copy of the same
+        # installation, under the same key, when it is newer and checks;
+        # else the one beside the backup.
+        current=$dir/current.kpr
+        local ch cm
+        if [ -f "$current" ] && [ ! -L "$current" ] && ch=$(recovery_header_parse <"$current" 2>/dev/null) &&
+            [ "$(recovery_field KIND <<<"$ch")" = copy ] &&
+            [ "$(recovery_field WRAPPED <<<"$ch")" = "$(recovery_field WRAPPED <<<"$h")" ] &&
+            [ "$(recovery_field APPLIANCE_ID <<<"$ch")" = "$(recovery_field APPLIANCE_ID <<<"$h")" ] &&
+            ! [[ $(recovery_field CREATED <<<"$ch") < $(recovery_field CREATED <<<"$h") ]]; then
+            mkdir -m 0700 -- "$recover_stage/current"
+            if recover_unpack "$identity" "$current" "$(($(recovery_field LENGTH <<<"$ch") + 1))" "$recover_stage/current" copy &&
+                [ -z "$(recover_unpacked_problem "$recover_stage/current" copy)" ] &&
+                cm=$(cat -- "$recover_stage/current/manifest.env") && [ -z "$(recovery_manifest_problem "$ch" "$cm")" ] &&
+                [ -z "$(recover_config_problem "$recover_stage/current" "$cm")" ]; then
+                { rm -rf -- "$recover_stage/config" && mv -fT -- "$recover_stage/current/config" "$recover_stage/config"; } ||
+                    recover_refuse "the configuration of current.kpr could not be staged"
+                config_from="current.kpr of $(recovery_field CREATED <<<"$ch")"
+            else
+                echo "current.kpr does not check, so the configuration beside the backup is restored" >&2
+            fi
+            rm -rf -- "$recover_stage/current"
+        fi
+        echo "copying the pre-update backup of ${d:7:12} from the backup disk" >&2
+        cp -a --reflink=auto -- "$backup_disk_mount/update-backup/$d" "$recover_stage/backup" ||
+            recover_refuse "the pre-update backup of ${d:7:12} could not be copied from the backup disk"
+    fi
+    identity=''
+    echo "checking it against its checksums" >&2
+    why=$(recover_backup_problem "$recover_stage/backup" "$manifest")
+    [ -z "$why" ] || recover_refuse "$name: $why"
+    release=$(recovery_field DATA_RELEASE <<<"$manifest")
+    why=$(recover_refusal "${state_args[@]}" "" 1 "" "$kind" 1 "$release" "$running" "$fresh" "" "" "$opt_force")
+    [ -z "$why" ] || recover_refuse "$why"
+    # What it restores: the pins always (none restored empties them); the
+    # disk naming of the other installation comments out.
+    if [ ! -d "$recover_stage/config/pinned" ]; then mkdir -m 0700 -- "$recover_stage/config/pinned"; fi
+    unname_user_file "$recover_stage/config/kamerplanter/kamerplanter.env" \
+        "This file was recovered by disks recover, where it named disks of the appliance it came from; name disks on this one anew: /usr/libexec/kamerplanter/disks name ROLE PATH [force]" ||
+        recover_refuse "the user file restored could not be rewritten"
+    taken=$(recovery_field BACKUP_TAKEN <<<"$manifest")
+    # The statement (R5), then the question.
+    local volumes=() place v
+    for place in "${data_disk_places[@]}"; do
+        read -r v _ <<<"$place"
+        case $v in volumes/*) ;; *) continue ;; esac
+        if [ -d "$recover_stage/backup/${v#volumes/}" ]; then volumes+=("${v#volumes/}"); fi
+    done
+    {
+        echo "Recovering this appliance:"
+        if [ "$origin" = backup ]; then
+            echo "  from      the copy beside the pre-update backup of ${d:7:12} on the backup disk ($name)"
+        else
+            echo "  from      $name, an export of $(recovery_field CREATED <<<"$h")"
+        fi
+        echo "  config    the configuration, the secrets and the pins of $config_from"
+        echo "  database  the pre-update backup of $(recovery_field BACKUP <<<"$manifest" | cut -c8-19), taken ${taken:-at an unknown time}, data of release $release (${volumes[*]:-no volume})"
+        echo "  lost      everything written after ${taken:-that backup} is not in it"
+        echo "  onto      $(recover_where "$target")"
+        if [ "$fresh" = fresh ]; then
+            echo "  found     no account and no plant of this appliance's own"
+        else
+            echo "  found     ${fresh#data }; --force overwrites it"
+        fi
+        if [ "$opt_force" = 1 ]; then
+            echo "  kept      what it replaces, in $recover_before, until UPDATE_BACKUP_KEEP_DAYS after the services passed the health check"
+        else
+            echo "  kept      what it replaces, in $recover_before, until the services passed the health check"
+        fi
+        echo "The services stop while it is placed, and start on what it restores; when they"
+        echo "fail the health check, the appliance returns to what it ran on before."
+    } >&2
+    local answer=''
+    if [ "$file" = - ]; then
+        IFS= read -r -p "Continue? [y/N] " answer <&4 || true
+        exec 4<&-
+    elif [ -t 0 ]; then
+        IFS= read -r -p "Continue? [y/N] " answer || true
+    else
+        IFS= read -r answer || true
+        answer=${answer%$'\r'}
+    fi
+    case $answer in
+        y | Y | yes | Yes | YES) ;;
+        *) recover_refuse "cancelled (without a terminal the line after the passphrase must be yes)" ;;
+    esac
+    # The request.
+    local was
+    was=$(recover_get STATE)
+    [ "$(recover_transition "${was:-none}" request)" = requested ] || recover_refuse "a recovery cannot be requested while one is $was"
+    recover_write --new STATE=requested ID="$rid" SOURCE="$origin" FILE="$name" TARGET="$target" \
+        BACKUP="$(recovery_field BACKUP <<<"$manifest")" TAKEN="$taken" DATA_RELEASE="$release" CONFIG_FROM="$config_from" \
+        FORCED="$opt_force" REQUESTED="$(now)" || recover_refuse "the request could not be recorded in $data_disk_recover"
+    recover_tmp=
+    log_event recover-requested "from $name onto $(recover_where "$target")$(if [ "$opt_force" = 1 ]; then echo ", with --force (${fresh#data })"; fi); placed when $unit restarts"
+    # The unit places it with the services stopped; the locks are let go
+    # first, since it takes the disk service's lock.
+    exec 9>&- 8>&- 7>&-
+    echo "restarting $unit: the services stop, the recovery is placed, and they start again" >&2
+    systemctl restart "$unit" || echo "$unit failed; see: systemctl status $unit" >&2
+    systemctl start --no-block kamerplanter.target || true
+    recover_status
+    case $(recover_get STATE) in
+        placed | verified) return 0 ;;
+        *) exit 1 ;;
+    esac
+}
+
+usage() { sed -n '2,53p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 main() {
     case ${1-} in
@@ -5366,6 +6313,7 @@ main() {
         name) shift; cmd_name "$@" ;;
         retire) shift; cmd_retire "$@" ;;
         recovery) shift; cmd_recovery "$@" ;;
+        recover) shift; cmd_recover "$@" ;;
         *) usage ;;
     esac
 }

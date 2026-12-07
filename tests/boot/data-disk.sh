@@ -42,6 +42,16 @@
 #   export   on the appliance of recovery without the backup disk, an export
 #            over SSH with a pre-update backup on the data disk, and its check
 #            with disks recovery verify (x1, E20a)
+#   recover-prep  on the appliance of recovery, a pre-update backup of its
+#            databases on the backup disk with its copy, and an export of it
+#            (r2-prep)
+#   recover  a new appliance with a blank data disk and that backup disk:
+#            disks recover --from-backup onto the data disk in place (r2, E21)
+#   recover-forced  on that running appliance, now holding an account: a
+#            recovery refused without --force and with an earlier passphrase,
+#            then one with --force from the export, what it replaced kept (r3)
+#   recover-export  a new appliance without disks: disks recover
+#            --from-export onto the system disk (x2)
 #   recovery-older  a release before the copies (the variant pre-recovery,
 #            its scripts fetched by vm-tests.yml) on the disks of recovery:
 #            the backup disk accepted, recovery/ left as it is (r7)
@@ -93,7 +103,7 @@ MNT=/var/mnt/kamerplanter-data
 VOLUME=/var/lib/containers/storage/volumes/arangodb_data/_data
 # Where each test disk is attached: its serial and file.
 declare -A SERIAL=([data]=kpdata [move]=kpmove [luks]=kpluks [backup]=kpbackup [small]=kpsmall
-    [next]=kpnext [fall]=kpfall [lnext]=kplnext [older]=kpolder)
+    [next]=kpnext [fall]=kpfall [lnext]=kplnext [older]=kpolder [rdata]=kprdata)
 
 by_id() { echo "/dev/disk/by-id/virtio-${SERIAL[$1]}"; }
 disk_file() { echo "$PWD/$WORK/$1.qcow2"; }
@@ -120,7 +130,7 @@ fail() {
         guest "journalctl -b --no-pager -o short-precise -u kamerplanter-data-disk.service \
             -u kamerplanter-update-guard.service -u kamerplanter-update-health.service | tail -n 300"
         echo "== records"
-        guest 'cd /var/lib/kamerplanter/disks 2>/dev/null && for f in switch.env move.env data.env naming.env former-disks move-targets; do
+        guest 'cd /var/lib/kamerplanter/disks 2>/dev/null && for f in switch.env move.env recover.env data.env naming.env former-disks move-targets; do
             if [ -e "$f" ]; then echo "-- $f"; cat -- "$f"; fi; done; echo "-- log.jsonl"; tail -n 40 log.jsonl 2>/dev/null; true'
     } >"$OUT/$1-disks.diagnose.txt" 2>&1
     record "$1" FAIL - "$2"
@@ -891,6 +901,14 @@ RECOVERY_NEW='recovery test passphrase 5678 changed'
 RECOVERY_RECORD=/var/lib/kamerplanter/disks/recovery.env
 RECOVERY_NOTICE='no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)'
 COPIES=/var/mnt/kamerplanter-backup/recovery
+
+# copies_snapshot: the checksums of recovery/ on the backup disk as the
+# running appliance leaves it, in $WORK/recovery.sums: what r7 compares with.
+# Taken by r1-change and again by each step after it that boots a release
+# with the copies on the backup disk (r2-prep, r2, r3), at its end.
+copies_snapshot() {
+    guest "cd $COPIES && sha256sum -- *" >"$WORK/recovery.sums" 2>&1
+}
 # The pre-update backup of r1, made by hand on the backup disk with the
 # checksums the update tool records, and the version it was taken for.
 RECOVERY_BACKUP=sha256:$(printf '2%.0s' {1..64})
@@ -1061,8 +1079,9 @@ step_recovery() {
     grep -q '^  exports made before .* open with the earlier passphrase, set on ' <<<"$status" ||
         problems+=("disks status does not say what the change means for exports (see r1-change-after.status.txt)")
     ! grep -q 'opens with an earlier passphrase only' <<<"$status" || problems+=("disks status names a copy under the earlier passphrase")
-    # What r7 checks a release before the copies leaves as it is.
-    guest "cd $COPIES && sha256sum -- *" >"$WORK/r1-recovery.sums" 2>&1 || problems+=("the copies could not be listed")
+    # What r7 checks a release before the copies leaves as it is (taken
+    # again by every later step that changes recovery/: copies_snapshot).
+    copies_snapshot || problems+=("the copies could not be listed")
     wait_up 120 >/dev/null || problems+=("the services did not keep running")
     if [ ${#problems[@]} -gt 0 ]; then fail r1-change "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
     record r1-change PASS - "the passphrase changed with the current one: generation 2, the same public key; the record and every copy open with the new passphrase only; the status says exports made before open with the earlier one"
@@ -1086,7 +1105,7 @@ step_recovery() {
 EXPORT_BACKUP=sha256:$(printf '6%.0s' {1..64})
 EXPORT_MARKER=x1-export-marker-of-the-test
 step_export() {
-    [ -f "$WORK/r1-recovery.sums" ] || { record x1 SKIP - "needs the appliance of r1"; return 1; }
+    [ -f "$WORK/recovery.sums" ] || { record x1 SKIP - "needs the appliance of r1"; return 1; }
     reset_extras
     with_disk data
     start_vm x1 bios virtio-scsi virtio off "$WORK/d3.qcow2" || { record x1 FAIL - "qemu did not start"; return 1; }
@@ -1167,6 +1186,227 @@ open(p + \".bad\", \"wb\").write(bytes(d))" /root/x1.kpr' || problems+=("the dam
     stop_vm
 }
 
+# --- the recovery in place (E21, #232) -------------------------------------
+
+# The pre-update backup of r2, taken by hand on the appliance of d3 with its
+# real databases stopped, as the guard takes one, with its copy beside it on
+# the backup disk; the export of it, kept on the host.
+RECOVER_BACKUP=sha256:$(printf '5%.0s' {1..64})
+RECOVER_EXPORT=$WORK/r2.kpr
+# recover_field_of KEY: KEY of the recovery record on the guest.
+recover_field_of() { guest ". /usr/lib/kamerplanter/env.sh; recover_field $1"; }
+# wait_recover STATE SECONDS: until the recovery record says STATE; prints
+# the state it says last.
+wait_recover() {
+    local state waited=0
+    until state=$(recover_field_of STATE) && [ "$state" = "$1" ] || ((waited >= $2)); do
+        sleep 10
+        waited=$((waited + 10))
+    done
+    echo "$state"
+}
+# recover_run_on NAME ARGS...: disks recover ARGS on the guest once no health
+# check runs, with the current passphrase (RECOVER_PASS, by default
+# RECOVERY_NEW) and the confirmation as lines of standard input; the output
+# in NAME.status.txt; prints the exit status.
+recover_run_on() {
+    local name=$1
+    shift
+    {
+        health_done 1500 || echo "(the test: kamerplanter-update-health.service still runs after 1500s, or its state cannot be read)"
+        printf '%s\nyes\n' "${RECOVER_PASS:-$RECOVERY_NEW}" |
+            guest "/usr/libexec/kamerplanter/disks recover $* 2>&1; echo rc=\$?"
+    } >"$OUT/$name.status.txt" 2>&1
+    sed -n 's/^rc=//p' "$OUT/$name.status.txt" | tail -n1
+}
+# recover_a3 NAME: what the database answers the query of A3 on the guest
+# (recover_fresh_query in disks), into NAME.status.txt, for a failure.
+recover_a3() {
+    guest 'bash -c ". /usr/lib/kamerplanter/env.sh; . /usr/libexec/kamerplanter/disks; recover_fresh_query; echo rc=\$?"' \
+        >"$OUT/$1.status.txt" 2>&1 || true
+}
+# recovered_checks NAME SECRETS: what a recovery of the data of d2 restores,
+# with the secrets in SECRETS on the guest; one problem per line.
+recovered_checks() {
+    [ "$(guest "sha256sum <$2 | cut -d' ' -f1")" = "$(cat "$WORK/secrets.sum")" ] || echo "secrets.env is not that of d2"
+    guest "test -e $VOLUME/WRITTEN_ON_D2" || echo "the volume does not hold the file of d2"
+    local token
+    token=$(login)
+    { [ -n "$token" ] && authorized "$token"; } || echo "the account of d2 does not log in"
+    [ "$(stored_secret)" = "token"$'\n'"$(cat "$WORK/sentinel")" ] || echo "the encrypted setting of d2 does not decrypt"
+    ! passphrase_in journal "$RECOVERY_NEW" || echo "the journal holds the passphrase"
+}
+
+# r2-prep: on the appliance of d3 with the data disk of d2 and the backup
+# disk of r1: its services stopped, a pre-update backup of its databases on
+# the backup disk with the record and the copy the guard writes, the
+# services started, and an export of it over SSH (kept on the host for x2).
+# The record goes again, so that d3 is as r1 left it; the backup and its
+# copy stay for r2, which deletes them.
+step_recover_prep() {
+    [ -f "$WORK/d3.qcow2" ] && [ -f "$(disk_file backup)" ] && [ -f "$WORK/sentinel" ] ||
+        { record r2-prep SKIP - "needs the appliance of d3, the backup disk of d8 and the data of d2"; return 1; }
+    reset_extras
+    with_disk data
+    with_disk backup
+    start_vm r2-prep bios virtio-scsi virtio off "$WORK/d3.qcow2" || { record r2-prep FAIL - "qemu did not start"; return 1; }
+    local secs problems=() out
+    secs=$(boot_up r2-prep "$REBOOT_TIMEOUT") || return 1
+    health_done 1500 || problems+=("kamerplanter-update-health.service still runs after 1500s, or its state cannot be read")
+    guest bash -s >"$OUT/r2-prep-backup.status.txt" 2>&1 <<EOS || problems+=("the pre-update backup could not be taken (see r2-prep-backup.status.txt)")
+set -euo pipefail
+. /usr/lib/kamerplanter/env.sh
+systemctl stop kamerplanter.target
+b=$backup_disk_mount_guest/update-backup/$RECOVER_BACKUP
+install -d -m 0700 $backup_disk_mount_guest/update-backup "\$b"
+for v in arangodb_data valkey_data; do cp -a /var/lib/containers/storage/volumes/\$v "\$b/\$v"; done
+echo $RELEASE >"\$b/data-disk-release"
+read -r legacy full <<<"\$(backup_checksums both "\$b" .)"
+printf 'LOCATION=backup-disk\nUUID=%s\nSHA256=%s\nSHA256_FULL=%s\nTAKEN=%s\nTO=%s\n' \
+    "\$(record_field UUID /var/lib/kamerplanter/disks/backup.env)" "\$legacy" "\$full" "\$(date -u +%FT%TZ)" "$RECOVERY_BACKUP_TO" \
+    >/var/lib/kamerplanter/update/backups/$RECOVER_BACKUP
+recovery_locked 120 recovery_backup_copy $RECOVER_BACKUP /var/lib/kamerplanter/update/backups/$RECOVER_BACKUP \
+    $RELEASE $RELEASE "arangodb_data valkey_data"
+systemctl start kamerplanter.target
+EOS
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services did not come back after the backup")
+    rm -f -- "$RECOVER_EXPORT"
+    guest '/usr/libexec/kamerplanter/disks recovery export' </dev/null >"$RECOVER_EXPORT" 2>"$OUT/r2-prep-export.status.txt"
+    out=$?
+    { [ "$out" = 0 ] && [ "$(grep -a -m1 '^BACKUP=' "$RECOVER_EXPORT")" = "BACKUP=$RECOVER_BACKUP" ]; } ||
+        problems+=("the export of the backup failed with exit $out (see r2-prep-export.status.txt)")
+    guest "rm -f /var/lib/kamerplanter/update/backups/$RECOVER_BACKUP" || problems+=("the record of the backup could not be removed")
+    if [ ${#problems[@]} -gt 0 ]; then
+        guest "rm -rf $backup_disk_mount_guest/update-backup/$RECOVER_BACKUP $COPIES/$RECOVER_BACKUP.kpr" || true
+        rm -f -- "$RECOVER_EXPORT"
+        fail r2-prep "$(IFS=';'; echo "${problems[*]}")"
+        return 1
+    fi
+    copies_snapshot || true
+    record r2-prep PASS "${secs}s" "a pre-update backup of the databases of d2 on the backup disk, with its record and its copy beside it; an export of it over SSH"
+    stop_vm
+}
+
+# r2 (R5-R7): a new appliance, a fresh system disk with a blank data disk
+# named and the backup disk of r1 named by credential, first boot on fresh
+# secrets and an empty database (no account but the system account, no
+# plant: A3). `disks recover --from-backup --backup D`, the passphrase and
+# the confirmation as lines of standard input: placed on the data disk in
+# place, healthy, verified; the secrets, the account, the encrypted setting
+# and the volume of d2 are back, and what it replaced is deleted. The backup
+# and its copy go from the backup disk again, so that r7 finds it as r1 left
+# it.
+step_recover() {
+    [ -f "$RECOVER_EXPORT" ] || { record r2 SKIP - "needs the backup of r2-prep"; return 1; }
+    reset_extras
+    blank_disk rdata 8G
+    with_disk rdata
+    named rdata
+    with_disk backup
+    VM_CREDENTIALS+=("kamerplanter.backup-disk $(by_id backup)")
+    rm -f "$WORK/r2.qcow2"
+    overlay_of "$DISK" "$WORK/r2.qcow2"
+    start_vm r2 bios virtio-scsi virtio off "$WORK/r2.qcow2" || { record r2 FAIL - "qemu did not start"; return 1; }
+    local secs problems=() rc state out
+    secs=$(boot_up r2 "$FIRST_BOOT_TIMEOUT") || return 1
+    health_done 1500 || problems+=("kamerplanter-update-health.service still runs after 1500s, or its state cannot be read")
+    [ "$(secrets_sum)" != "$(cat "$WORK/secrets.sum")" ] || problems+=("the new appliance has the secrets of d2 before the recovery")
+    rc=$(recover_run_on r2-recover --from-backup --backup "$RECOVER_BACKUP")
+    state=$(wait_recover verified 1500)
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services did not come up after the recovery")
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/r2.status.txt" 2>&1
+    [ "$rc" = 0 ] || { problems+=("disks recover exited with '$rc' (see r2-recover.status.txt)"); recover_a3 r2-a3; }
+    [ "$state" = verified ] || problems+=("the recovery is '$state', not verified (see r2.status.txt)")
+    ! grep -qF "$RECOVERY_NEW" "$OUT/r2-recover.status.txt" || problems+=("disks recover printed the passphrase")
+    grep -qF "  database  the pre-update backup of ${RECOVER_BACKUP:7:12}, taken " "$OUT/r2-recover.status.txt" ||
+        problems+=("disks recover did not state the backup it restores (see r2-recover.status.txt)")
+    [ "$(recover_field_of TARGET)|$(recover_field_of FORCED)|$(recover_field_of SOURCE)" = "data|0|backup" ] ||
+        problems+=("the recovery record does not say: onto the data disk, without --force, from the backup disk")
+    out=$(recovered_checks r2 "$MNT/etc/secrets.env")
+    [ -z "$out" ] || problems+=("${out//$'\n'/; }")
+    guest "! ls -d $MNT/recovery-before-* $MNT/recovery-stage-* 2>/dev/null | grep -q ." ||
+        problems+=("what the recovery replaced, or its stage, is left on the data disk")
+    grep -q '^  recovered onto the data disk kp-data on .*; healthy since ' "$OUT/r2.status.txt" ||
+        problems+=("disks status does not show the recovery (see r2.status.txt)")
+    [ "$(guest 'kamerplanter-update status --json | jq -r .dataRecovery.state' 2>&1)" = verified ] ||
+        problems+=("kamerplanter-update status --json does not show the recovery")
+    # The backup disk without the backup of r2-prep, as r7 finds it.
+    guest "rm -rf $backup_disk_mount_guest/update-backup/$RECOVER_BACKUP $COPIES/$RECOVER_BACKUP.kpr" ||
+        problems+=("the backup of r2-prep and its copy could not be removed")
+    copies_snapshot || problems+=("the copies could not be listed")
+    if [ ${#problems[@]} -gt 0 ]; then fail r2 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record r2 PASS "${secs}s" "new appliance with a blank data disk and the backup disk: disks recover --from-backup restored the secrets, account, encrypted setting and volume of d2 onto the data disk in place, healthy (verified), nothing left of what it replaced, the passphrase nowhere"
+}
+
+# r3 (R7): on the appliance of r2, which now holds an account: a recovery
+# from the export of r2-prep refused without --force (it names the account),
+# refused with a wrong passphrase, nothing changed; with --force placed and
+# verified, what it replaced kept on the data disk and named.
+step_recover_forced() {
+    if ! vm_alive; then record r3 SKIP - "needs the running appliance of r2"; return 1; fi
+    local start=$SECONDS problems=() rc state id kept out
+    guest 'cat >/root/r3.kpr' <"$RECOVER_EXPORT" || problems+=("the export could not be copied in")
+    id=$(recover_field_of ID)
+    rc=$(recover_run_on r3-refused --from-export /root/r3.kpr)
+    { [ "$rc" = 1 ] && grep -qF 'this appliance holds user data of its own: its database holds an account other than the system account' "$OUT/r3-refused.status.txt"; } ||
+        { problems+=("the recovery was not refused for the account of d2 (exit '$rc', see r3-refused.status.txt)"); recover_a3 r3-a3; }
+    rc=$(RECOVER_PASS=$RECOVERY_PASSPHRASE recover_run_on r3-wrong --from-export /root/r3.kpr --force)
+    { [ "$rc" = 1 ] && grep -qF 'the passphrase does not open the key wrapped in the recovery file' "$OUT/r3-wrong.status.txt"; } ||
+        problems+=("the recovery was not refused for an earlier passphrase (exit '$rc', see r3-wrong.status.txt)")
+    [ "$(recover_field_of ID)|$(recover_field_of STATE)" = "$id|verified" ] || problems+=("a refused recovery changed the recovery record")
+    guest "! ls -d $MNT/recovery-stage-* 2>/dev/null | grep -q ." || problems+=("a refused recovery left its stage")
+    rc=$(recover_run_on r3-forced --from-export /root/r3.kpr --force)
+    state=$(wait_recover verified 1500)
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services did not come up after the recovery with --force")
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/r3.status.txt" 2>&1
+    [ "$rc" = 0 ] && [ "$state" = verified ] || problems+=("disks recover --force exited with '$rc', the recovery is '$state' (see r3-forced.status.txt)")
+    grep -qF '  found     its database holds an account other than the system account; --force overwrites it' "$OUT/r3-forced.status.txt" ||
+        problems+=("disks recover --force did not state what it overwrites (see r3-forced.status.txt)")
+    kept=$(recover_field_of KEPT)
+    [ "$(recover_field_of FORCED)|$(recover_field_of SOURCE)" = "1|export" ] && [ "$kept" = "$MNT/recovery-before-$(recover_field_of ID)" ] &&
+        guest "test -d $kept/volumes/arangodb_data/_data && test -f $kept/etc/secrets.env" ||
+        problems+=("what the recovery with --force replaced is not kept on the data disk and named (KEPT '$kept')")
+    grep -qF "  what the recovery replaced is kept in $kept until UPDATE_BACKUP_KEEP_DAYS have passed" "$OUT/r3.status.txt" ||
+        problems+=("disks status does not name what is kept (see r3.status.txt)")
+    out=$(recovered_checks r3 "$MNT/etc/secrets.env")
+    [ -z "$out" ] || problems+=("${out//$'\n'/; }")
+    guest 'rm -f /root/r3.kpr' || true
+    copies_snapshot || problems+=("the copies could not be listed")
+    if [ ${#problems[@]} -gt 0 ]; then fail r3 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record r3 PASS "$((SECONDS - start))s" "on an appliance with an account: refused without --force and with an earlier passphrase, nothing changed; with --force from the export placed and verified, what it replaced kept on the data disk and named in the status"
+    stop_vm
+}
+
+# x2 (R4, R6): a new appliance without any extra disk, first boot; the
+# export of r2-prep copied in; `disks recover --from-export FILE`: placed on
+# the system disk, healthy, verified, the data of d2 back.
+step_recover_export() {
+    [ -f "$RECOVER_EXPORT" ] || { record x2 SKIP - "needs the export of r2-prep"; return 1; }
+    reset_extras
+    rm -f "$WORK/x2.qcow2"
+    overlay_of "$DISK" "$WORK/x2.qcow2"
+    start_vm x2 bios virtio-scsi virtio off "$WORK/x2.qcow2" || { record x2 FAIL - "qemu did not start"; return 1; }
+    local secs problems=() rc state out
+    secs=$(boot_up x2 "$FIRST_BOOT_TIMEOUT") || return 1
+    guest 'cat >/root/x2.kpr' <"$RECOVER_EXPORT" || problems+=("the export could not be copied in")
+    rc=$(recover_run_on x2-recover --from-export /root/x2.kpr)
+    state=$(wait_recover verified 1500)
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services did not come up after the recovery")
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/x2.status.txt" 2>&1
+    [ "$rc" = 0 ] || { problems+=("disks recover exited with '$rc' (see x2-recover.status.txt)"); recover_a3 x2-a3; }
+    [ "$state" = verified ] || problems+=("the recovery is '$state', not verified (see x2.status.txt)")
+    [ "$(recover_field_of TARGET)|$(recover_field_of SOURCE)" = "system|export" ] ||
+        problems+=("the recovery record does not say: onto the system disk, from an export")
+    out=$(recovered_checks x2 /etc/kamerplanter/secrets.env)
+    [ -z "$out" ] || problems+=("${out//$'\n'/; }")
+    guest '! ls -d /var/lib/kamerplanter/recovery/* 2>/dev/null | grep -q .' ||
+        problems+=("what the recovery replaced, or its stage, is left on the system disk")
+    guest 'rm -f /root/x2.kpr' || true
+    if [ ${#problems[@]} -gt 0 ]; then fail x2 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record x2 PASS "${secs}s" "new appliance without disks: disks recover --from-export restored the secrets, account, encrypted setting and volume of d2 onto the system disk, healthy (verified), nothing left of what it replaced"
+    stop_vm
+}
+
 # r7: a release before the copies (the variant pre-recovery: the scripts of
 # develop at e6da0c6, before #239, which vm-tests.yml fetches) on the disks
 # of r1, as a fresh appliance with both disks named: it adopts the data disk,
@@ -1176,7 +1416,7 @@ open(p + \".bad\", \"wb\").write(bytes(d))" /root/x1.kpr' || problems+=("the dam
 PRE_RECOVERY_IMAGE=localhost/kamerplanter-appliance:test-pre-recovery
 R7_OLD_BACKUP=sha256:$(printf '4%.0s' {1..64})
 step_recovery_older() {
-    [ -f "$WORK/r1-recovery.sums" ] && [ -f "$(disk_file backup)" ] || { record r7 SKIP - "needs the disks of r1"; return 1; }
+    [ -f "$WORK/recovery.sums" ] && [ -f "$(disk_file backup)" ] || { record r7 SKIP - "needs the disks of r1"; return 1; }
     local context=$WORK/pre-recovery secs start=$SECONDS problems=() status
     [ -f "$context/rootfs/usr/libexec/kamerplanter/disks" ] || {
         record r7 FAIL - "the scripts of the release before the copies are not in $context/rootfs (the workflow vm-tests.yml fetches them)"
@@ -1215,8 +1455,9 @@ step_recovery_older() {
         problems+=("the cleanup of the release before the copies did not delete an old unrecorded backup (see r7-fetch.status.txt)")
     guest "! grep -q '\"event\":\"cleanup\",\"result\":\"error\"' /var/lib/kamerplanter/update/log.jsonl 2>/dev/null" ||
         problems+=("the cleanup of the release before the copies logged an error")
-    [ "$(guest "cd $COPIES && sha256sum -- *" 2>&1)" = "$(cat "$WORK/r1-recovery.sums")" ] ||
-        problems+=("recovery/ on the backup disk was changed by the release before the copies")
+    guest "cd $COPIES && sha256sum -- *" >"$OUT/r7-copies.status.txt" 2>&1 || true
+    cmp -s "$OUT/r7-copies.status.txt" "$WORK/recovery.sums" ||
+        problems+=("recovery/ on the backup disk was changed by the release before the copies (see r7-copies.status.txt)")
     guest "test -d /var/mnt/kamerplanter-backup/update-backup/$RECOVERY_BACKUP" ||
         problems+=("the backup of r1 on the backup disk is gone")
     wait_up 120 >/dev/null || problems+=("the services did not keep running")
@@ -1696,12 +1937,13 @@ step_system_older() {
 kill_vm 2>/dev/null
 : >"$RESULTS"
 steps=("$@")
-[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup recovery export recovery-older retire
+[ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup recovery export
+    recover-prep recover recover-forced recover-export recovery-older retire
     switch fallback reuse refuse older system system-older)
 for step in "${steps[@]}"; do
-    # Only first-reuse, move, refuse and system-older continue on the VM a
-    # step before left running.
-    case $step in move | first-reuse | refuse | system-older) ;; *) if vm_alive; then stop_vm; fi ;; esac
+    # Only first-reuse, move, refuse, system-older and recover-forced continue
+    # on the VM a step before left running.
+    case $step in move | first-reuse | refuse | system-older | recover-forced) ;; *) if vm_alive; then stop_vm; fi ;; esac
     "step_${step//-/_}"
     rc=$?
     [ "$rc" = 0 ] && continue

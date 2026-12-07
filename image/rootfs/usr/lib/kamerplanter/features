@@ -41,3 +41,12 @@ kdf-pins
 # rollback to a release without it is refused while such a label is pending;
 # no rollback and no update is made while a switch is not settled.
 data-disk-switch
+#
+# data-disk-recovery: the release recovers the appliance in place from a
+# recovery copy on the backup disk or an export (/usr/libexec/kamerplanter/
+# disks recover, recover.env, spec/distribution-requirements/ E21). No
+# release asks for it: the running release refuses an update, a return to
+# an earlier release and the cleanup while a recovery is not settled, and a
+# verified recovery onto the system disk writes /etc/kamerplanter into every
+# deployment, so a release returned to runs on the secrets it restored.
+data-disk-recovery
