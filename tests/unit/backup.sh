@@ -720,6 +720,8 @@ recover_sandbox placed
 expect "recovery placed: unhealthy returns to what ran before" "0|recover unhealthy unlocked" \
     "$(UNHEALTHY=1 tool health)|$(lines "$SB/disks-calls")"
 recover_sandbox placed data
+# A data disk set up (data.env) and not mounted: not in place.
+touch "$SB/var/lib/kamerplanter/disks/data.env"
 expect "recovery placed onto a data disk not in place: no decision" "0|" "$(tool health)|$(lines "$SB/disks-calls")"
 recover_sandbox verified system "VERIFIED=2026-01-02T00:10:00Z" "KEPT=/var/lib/kamerplanter/recovery/before-x"
 : >"$SB/out"
