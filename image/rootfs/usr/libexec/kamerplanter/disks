@@ -6043,7 +6043,7 @@ cmd_recover() {
         case $1 in
             --from-backup) [ -z "$origin" ] || usage; origin=backup ;;
             --from-export) [ -z "$origin" ] && [ $# -ge 2 ] && [ -n "$2" ] || usage; origin=export file=$2; shift ;;
-            --backup) { [ $# -ge 2 ] && backup_name_ok "$2"; } || usage; want=$2; shift ;;
+            --backup) [ $# -ge 2 ] && [ -n "$2" ] || usage; want=$2; shift ;;
             --force) opt_force=1 ;;
             *) usage ;;
         esac
@@ -6054,6 +6054,7 @@ cmd_recover() {
     role_vars data
     # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
     . /usr/lib/kamerplanter/env.sh
+    [ -z "$want" ] || backup_name_ok "$want" || usage
     label=recovery
     update_quiet "recover"
     exec 7>"$recovery_lock"

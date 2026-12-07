@@ -901,6 +901,14 @@ RECOVERY_NEW='recovery test passphrase 5678 changed'
 RECOVERY_RECORD=/var/lib/kamerplanter/disks/recovery.env
 RECOVERY_NOTICE='no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)'
 COPIES=/var/mnt/kamerplanter-backup/recovery
+
+# copies_snapshot: the checksums of recovery/ on the backup disk as the
+# running appliance leaves it, in $WORK/recovery.sums: what r7 compares with.
+# Taken by r1-change and again by each step after it that boots a release
+# with the copies on the backup disk (r2-prep, r2, r3), at its end.
+copies_snapshot() {
+    guest "cd $COPIES && sha256sum -- *" >"$WORK/recovery.sums" 2>&1
+}
 # The pre-update backup of r1, made by hand on the backup disk with the
 # checksums the update tool records, and the version it was taken for.
 RECOVERY_BACKUP=sha256:$(printf '2%.0s' {1..64})
@@ -1071,8 +1079,9 @@ step_recovery() {
     grep -q '^  exports made before .* open with the earlier passphrase, set on ' <<<"$status" ||
         problems+=("disks status does not say what the change means for exports (see r1-change-after.status.txt)")
     ! grep -q 'opens with an earlier passphrase only' <<<"$status" || problems+=("disks status names a copy under the earlier passphrase")
-    # What r7 checks a release before the copies leaves as it is.
-    guest "cd $COPIES && sha256sum -- *" >"$WORK/r1-recovery.sums" 2>&1 || problems+=("the copies could not be listed")
+    # What r7 checks a release before the copies leaves as it is (taken
+    # again by every later step that changes recovery/: copies_snapshot).
+    copies_snapshot || problems+=("the copies could not be listed")
     wait_up 120 >/dev/null || problems+=("the services did not keep running")
     if [ ${#problems[@]} -gt 0 ]; then fail r1-change "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
     record r1-change PASS - "the passphrase changed with the current one: generation 2, the same public key; the record and every copy open with the new passphrase only; the status says exports made before open with the earlier one"
@@ -1096,7 +1105,7 @@ step_recovery() {
 EXPORT_BACKUP=sha256:$(printf '6%.0s' {1..64})
 EXPORT_MARKER=x1-export-marker-of-the-test
 step_export() {
-    [ -f "$WORK/r1-recovery.sums" ] || { record x1 SKIP - "needs the appliance of r1"; return 1; }
+    [ -f "$WORK/recovery.sums" ] || { record x1 SKIP - "needs the appliance of r1"; return 1; }
     reset_extras
     with_disk data
     start_vm x1 bios virtio-scsi virtio off "$WORK/d3.qcow2" || { record x1 FAIL - "qemu did not start"; return 1; }
@@ -1273,6 +1282,7 @@ EOS
         fail r2-prep "$(IFS=';'; echo "${problems[*]}")"
         return 1
     fi
+    copies_snapshot || true
     record r2-prep PASS "${secs}s" "a pre-update backup of the databases of d2 on the backup disk, with its record and its copy beside it; an export of it over SSH"
     stop_vm
 }
@@ -1320,9 +1330,10 @@ step_recover() {
         problems+=("disks status does not show the recovery (see r2.status.txt)")
     [ "$(guest 'kamerplanter-update status --json | jq -r .dataRecovery.state' 2>&1)" = verified ] ||
         problems+=("kamerplanter-update status --json does not show the recovery")
-    # What r7 finds: the backup disk as r1 left it.
+    # The backup disk without the backup of r2-prep, as r7 finds it.
     guest "rm -rf $backup_disk_mount_guest/update-backup/$RECOVER_BACKUP $COPIES/$RECOVER_BACKUP.kpr" ||
         problems+=("the backup of r2-prep and its copy could not be removed")
+    copies_snapshot || problems+=("the copies could not be listed")
     if [ ${#problems[@]} -gt 0 ]; then fail r2 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
     record r2 PASS "${secs}s" "new appliance with a blank data disk and the backup disk: disks recover --from-backup restored the secrets, account, encrypted setting and volume of d2 onto the data disk in place, healthy (verified), nothing left of what it replaced, the passphrase nowhere"
 }
@@ -1360,6 +1371,7 @@ step_recover_forced() {
     out=$(recovered_checks r3 "$MNT/etc/secrets.env")
     [ -z "$out" ] || problems+=("${out//$'\n'/; }")
     guest 'rm -f /root/r3.kpr' || true
+    copies_snapshot || problems+=("the copies could not be listed")
     if [ ${#problems[@]} -gt 0 ]; then fail r3 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
     record r3 PASS "$((SECONDS - start))s" "on an appliance with an account: refused without --force and with an earlier passphrase, nothing changed; with --force from the export placed and verified, what it replaced kept on the data disk and named in the status"
     stop_vm
@@ -1404,7 +1416,7 @@ step_recover_export() {
 PRE_RECOVERY_IMAGE=localhost/kamerplanter-appliance:test-pre-recovery
 R7_OLD_BACKUP=sha256:$(printf '4%.0s' {1..64})
 step_recovery_older() {
-    [ -f "$WORK/r1-recovery.sums" ] && [ -f "$(disk_file backup)" ] || { record r7 SKIP - "needs the disks of r1"; return 1; }
+    [ -f "$WORK/recovery.sums" ] && [ -f "$(disk_file backup)" ] || { record r7 SKIP - "needs the disks of r1"; return 1; }
     local context=$WORK/pre-recovery secs start=$SECONDS problems=() status
     [ -f "$context/rootfs/usr/libexec/kamerplanter/disks" ] || {
         record r7 FAIL - "the scripts of the release before the copies are not in $context/rootfs (the workflow vm-tests.yml fetches them)"
@@ -1443,8 +1455,9 @@ step_recovery_older() {
         problems+=("the cleanup of the release before the copies did not delete an old unrecorded backup (see r7-fetch.status.txt)")
     guest "! grep -q '\"event\":\"cleanup\",\"result\":\"error\"' /var/lib/kamerplanter/update/log.jsonl 2>/dev/null" ||
         problems+=("the cleanup of the release before the copies logged an error")
-    [ "$(guest "cd $COPIES && sha256sum -- *" 2>&1)" = "$(cat "$WORK/r1-recovery.sums")" ] ||
-        problems+=("recovery/ on the backup disk was changed by the release before the copies")
+    guest "cd $COPIES && sha256sum -- *" >"$OUT/r7-copies.status.txt" 2>&1 || true
+    cmp -s "$OUT/r7-copies.status.txt" "$WORK/recovery.sums" ||
+        problems+=("recovery/ on the backup disk was changed by the release before the copies (see r7-copies.status.txt)")
     guest "test -d /var/mnt/kamerplanter-backup/update-backup/$RECOVERY_BACKUP" ||
         problems+=("the backup of r1 on the backup disk is gone")
     wait_up 120 >/dev/null || problems+=("the services did not keep running")
