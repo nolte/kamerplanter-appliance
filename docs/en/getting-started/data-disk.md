@@ -237,7 +237,7 @@ A missing backup disk stops nothing: the pre-update backup goes to the next loca
 
 A data disk can fail or get lost. What it holds goes with it: your file `kamerplanter.env`, the generated secrets in `secrets.env`, and the records in `/var/lib/kamerplanter/pinned/`. The backup disk holds only the database copies taken before updates, and a database restored without its secrets is of little use: its encrypted fields stay unreadable. Without more, an appliance whose data disk is lost can't be brought back as it was.
 
-A **recovery passphrase** changes that. It's the one secret that the appliance never keeps, and that a recovery needs. Once it's set, the appliance keeps [copies of the configuration, the secrets, and the pins](#recovery-copies-on-the-backup-disk) on the backup disk, locked so that the passphrase alone opens them. Without a backup disk, or in addition to it, you can [export](#exporting-a-recovery-file) a file to keep off the appliance. A command that restores an appliance from them is planned for a later release. Until a passphrase is set, `disks status` and `kamerplanter-update status` show:
+A **recovery passphrase** changes that. It's the one secret that the appliance never keeps, and that a recovery needs. Once it's set, the appliance keeps [copies of the configuration, the secrets, and the pins](#recovery-copies-on-the-backup-disk) on the backup disk, locked so that the passphrase alone opens them. Without a backup disk, or in addition to it, you can [export](#exporting-a-recovery-file) a file to keep off the appliance. [`disks recover`](#recovering-an-appliance) restores an appliance from them. Until a passphrase is set, `disks status` and `kamerplanter-update status` show:
 
 ```text
 recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
@@ -312,6 +312,35 @@ If it fails part way, the command says so and exits with status 1: delete what i
 It asks for the passphrase once, without showing it; without a terminal it reads it as the first line of standard input. It opens the key in the file's header with it, decrypts the rest into a pipe, and checks, as it streams past, that the file is whole and that what it holds matches the checksums recorded when it was written. Nothing is written to a file. It then says what kind of file it is, when and by which appliance it was written, the key generation, the release of its data and, for an export, the backup it holds. A wrong passphrase, a file changed or cut short anywhere, or content that doesn't match exits with status 1 and says why.
 
 On the appliance's console, `disks recovery verify - < FILE` reads the file from standard input and asks for the passphrase on the terminal; without a terminal it is refused, so over SSH name the file instead. The check covers the content, type, mode, owner, and name of everything; the extended attributes and hard links of a backup are checked when it's restored.
+
+### Recovering an appliance { #recovering-an-appliance }
+
+`disks recover` puts a recovery copy or an export back onto an appliance, in place: the configuration, the secrets, the pins, and the database of the pre-update backup in it. Use it on a new appliance after the data disk was lost, or on the same one after its data went wrong. As root, on the console or over SSH:
+
+```bash
+# from the backup disk: the newest copy beside a pre-update backup, or the one you name
+/usr/libexec/kamerplanter/disks recover --from-backup [--backup sha256:…]
+# from an export copied onto the appliance
+/usr/libexec/kamerplanter/disks recover --from-export kamerplanter-2026-12-07.kpr
+```
+
+**Before you start, on new hardware:** install the appliance as usual and let it boot once. If you use a data disk, name a new, blank one as in [Setting up a disk](#setting-up-a-disk); the recovery goes onto it, and onto the system disk when no data disk is set up. For `--from-backup`, name the old backup disk as well (`kamerplanter.backup-disk`, or `disks name backup …`), and give its key if it's [encrypted](#encryption). The new appliance doesn't need a passphrase of its own: the file opens with the one it was written under.
+
+**What it checks before it changes anything:** it asks for the passphrase once, without showing it; without a terminal it reads it as the first line of standard input. It refuses, and changes nothing, while an update, a move or switch of the data disk, or another recovery isn't settled; when the passphrase doesn't open the file, the file is changed or cut short, or the configuration or the backup in it doesn't match its recorded checksum; when the file holds no database (a `current.kpr` alone); when its data is of a newer release than the one running, or of an unknown release without `--force`; and when the target lacks room for the database with 10 % and 512 MiB to spare. It unpacks only onto the target's own file system, in a directory only root can read, and deletes that again when it refuses or you cancel. From the backup disk it restores the configuration of `current.kpr` when that's newer than the copy beside the backup and checks, and otherwise the one beside the backup.
+
+**An appliance that already holds data:** if this appliance's database holds an account other than the built-in system account, or a plant, the command refuses and names what it found; a database it can't ask counts as holding data. `--force` overwrites it, and then keeps what it replaced until the [keeping period](updates.md) `UPDATE_BACKUP_KEEP_DAYS` has passed.
+
+**What is lost:** the command then says what it restores and asks `Continue? [y/N]`; without a terminal, give `yes` as the line after the passphrase. Read the line `lost`: the database is that of the pre-update backup, so **everything written after that backup was taken is not restored**, such as plants, readings, and accounts added since. The configuration and secrets are those of the copy, which is usually more recent. The recovery passphrase itself isn't restored (it lives on the system disk): [set it again](#setting-the-recovery-passphrase) afterwards. In your restored `kamerplanter.env`, lines that named disks of the old appliance are commented out.
+
+**Placing it:** the services stop, the appliance moves what it restores into place, keeping what it replaces on the same disk, and starts the services on it. The same health check as after an update then decides: when it passes, the recovery is **verified** and what it replaced is deleted (or kept after `--force`, see above); when it fails, the appliance **returns to what it ran on before** and records the recovery as **failed**. A reset or power cut at any point continues or returns from where it stopped at the next boot. While a recovery isn't settled, no update is fetched or activated, a return to an earlier release is refused, also with `--force`, and the backups aren't cleaned up.
+
+**Checking it:** `disks status` shows a line such as
+
+```text
+  recovered onto the data disk kp-data on 2026-12-07T10:02:11Z, from the pre-update backup of 5a5a5a5a5a5a taken 2026-12-01T03:00:12Z; healthy since 2026-12-07T10:06:40Z
+```
+
+and `kamerplanter-update status` the same (`dataRecovery` in `--json`). Then log in with an account you had, and open a record with an encrypted field: it reads only when the secrets match the database. If the recovery failed, the status says why; the appliance runs as before, and you can try again.
 
 ### What to keep, and what is lost without it
 

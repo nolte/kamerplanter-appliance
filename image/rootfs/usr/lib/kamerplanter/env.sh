@@ -18,8 +18,9 @@
 # update being checked (pending_record), and holds the release comparison and
 # the release marker of the data disk (release_version below), and the
 # locations of the pre-update backup with the decisions about them
-# (backup_locations below), and the record of the recovery passphrase with
-# the age calls around it (recovery_record below).
+# (backup_locations below), the record of the recovery passphrase with
+# the age calls around it (recovery_record below), and the record of a
+# recovery in place (data_disk_recover below).
 declare -A cfg cfg_from
 cfg_invalid=()
 cfg_ignored=()
@@ -1774,4 +1775,31 @@ recovery_check_problem() {
     if [ -z "$want" ] || [ "$want" != "$got" ]; then
         echo "the pre-update backup in it does not match the checksum recorded when it was taken"
     fi
+}
+
+# ---------------------------------------------------------------------------
+# A recovery in place (spec/distribution-requirements/ E21, project/
+# requirements/data-disk-recovery.md R5-R8): `disks recover` restores the
+# configuration, the secrets, the pins and the database of a pre-update
+# backup from a recovery copy on the backup disk or from an export, onto the
+# appliance as it runs now: the system disk, or the data disk in place. The
+# disk service (/usr/libexec/kamerplanter/disks, which explains the states)
+# records it on the system disk. STATE is requested, placing, placed,
+# verified, falling-back or failed; the recovery is unsettled from requested
+# to falling-back, and the update tool neither fetches, applies, returns to
+# a release nor cleans up meanwhile (E18), and the disk service starts no
+# move, switch or other recovery.
+data_disk_recover=/var/lib/kamerplanter/disks/recover.env
+
+# recover_field KEY: the value of KEY in the recovery record; empty when
+# there is none.
+recover_field() { record_field "$1" "$data_disk_recover"; }
+
+# recover_unsettled: whether a recovery is under way: its record says
+# requested, placing, placed or falling-back.
+recover_unsettled() {
+    case $(recover_field STATE) in
+        requested | placing | placed | falling-back) return 0 ;;
+    esac
+    return 1
 }

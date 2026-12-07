@@ -671,6 +671,80 @@ mkdir -p "$st/backup/$OLD"
 expect "switch onto the system disk, verified: its backups are read as any on the system disk" "0|null" \
     "$(tool status --json)|$(jq -c '.backups[0].problem' "$SB/out")"
 
+# U14 (#232, E18, E21): while a recovery is not settled, nothing is fetched,
+# applied, returned to or cleaned up, also not with --force; a placed
+# recovery is decided by the health check, the same one as for an update;
+# the statuses show it; a verified one whose replaced data is kept asks the
+# disk service to clean it up.
+expect "features: this image lists data-disk-recovery" yes "$(feat "$root/image/rootfs" data-disk-recovery)"
+# recover_sandbox STATE [TARGET] [KEY=VALUE...]: a sandbox with a recovery
+# at STATE onto TARGET (system), a backup for the rollback target, a newer
+# release staged and a pre-update backup on the system disk due for deletion.
+recover_sandbox() {
+    local state=$1 target=${2:-system}
+    shift 2 || shift $#
+    new_sandbox "$knows"$'\ndata-disk-switch'
+    mkdir -p "$st/backup/$OLD"
+    printf 'LOCATION=system-disk\nSHA256=x\nTAKEN=2000-01-01T00:00:00Z\n' >"$st/backups/$OLD"
+    {
+        printf 'STATE=%s\nID=5a6b7c8d-1111-4222-8333-944455556666\nSOURCE=backup\nFILE=%s.kpr\nTARGET=%s\nBACKUP=%s\n' \
+            "$state" "$OLD" "$target" "$OLD"
+        printf 'TAKEN=2026-01-01T00:00:00Z\nDATA_RELEASE=1.1\nFORCED=0\nREQUESTED=2026-01-02T00:00:00Z\nPLACED=2026-01-02T00:01:00Z\n'
+        if [ $# -gt 0 ]; then printf '%s\n' "$@"; fi
+    } >"$SB/var/lib/kamerplanter/disks/recover.env"
+    jq --arg v "sha256:$(printf '%064d' 5)" \
+        '.status.staged = {image: {imageDigest: $v, version: "1.3", image: {image: "ghcr.io/example/appliance:stable", transport: "registry"}}}' \
+        "$SB/bootc.json" >"$SB/bootc.json.new" && mv "$SB/bootc.json.new" "$SB/bootc.json"
+}
+recovered_refusal() { grep -q '"event":"apply","result":"refused","detail":"a recovery is' "$st/log.jsonl" 2>/dev/null && echo yes || echo no; }
+for w in requested placing placed falling-back; do
+    recover_sandbox "$w"
+    expect "recovery $w: apply refused, nothing activated" "1|yes||" \
+        "$(tool apply)|$(recovered_refusal)|$(lines "$SB/calls")|$(cat "$st/pending" 2>/dev/null)"
+    recover_sandbox "$w"
+    expect "recovery $w: rollback refused, also with --force" "1|1||yes" \
+        "$(tool rollback)|$(tool rollback --force)|$(lines "$SB/calls")|$(said "a recovery is $w; return to an earlier version once it is verified or failed")"
+    recover_sandbox "$w"
+    expect "recovery $w: fetch fetches nothing, the cleanup deletes nothing" "0|yesyes|yes|yes|" \
+        "$(SKOPEO_OFFERS="sha256:$(printf '%064d' 6) 1.4" tool fetch)|$(said "a recovery is $w (see: ")$(said "disks status); not fetching")|$(said "a recovery is $w; the backups are cleaned up once it is verified or failed")|$([ -d "$st/backup/$OLD" ] && [ -e "$st/backups/$OLD" ] && echo yes)|$(lines "$SB/disks-calls")"
+done
+recover_sandbox verified
+expect "recovery verified: apply not refused for it" "no" "$(tool apply >/dev/null; recovered_refusal)"
+recover_sandbox failed
+tool fetch >/dev/null
+expect "recovery failed: the cleanup deletes as without a recovery" no "$([ -e "$st/backups/$OLD" ] && echo yes || echo no)"
+recover_sandbox placed
+expect "recovery placed: healthy is recorded by the disk service" "0|recover healthy unlocked" \
+    "$(tool health)|$(lines "$SB/disks-calls")"
+recover_sandbox placed
+expect "recovery placed: unhealthy returns to what ran before" "0|recover unhealthy unlocked" \
+    "$(UNHEALTHY=1 tool health)|$(lines "$SB/disks-calls")"
+recover_sandbox placed data
+expect "recovery placed onto a data disk not in place: no decision" "0|" "$(tool health)|$(lines "$SB/disks-calls")"
+recover_sandbox verified system "VERIFIED=2026-01-02T00:10:00Z" "KEPT=/var/lib/kamerplanter/recovery/before-x"
+: >"$SB/out"
+expect "recovery verified, what it replaced kept: the status says so" \
+    "0|verified|system|/var/lib/kamerplanter/recovery/before-x|true|false" \
+    "$(tool status --json)|$(jq -r .dataRecovery.state "$SB/out")|$(jq -r .dataRecovery.target "$SB/out")|$(jq -r .dataRecovery.keptIn "$SB/out")|$(jq -r '.dataRecovery.backupTaken == "2026-01-01T00:00:00Z"' "$SB/out")|$(jq -r .dataRecovery.forced "$SB/out")"
+: >"$SB/out"
+tool status >/dev/null
+expect "recovery verified: the status text says so" yes \
+    "$(said "Data recovery:  onto the system disk on 2026-01-02T00:01:00Z, from the pre-update backup of ${OLD:7:12} taken 2026-01-01T00:00:00Z, healthy since 2026-01-02T00:10:00Z; what it replaced is kept in /var/lib/kamerplanter/recovery/before-x")"
+recover_sandbox verified system "VERIFIED=2026-01-02T00:10:00Z" "KEPT=/var/lib/kamerplanter/recovery/before-x"
+tool fetch >/dev/null
+expect "recovery verified, what it replaced kept: the cleanup asks the disk service" yes \
+    "$(grep -q '^cleanup [0-9]* locked$' "$SB/disks-calls" 2>/dev/null && echo yes)"
+recover_sandbox verified system "VERIFIED=2026-01-02T00:10:00Z" "CLEANED=2026-01-02T00:10:00Z"
+tool fetch >/dev/null
+expect "recovery verified and cleaned up: the disk service is not asked" "" "$(lines "$SB/disks-calls")"
+recover_sandbox placing
+: >"$SB/out"
+expect "recovery placing: JSON and text" "0|placing|yes" \
+    "$(tool status --json)|$(jq -r .dataRecovery.state "$SB/out")|$(: >"$SB/out"; tool status >/dev/null; said "Data recovery:  onto the system disk, being placed")"
+new_sandbox "$knows"
+: >"$SB/out"
+expect "no recovery: dataRecovery is null" "0|null" "$(tool status --json)|$(jq -c .dataRecovery "$SB/out")"
+
 # A manual rollback to a release before keyed pins (#103), which checks only
 # the unkeyed pins, is refused once one of them is gone, unless forced: that
 # release would generate a value missing from secrets.env anew (#104). The
