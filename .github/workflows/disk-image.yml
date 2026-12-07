@@ -172,11 +172,17 @@ jobs:
           # Signatures go next to the image, where the appliance looks for them.
           sudo install -D -m 0644 image/rootfs/usr/share/containers/registries.d/kamerplanter-appliance.yaml \
             /etc/containers/registries.d/kamerplanter-appliance.yaml
-          sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN" >/dev/null
+          # One named credentials file for the login and the push: root's
+          # default file depends on the environment sudo passes on, and a push
+          # that finds no credentials asks GHCR anonymously and gets a 403.
+          auth="$keys/auth.json"
+          sudo skopeo login --authfile "$auth" ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN" >/dev/null
+          sudo skopeo login --authfile "$auth" --get-login ghcr.io >/dev/null ||
+            { echo "::error::no credentials for ghcr.io in $auth after the login"; exit 1; }
           # Through an OCI layout: layers that container storage cannot
           # reproduce byte for byte cannot be signed on their way out of it.
           sudo podman push --remove-signatures localhost/kamerplanter-appliance:ci "oci:$keys/oci"
-          sudo skopeo copy --retry-times 3 --authfile /run/containers/0/auth.json --digestfile "$keys/digest" \
+          sudo skopeo copy --retry-times 3 --authfile "$auth" --digestfile "$keys/digest" \
             --sign-by-sigstore-private-key "$keys/key" --sign-passphrase-file "$keys/pass" \
             "oci:$keys/oci" "docker://$IMAGE:$VERSION"
           digest=$(cat "$keys/digest")
