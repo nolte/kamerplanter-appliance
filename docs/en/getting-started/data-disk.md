@@ -231,6 +231,8 @@ attach it (file system UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10), then run: sys
 
 `kamerplanter-update status` reports the data disk as not in place. Plug the disk back in, then run `systemctl restart kamerplanter.target`, or reboot.
 
+If the disk can't come back (it failed, or it's gone), the appliance stays stopped until you recover it: with a [recovery passphrase](#recovering-after-a-lost-data-disk) set, `disks recover … --onto` brings it back without that disk, onto the system disk or onto a new blank disk. See [When the data disk of this appliance is lost](#when-the-data-disk-of-this-appliance-is-lost).
+
 A missing backup disk stops nothing: the pre-update backup goes to the next location.
 
 ## Recovering after a lost data disk
@@ -341,6 +343,27 @@ On the appliance's console, `disks recovery verify - < FILE` reads the file from
 ```
 
 and `kamerplanter-update status` the same (`dataRecovery` in `--json`). Then log in with an account you had, and open a record with an encrypted field: it reads only when the secrets match the database. If the recovery failed, the status says why; the appliance runs as before, and you can try again.
+
+### When the data disk of this appliance is lost { #when-the-data-disk-of-this-appliance-is-lost }
+
+When the appliance itself is fine but its data disk is [missing](#when-the-data-disk-is-missing) and won't come back, recover on the same appliance, without that disk. With the services stopped there's no database to ask, so the command needs to be told explicitly, with `--onto`:
+
+```bash
+# onto the system disk; no data disk is set up afterwards
+/usr/libexec/kamerplanter/disks recover --from-export kamerplanter-2026-12-07.kpr --onto system
+# onto the system disk first, then moved onto a new, blank disk
+/usr/libexec/kamerplanter/disks recover --from-backup --onto /dev/disk/by-id/usb-NEW_DISK
+```
+
+Without `--onto` the command refuses before it asks for the passphrase, and says so. With it:
+
+- **The lost disk is never written to.** The recovery goes onto the system disk, so the system disk needs room for the database with 10 % and 512 MiB to spare. While it's placed, the appliance records no data disk at all. When it's verified, the lost disk becomes a **former data disk**: should you attach it again, it's labelled `kp-data-former` and never taken for the data disk, so it doesn't count as a second `kp-data`. Nothing else on it is changed. When the recovery fails instead, the appliance records the lost disk as its data disk again and stays stopped, as before.
+- **The database isn't asked** whether it holds accounts or plants: it lies on the lost disk. What lies on the system disk underneath (an old copy from before a [move](#moving-an-appliance-onto-a-data-disk)) is kept until the services passed the health check, and then deleted.
+- **`--onto DISK`** names a blank disk by its `/dev/disk/by-id/` or `/dev/disk/by-uuid/` path. It must hold nothing at all (wipe it first with `wipefs -a`, if what it holds may go), have room for the data, and be neither the backup disk nor the lost disk. Once the recovery is verified, the appliance names that disk as data disk and [moves](#moving-an-appliance-onto-a-data-disk) the data onto it, with its own health check, as for any data disk named on an appliance with data on its system disk. To have it encrypted, supply its key as for any data disk ([Encryption](#encryption)) before you start.
+- **An encrypted lost disk** needs `--unencrypted` as well: its data lands on the system disk unencrypted, and with `--onto DISK` stays there until the move's keeping period is over. The stored key of the lost disk is deleted once the recovery is verified; keep your own copy if you might want to read the disk again.
+- **Nothing else may name a data disk** meanwhile: a credential `kamerplanter.data-disk` would set the lost disk, or the new one, up again in the middle of the recovery, so the command refuses until it's removed. `disks name` and `disks recovery export` are refused while a recovery isn't settled.
+
+`disks status` shows the lost disk (`past the lost data disk …`) and, with `--onto DISK`, when that disk is named and the move's progress; `kamerplanter-update status --json` shows `lostDisk` and `onto` in `dataRecovery`.
 
 ### What to keep, and what is lost without it
 

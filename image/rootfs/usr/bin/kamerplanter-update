@@ -1032,12 +1032,14 @@ cmd_status() {
             --arg config "$(recover_field CONFIG_FROM)" --arg forced "$(recover_field FORCED)" \
             --arg requested "$(recover_field REQUESTED)" --arg placed "$(recover_field PLACED)" \
             --arg verified "$(recover_field VERIFIED)" --arg failed "$(recover_field FAILED)" \
-            --arg reason "$(recover_field REASON)" --arg kept "$(recover_field KEPT)" --arg cleaned "$(recover_field CLEANED)" '
+            --arg reason "$(recover_field REASON)" --arg kept "$(recover_field KEPT)" --arg cleaned "$(recover_field CLEANED)" \
+            --arg onto "$(recover_field ONTO)" --arg lost "$(recover_field LOST_UUID)" --arg handed "$(recover_field HANDED)" '
             def n: if . == "" then null else . end;
             {state: ($state | n), source: ($source | n), file: ($file | n), target: ($target | n),
              backup: ($backup | n), backupTaken: ($taken | n), dataRelease: ($release | n), configFrom: ($config | n),
              forced: ($forced == "1"), requested: ($requested | n), placed: ($placed | n), healthy: ($verified | n),
-             failed: ($failed | n), reason: ($reason | n), keptIn: ($kept | n), deleted: ($cleaned | n)}')
+             failed: ($failed | n), reason: ($reason | n), keptIn: ($kept | n), deleted: ($cleaned | n),
+             onto: ($onto | n), lostDisk: ($lost | n), ontoNamed: ($handed | n)}')
     fi
     # The recovery passphrase (E19): whether it is set, or why its record
     # cannot be used; with one set, its copies on the backup disk (E20,

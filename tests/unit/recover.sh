@@ -4,7 +4,7 @@
 # project/requirements/data-disk-recovery.md R5-R8): `disks recover`
 # (image/rootfs/usr/libexec/kamerplanter/disks) with the readers and writers
 # of recovery files in image/rootfs/usr/lib/kamerplanter/env.sh, with the
-# real age and tar. Cases U11-U13 of the plan of #232 (U14, the update
+# real age and tar. Cases U11-U13 and U15 of the plan of #232 (U14, the update
 # tool, is in tests/unit/backup.sh, beside its sandbox):
 #   - U11 recover_refusal: an update undecided, a move, a switch or a
 #     recovery unsettled, the data disk, the header, the passphrase, the
@@ -25,6 +25,15 @@
 #     --force, a database that cannot be asked, no confirmation, a file
 #     changed, a backup that does not match its checksum, data of a newer
 #     release, an update undecided, a copy without a database, not as root
+#   - U15 past a lost data disk (case (b), --onto): recover_onto_refusal; the
+#     commit that sets the lost disk's records aside (recover-from.env, its
+#     key, move.env, its naming), a reset in it, a commit that fails half
+#     way, the return that puts them back, the former disk once verified,
+#     --onto DISK named once (and not over a naming made meanwhile); the
+#     command refused without --onto, for an encrypted disk without
+#     --unencrypted, for a naming elsewhere, a DISK not blank or too small,
+#     and requested past it without asking the database; `disks name` and
+#     `disks recovery export` refused while a recovery is unsettled
 #   - no passphrase, identity or public key in an argument, output or file
 # Needs age and age-keygen (ci.yml installs them), python3, jq, getfattr,
 # flock and GNU tar; no root, no disk and no VM. Every unwrap runs age's
@@ -244,6 +253,8 @@ appliance() {
     recovery_record=$records/recovery.env appliance_id_file=$records/appliance-id backup_disk_mount=$T/backup-disk
     recover_system_dir=$T/sys/var/lib/kamerplanter/recovery
     record=$records/data.env mnt=$T/mnt unit=kamerplanter-data-disk.service
+    keys=$records/keys recover_from=$records/recover-from.env recover_from_key=$records/keys/recover-from.key
+    data_disk_former=$records/former-disks
     data_disk_places=(
         "etc $T/sys/etc/kamerplanter"
         "pinned $T/sys/var/lib/kamerplanter/pinned"
@@ -264,6 +275,7 @@ stubs() {
     system_places_label() { echo label >>"$T/calls"; }
     request_check() { echo check >>"$T/calls"; }
     restart_unit() { echo restart >>"$T/calls"; }
+    former_relabel() { echo relabel >>"$T/calls"; }
     die() { echo "die $*" >>"$T/calls"; exit 1; }
     same_mount() {
         case $1 in */etc) return 1 ;; esac
@@ -515,6 +527,15 @@ recover_on() {
         sys_tree old
         recover_fresh_query() { printf '%s\n' "${A3_OUT-KP-A3 [0,0]}"; return "${A3_RC:-0}"; }
         recover_running_release() { printf '%s' "${RUNNING-1.1.0}"; }
+        # Case (b): a lost data disk (LOST_DISK), what else names a data
+        # disk (SOURCES), and the disk of --onto DISK (ONTO_WHY, ONTO_ROOM).
+        switch_sources() { printf '%s' "${SOURCES-}"; }
+        owner_problem() { :; }
+        recover_onto_check() { onto_why=${ONTO_WHY-} onto_room=${ONTO_ROOM:-999999999999}; }
+        if [ -n "${LOST_DISK-}" ]; then
+            printf 'LABEL=kp-data\nTYPE=ext4\nUUID=%s\nENCRYPTION=%s\n' "$LOST" "${LOST_ENC:-none}" >"$records/data.env"
+            printf 'DATA_DISK=/dev/disk/by-id/virtio-lost\n' >"$naming_file"
+        fi
         if [ -n "${BACKUP_DISK-}" ]; then
             mkdir -p "$backup_disk_mount"
             cp -a "$BACKUP_DISK/." "$backup_disk_mount/"
@@ -654,6 +675,238 @@ EOF
 R=$work/n15
 expect "an export on standard input without a terminal: refused" "1|yes|no|" \
     "$(setsid -w bash "$work/recover-driver.sh" "$R" --from-export - <"$work/export.kpr" >"$R.out" 2>&1; echo $?)|$(said "$R" 'the passphrase is asked for on the terminal, and there is none')|$(exists "$R/disks/recover.env")|$(ls -A "$R/recovery" 2>/dev/null)"
+
+# --- U15: past a lost data disk (case (b), --onto) -------------------------
+
+LOST=c0ffee00-1111-4222-8333-944455556666
+LOST_NAME=/dev/disk/by-id/virtio-lost
+NEW_DISK=/dev/disk/by-id/virtio-new
+expect "U15: --onto past a lost disk may go on" "" "$(rf data=lost)"
+starts "U15: a lost disk without --onto names --onto" \
+    "the data disk is set up but not in place (see: systemctl status kamerplanter-data-disk.service); to recover without it, give --onto system" \
+    "$(rf data=missing)"
+for row in "ok|||0|" "not-set-up|||0|" "lost|system|none|0|" "lost|$NEW_DISK|none|0|" "lost|system|luks2|1|" "missing|system|none|0|" \
+    "foreign|system|none|0|" "ok|system||0|--onto is for a data disk that is set up and not in place" \
+    "not-set-up|$NEW_DISK||0|--onto is for a data disk that is set up and not in place" \
+    "ok|||1|--unencrypted goes with --onto" "lost|system|none|1|--unencrypted is for a lost data disk that was encrypted" \
+    "lost|system|luks2|0|the lost data disk was encrypted (LUKS2), and the recovery restores its data onto the system disk unencrypted; give --unencrypted to recover so" \
+    "lost|$NEW_DISK|luks2|0|the lost data disk was encrypted (LUKS2), and the recovery restores its data onto the system disk unencrypted, until the move onto $NEW_DISK has passed its health check and its keeping period; give --unencrypted to recover so"; do
+    IFS='|' read -r a b c e want <<<"$row"
+    starts "U15 recover_onto_refusal $a, --onto '${b}', ${c:-no} encryption, --unencrypted $e" "$want" "$(recover_onto_refusal "$a" "$b" "$c" "$e")"
+    if [ -z "$want" ]; then expect "U15 recover_onto_refusal $a, --onto '${b}': nothing to refuse" "" "$(recover_onto_refusal "$a" "$b" "$c" "$e")"; fi
+done
+
+# lost_requested ONTO: on T, a data disk set up (encrypted, its key stored,
+# named, a move of it recorded) and not in place, and a recovery past it
+# requested onto the system disk, with --onto ONTO, its stage there; the
+# record of the lost disk kept as the command keeps it.
+lost_requested() {
+    sys_tree old
+    mkdir -p "$keys"
+    printf 'LABEL=kp-data\nTYPE=ext4\nUUID=%s\nENCRYPTION=luks2\nNAMED=%s\n' "$LOST" "$LOST_NAME" >"$record"
+    printf 'lost-disk-key-fixture\n' >"$keys/data.key"
+    printf 'DATA_DISK=%s\nDATA_DISK_FORCE=1\nBACKUP_DISK=/dev/disk/by-id/virtio-bk\n' "$LOST_NAME" >"$naming_file"
+    printf 'STATE=cleaned\nMOVE_ID=%s\n' "$ID" >"$data_disk_move"
+    cp "$record" "$recover_from"
+    recover_write --new STATE=requested ID=$RID SOURCE=export FILE=x.kpr TARGET=system ONTO="$1" BACKUP="$D" \
+        TAKEN=2026-01-01T00:00:00Z DATA_RELEASE=1.1.0 FORCED=0 UNENCRYPTED=1 LOST_UUID=$LOST LOST_ENCRYPTION=luks2 \
+        LOST_NAMING="$LOST_NAME" REQUESTED=2026-01-02T00:00:00Z
+    recover_dirs system $RID
+    stage_of "$recover_stage" new
+}
+# lost_records T: the records of T as "data.env|recover-from.env|data.key|
+# recover-from.key|move.env|archived move.env|naming.env|former-disks".
+lost_records() {
+    local r=$1/disks
+    printf '%s|%s|%s|%s|%s|%s|%s|%s' "$(exists "$r/data.env")" "$(exists "$r/recover-from.env")" "$(exists "$r/keys/data.key")" \
+        "$(exists "$r/keys/recover-from.key")" "$(exists "$r/move.env")" "$(exists "$r/move-before-recover-$RID.env")" \
+        "$(grep -v '^#' "$r/naming.env" 2>/dev/null | paste -sd,)" "$(cut -d' ' -f1,2,3,5 "$r/former-disks" 2>/dev/null | paste -sd,)"
+}
+# The commit: placed on the system disk; the records name no data disk.
+S=$work/lost1
+mkdir -p "$S"
+on "$S" lost_requested system
+on "$S" recover_run system >/dev/null
+expect "U15 commit: placed on the system disk, the restored data in the locations" "placed|$NEW_WORDS" "$(state_of "$S")|$(on "$S" words_sys)"
+expect "U15 commit: data.env, the key, move.env and the naming of the lost disk set aside; not yet a former disk" \
+    "no|yes|no|yes|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|" "$(lost_records "$S")"
+expect "U15 commit: the key kept byte for byte" lost-disk-key-fixture "$(cat "$S/disks/keys/recover-from.key")"
+expect "U15 commit: labelled, deployments written, the check requested; nothing relabelled" "label|deploy-etc write recover|check" \
+    "$(paste -sd'|' "$S/calls")"
+# Healthy: verified, the lost disk a former disk (pending its label), its
+# record and its key gone; --onto system names no disk.
+: >"$S/calls"
+on "$S" recover_checked healthy >/dev/null
+expect "U15 healthy: verified, a former disk pending its label, record and key gone, no disk named" \
+    "verified|no|no|no|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|$LOST former $RID pending|relabel" \
+    "$(state_of "$S")|$(lost_records "$S")|$(paste -sd'|' "$S/calls")"
+expect "U15 healthy: the status names the former data disk" yes \
+    "$(on "$S" recover_status | grep -qxF "  past the lost data disk $LOST, a former data disk now (labelled kp-data-former once it is attached)" && echo yes)"
+on "$S" recover_settle >/dev/null
+expect "U15 settle: a later start changes nothing" "verified|no|no|no|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|$LOST former $RID pending|" \
+    "$(state_of "$S")|$(lost_records "$S")|$(field_of "$S" HANDED)"
+
+# A reset between the commit's records and its record: the next start
+# completes it.
+S=$work/lost2
+mkdir -p "$S"
+on "$S" lost_requested system
+on "$S" eval 'eval "real_advance() $(declare -f recover_advance | tail -n +2)"; recover_advance() { [ "$1" != committed ] || exit 3; real_advance "$@"; }; recover_run system' >/dev/null
+expect "U15 a reset before the commit is recorded: placing, the records set aside already" \
+    "placing|no|yes|no|yes|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|" "$(state_of "$S")|$(lost_records "$S")"
+on "$S" recover_run system >/dev/null
+expect "U15 a reset before the commit is recorded: the next start commits" "placed|$NEW_WORDS|no|yes|no|yes|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|" \
+    "$(state_of "$S")|$(on "$S" words_sys)|$(lost_records "$S")"
+
+# Unhealthy: back to what ran before, the lost disk set up again (and missing
+# again, E12), its naming without the force, nothing of it a former disk.
+S=$work/lost3
+mkdir -p "$S"
+on "$S" lost_requested system
+on "$S" recover_run system >/dev/null
+on "$S" recover_checked unhealthy "kamerplanter-backend is not running" >/dev/null
+on "$S" recover_run system >/dev/null
+expect "U15 fallback: failed, what ran before is back, the records name the lost disk again" \
+    "failed|$OLD_WORDS|yes|yes|yes|no|yes|no|DATA_DISK=$LOST_NAME,BACKUP_DISK=/dev/disk/by-id/virtio-bk|" \
+    "$(state_of "$S")|$(on "$S" words_sys)|$(lost_records "$S")"
+expect "U15 fallback: data.env and the key as they were" "yes|lost-disk-key-fixture" \
+    "$(cmp -s "$S/disks/data.env" "$S/disks/recover-from.env" && echo yes)|$(cat "$S/disks/keys/data.key")"
+on "$S" recover_settle >/dev/null
+expect "U15 fallback: the next start deletes the record kept at the request" "yes|no" \
+    "$(exists "$S/disks/data.env")|$(exists "$S/disks/recover-from.env")"
+on "$S" eval 'recover_write STATE=falling-back; recover_run system' >/dev/null
+expect "U15 fallback: returning again changes nothing" "failed|$OLD_WORDS|yes|no|yes|no|yes|no" \
+    "$(state_of "$S")|$(on "$S" words_sys)|$(lost_records "$S" | cut -d'|' -f1-6)"
+
+# A commit that fails half way returns what it set aside already.
+S=$work/lost4
+mkdir -p "$S"
+on "$S" lost_requested system
+on "$S" eval 'mv() { if [[ ${4-} == *move-before-recover-* ]]; then return 1; fi; command mv "$@"; }; recover_run system' >/dev/null
+expect "U15 a commit that fails: failed, what ran before and the records of the lost disk back" \
+    "failed|$OLD_WORDS|yes|yes|yes|no|yes|no|DATA_DISK=$LOST_NAME,DATA_DISK_FORCE=1,BACKUP_DISK=/dev/disk/by-id/virtio-bk|" \
+    "$(state_of "$S")|$(on "$S" words_sys)|$(lost_records "$S")"
+expect "U15 a commit that fails: the reason names it" yes \
+    "$(field_of "$S" REASON | grep -qF "could not be kept as $S/disks/move-before-recover-$RID.env" && echo yes)"
+
+# Abandoned before anything moved: nothing of the lost disk changed.
+S=$work/lost5
+mkdir -p "$S"
+on "$S" lost_requested system
+rm -rf "$S/sys/var/lib/kamerplanter/recovery/stage-$RID"
+on "$S" recover_run system >/dev/null
+on "$S" recover_settle >/dev/null
+expect "U15 the stage gone: failed, the lost disk's records untouched, the kept record gone" \
+    "failed|$OLD_WORDS|yes|no|yes|no|yes|no|DATA_DISK=$LOST_NAME,DATA_DISK_FORCE=1,BACKUP_DISK=/dev/disk/by-id/virtio-bk|" \
+    "$(state_of "$S")|$(on "$S" words_sys)|$(lost_records "$S")"
+# Another data disk set up since the request: abandoned.
+S=$work/lost6
+mkdir -p "$S"
+on "$S" eval 'lost_requested system; sed -i "s/^UUID=.*/UUID=0a0a0a0a-0000-4000-8000-000000000000/" "$record"'
+on "$S" recover_run system >/dev/null
+expect "U15 another data disk set up since the request: failed, nothing changed" "failed|$OLD_WORDS|yes" \
+    "$(state_of "$S")|$(on "$S" words_sys)|$(field_of "$S" REASON | grep -q 'a data disk is set up since' && echo yes)"
+
+# --onto DISK: verified, the unit restarted; DISK named once (E11 moves the
+# data onto it at that start).
+S=$work/lost7
+mkdir -p "$S"
+on "$S" lost_requested "$NEW_DISK"
+on "$S" recover_run system >/dev/null
+expect "U15 --onto DISK: the status before the check says where the data goes" yes \
+    "$(on "$S" recover_status | grep -qxF "  once it is verified, the data is moved onto $NEW_DISK" && echo yes)"
+: >"$S/calls"
+on "$S" recover_checked healthy >/dev/null
+expect "U15 --onto DISK: verified, DISK named without a force, recorded, the unit restarted" \
+    "verified|DATA_DISK=$NEW_DISK,BACKUP_DISK=/dev/disk/by-id/virtio-bk|yes|relabel|restart" \
+    "$(state_of "$S")|$(lost_records "$S" | cut -d'|' -f7)|$([ -n "$(field_of "$S" HANDED)" ] && [ "$(field_of "$S" HANDED)" != skipped ] && echo yes)|$(paste -sd'|' "$S/calls")"
+on "$S" eval 'printf "BACKUP_DISK=/dev/disk/by-id/virtio-bk\n" >"$naming_file"; recover_settle' >/dev/null
+expect "U15 --onto DISK: named once only, not again after a naming removed by hand" "BACKUP_DISK=/dev/disk/by-id/virtio-bk" \
+    "$(lost_records "$S" | cut -d'|' -f7)"
+# A reset between the recovery verified and DISK named: the next start names it.
+S=$work/lost8
+mkdir -p "$S"
+on "$S" eval 'lost_requested "$NEW_DISK"; recover_run system; recover_write STATE=verified VERIFIED=2026-01-03T00:00:00Z' >/dev/null
+on "$S" recover_settle >/dev/null
+expect "U15 --onto DISK after a reset: named at the next start" "DATA_DISK=$NEW_DISK,BACKUP_DISK=/dev/disk/by-id/virtio-bk|yes" \
+    "$(lost_records "$S" | cut -d'|' -f7)|$([ -n "$(field_of "$S" HANDED)" ] && echo yes)"
+# A data disk named meanwhile: DISK is not named over it.
+S=$work/lost9
+mkdir -p "$S"
+on "$S" eval 'lost_requested "$NEW_DISK"; recover_run system; recover_write STATE=verified; printf "DATA_DISK=/dev/disk/by-id/virtio-other\n" >"$naming_file"' >/dev/null
+on "$S" recover_settle >/dev/null
+expect "U15 --onto DISK over a naming made meanwhile: skipped, the naming kept" "skipped|DATA_DISK=/dev/disk/by-id/virtio-other" \
+    "$(field_of "$S" HANDED)|$(lost_records "$S" | cut -d'|' -f7)"
+expect "U15 --onto DISK skipped: the status says so" yes \
+    "$(on "$S" recover_status | grep -qxF "  $NEW_DISK was not named as data disk: a data disk was set up or named already" && echo yes)"
+
+# The command, past a lost data disk. The database is not asked (A3_RC=1
+# would refuse it otherwise).
+no_trace_lost() {  # no_trace_lost DIR: no_trace, the data disk record as it was, none kept
+    echo "$(no_trace "$1")|$(grep -c "^UUID=$LOST$" "$1/disks/data.env")|$(exists "$1/disks/recover-from.env")"
+}
+R=$work/b1
+expect "U15 command: a lost disk without --onto: refused before the passphrase" "1|yes|no|no||$OLD_WORDS|1|no" \
+    "$(LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr")|$(said "$R" 'the data disk is set up but not in place')|$(said "$R" 'opening the key')|$(no_trace_lost "$R")"
+R=$work/b2
+rc=$(A3_RC=1 LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto system)
+expect "U15 command: --onto system: requested onto the system disk, past the lost disk, its record kept" \
+    "1|requested|system|system|$LOST|none|$LOST_NAME|yes" \
+    "$rc|$(state_of "$R")|$(field_of "$R" TARGET)|$(field_of "$R" ONTO)|$(field_of "$R" LOST_UUID)|$(field_of "$R" LOST_ENCRYPTION)|$(field_of "$R" LOST_NAMING)|$(cmp -s "$R/disks/data.env" "$R/disks/recover-from.env" && echo yes)"
+expect "U15 command: --onto system: the statement names the lost disk and what is kept" "yes|yes|yes" \
+    "$(said "$R" "  past      the data disk kp-data ($LOST), set up and not in place: it is not written to")|$(said "$R" '  found     the data of the lost disk out of reach; what lies on the system disk underneath is kept')|$(said "$R" '  onto      the system disk')"
+on "$R" recover_run system >/dev/null
+expect "U15 command: --onto system: placed by the unit, no data disk recorded" "placed|FIXTURE_SETTING=from-the-source|no" \
+    "$(state_of "$R")|$(on "$R" words_sys | cut -d'|' -f1)|$(exists "$R/disks/data.env")"
+R=$work/b3
+expect "U15 command: an encrypted lost disk without --unencrypted: refused before the passphrase" "1|yes|no|no||$OLD_WORDS|1|no" \
+    "$(LOST_ENC=luks2 LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto system)|$(said "$R" 'the lost data disk was encrypted (LUKS2)')|$(said "$R" 'opening the key')|$(no_trace_lost "$R")"
+R=$work/b4
+expect "U15 command: an encrypted lost disk with --unencrypted: requested, the statement says it" "1|requested|1|luks2|yes" \
+    "$(A3_RC=1 LOST_ENC=luks2 LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto system --unencrypted)|$(state_of "$R")|$(field_of "$R" UNENCRYPTED)|$(field_of "$R" LOST_ENCRYPTION)|$(said "$R" 'lands on the system disk unencrypted (--unencrypted)')"
+R=$work/b5
+expect "U15 command: --onto without a lost disk: refused" "1|yes|no||$OLD_WORDS" \
+    "$(recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto system)|$(said "$R" '--onto is for a data disk that is set up and not in place')|$(no_trace "$R")"
+R=$work/b6
+expect "U15 command: --onto a path that is no disk path: usage" "2|no" \
+    "$(LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto /dev/sdb)|$(exists "$R/disks/recover.env")"
+R=$work/b7
+expect "U15 command: a data disk named elsewhere: refused" "1|yes|no||$OLD_WORDS|1|no" \
+    "$(SOURCES='the credential kamerplanter.data-disk in /etc/credstore/kamerplanter.data-disk' LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto system)|$(said "$R" 'the data disk is also named by the credential kamerplanter.data-disk')|$(no_trace_lost "$R")"
+R=$work/b8
+expect "U15 command: --onto DISK that is not blank: refused" "1|yes|no||$OLD_WORDS|1|no" \
+    "$(ONTO_WHY="$NEW_DISK (/dev/vdc) is not blank (ext4)" LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto "$NEW_DISK")|$(said "$R" "$NEW_DISK (/dev/vdc) is not blank (ext4)")|$(no_trace_lost "$R")"
+R=$work/b9
+expect "U15 command: --onto DISK too small for the data: refused" "1|yes|no||$OLD_WORDS|1|no" \
+    "$(ONTO_ROOM=1000 LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto "$NEW_DISK")|$(said "$R" "$NEW_DISK has room for about 1000 bytes once it is formatted")|$(no_trace_lost "$R")"
+R=$work/b10
+expect "U15 command: --onto DISK: requested, the statement names the move" "1|requested|system|$NEW_DISK|yes" \
+    "$(A3_RC=1 LOST_DISK=1 recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr" --onto "$NEW_DISK")|$(state_of "$R")|$(field_of "$R" TARGET)|$(field_of "$R" ONTO)|$(said "$R" "  onto      the system disk, then, once the services passed the health check, by a move onto $NEW_DISK")"
+
+# No disk named and no export written while a recovery is unsettled; both
+# again once it is settled.
+S=$work/locks
+mkdir -p "$S"
+for s in requested placing placed falling-back; do
+    on "$S" recover_write --new STATE=$s
+    expect "U15 disks name while a recovery is $s: refused, the naming unchanged" "1|no|yes" \
+        "$(on "$S" cmd_name data "$NEW_DISK" 2>"$S.out" >/dev/null; echo $?)|$(exists "$S/disks/naming.env")|$(has "a recovery is $s (see: disks status); name disks once it is verified or failed" "$S.out")"
+done
+on "$S" recover_write --new STATE=verified
+expect "U15 disks name once the recovery is verified: named" "0|DATA_DISK=$NEW_DISK" \
+    "$(on "$S" cmd_name data "$NEW_DISK" >/dev/null 2>&1; echo $?)|$(grep -v '^#' "$S/disks/naming.env")"
+printf 'SCHEME=%s\nRECIPIENT=%s\nWRAPPED=%s\nSET=2026-01-01T00:00:00Z\nGENERATION=1\n' "$recovery_scheme" "$recipient" "$wrapped" >"$S/disks/recovery.env"
+for s in requested placing placed falling-back verified; do
+    on "$S" recover_write --new STATE=$s
+    rc=$(on "$S" eval 'update_tool=false; recovery_export' >"$S.export" 2>"$S.out"; echo $?)
+    if [ "$s" = verified ]; then
+        expect "U15 export once the recovery is verified: past that check" "1|no|yes|0" \
+            "$rc|$(has 'a recovery is' "$S.out")|$(has 'no pre-update backup can be exported' "$S.out")|$(stat -c %s "$S.export")"
+    else
+        expect "U15 export while a recovery is $s: refused, nothing written" "1|yes|0" \
+            "$rc|$(has "a recovery is $s (see: disks status); export once it is verified or failed; nothing is written" "$S.out")|$(stat -c %s "$S.export")"
+    fi
+done
 
 # --- no secret anywhere ----------------------------------------------------
 

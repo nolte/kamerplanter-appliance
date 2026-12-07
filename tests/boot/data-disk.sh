@@ -52,6 +52,10 @@
 #            then one with --force from the export, what it replaced kept (r3)
 #   recover-export  a new appliance without disks: disks recover
 #            --from-export onto the system disk (x2)
+#   recover-lost  the appliance of d3 without its data disk (E12): disks
+#            recover --from-export --onto a blank disk, past the lost disk
+#            onto the system disk, then moved onto that disk (E11); the old
+#            disk attached again is relabelled kp-data-former (x3)
 #   recovery-older  a release before the copies (the variant pre-recovery,
 #            its scripts fetched by vm-tests.yml) on the disks of recovery:
 #            the backup disk accepted, recovery/ left as it is (r7)
@@ -103,7 +107,7 @@ MNT=/var/mnt/kamerplanter-data
 VOLUME=/var/lib/containers/storage/volumes/arangodb_data/_data
 # Where each test disk is attached: its serial and file.
 declare -A SERIAL=([data]=kpdata [move]=kpmove [luks]=kpluks [backup]=kpbackup [small]=kpsmall
-    [next]=kpnext [fall]=kpfall [lnext]=kplnext [older]=kpolder [rdata]=kprdata)
+    [next]=kpnext [fall]=kpfall [lnext]=kplnext [older]=kpolder [rdata]=kprdata [xnew]=kpxnew)
 
 by_id() { echo "/dev/disk/by-id/virtio-${SERIAL[$1]}"; }
 disk_file() { echo "$PWD/$WORK/$1.qcow2"; }
@@ -1407,6 +1411,93 @@ step_recover_export() {
     stop_vm
 }
 
+# x3 (case (b) of the plan of #232; E12, E21): the appliance of d3 booted
+# without its data disk and without the backup disk, on an overlay of its
+# system disk (the later steps find d3, the data disk and the backup disk
+# unchanged): the data disk unit fails, the services stay stopped. `disks
+# recover --from-export` is refused without --onto, before the passphrase;
+# with --onto DISK, a blank disk: placed on the system disk past the lost
+# disk, healthy, verified, the lost disk a former data disk; then DISK named
+# by the recovery and the data moved onto it (E11), verified, the data of d2
+# back. Rebooted with an overlay of the old data disk attached as well: no
+# second kp-data, the old disk relabelled kp-data-former, the services up
+# from DISK.
+step_recover_lost() {
+    [ -f "$RECOVER_EXPORT" ] && [ -f "$WORK/d3.qcow2" ] && [ -f "$(disk_file data)" ] ||
+        { record x3 SKIP - "needs the appliance of d3, the data disk of d2 and the export of r2-prep"; return 1; }
+    reset_extras
+    blank_disk xnew 8G
+    with_disk xnew
+    rm -f "$WORK/x3.qcow2" "$WORK/x3-old.qcow2"
+    qemu-img create -q -f qcow2 -F qcow2 -b "$PWD/$WORK/d3.qcow2" "$WORK/x3.qcow2"
+    start_vm x3 bios virtio-scsi virtio off "$WORK/x3.qcow2" || { record x3 FAIL - "qemu did not start"; return 1; }
+    local start=$SECONDS state problems=() rc lost new_uuid out
+    until state=$(guest systemctl show -P ActiveState kamerplanter-data-disk.service 2>/dev/null) &&
+        { [ "$state" = failed ] || [ "$state" = active ]; } && settled ||
+        ((SECONDS - start > REBOOT_TIMEOUT)); do sleep 5; done
+    { [ "$state" = failed ] && stopped_services; } ||
+        { fail x3 "without its data disk the disk service is '$state', or services run"; return 1; }
+    lost=$(data_uuid)
+    guest 'cat >/root/x3.kpr' <"$RECOVER_EXPORT" || problems+=("the export could not be copied in")
+    rc=$(recover_run_on x3-refused --from-export /root/x3.kpr)
+    { [ "$rc" = 1 ] && grep -qF 'the data disk is set up but not in place' "$OUT/x3-refused.status.txt" &&
+        ! grep -qF 'opening the key' "$OUT/x3-refused.status.txt"; } ||
+        problems+=("the recovery without --onto was not refused before the passphrase (exit '$rc', see x3-refused.status.txt)")
+    rc=$(recover_run_on x3-recover --from-export /root/x3.kpr --onto "$(by_id xnew)")
+    state=$(wait_recover verified 1500)
+    [ "$rc" = 0 ] && [ "$state" = verified ] ||
+        problems+=("disks recover --onto exited with '$rc', the recovery is '$state' (see x3-recover.status.txt)")
+    grep -qF "  past      the data disk kp-data ($lost), set up and not in place: it is not written to" "$OUT/x3-recover.status.txt" ||
+        problems+=("disks recover did not state the lost disk (see x3-recover.status.txt)")
+    # The move onto DISK that the recovery hands over to (E11).
+    local waited=0
+    until out=$(guest '. /usr/lib/kamerplanter/env.sh; data_disk_move_field STATE') && [ "$out" = verified ] || ((waited >= 1500)); do
+        sleep 10
+        waited=$((waited + 10))
+    done
+    wait_up "$REBOOT_TIMEOUT" >/dev/null || problems+=("the services did not come up after the recovery and the move")
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/x3.status.txt" 2>&1
+    [ "$out" = verified ] || problems+=("the move onto the new disk is '$out', not verified (see x3.status.txt)")
+    new_uuid=$(data_uuid)
+    { [ -n "$new_uuid" ] && [ "$new_uuid" != "$lost" ]; } || problems+=("the data disk recorded is '$new_uuid', not the new disk")
+    [ "$(recover_field_of TARGET)|$(recover_field_of ONTO)|$(recover_field_of LOST_UUID)" = "system|$(by_id xnew)|$lost" ] &&
+        [ -n "$(recover_field_of HANDED)" ] ||
+        problems+=("the recovery record does not say: onto the system disk, then the new disk, past the lost disk, handed over")
+    guest "grep -q '^$lost former ' /var/lib/kamerplanter/disks/former-disks" ||
+        problems+=("the lost disk is not a former data disk (see x3.status.txt)")
+    guest 'test ! -e /var/lib/kamerplanter/disks/recover-from.env && test ! -e /var/lib/kamerplanter/disks/keys/recover-from.key' ||
+        problems+=("the record or the key of the lost disk is left on the system disk")
+    [ "$(guest 'kamerplanter-update status --json | jq -r .dataRecovery.lostDisk' 2>&1)" = "$lost" ] ||
+        problems+=("kamerplanter-update status --json does not name the lost disk")
+    out=$(recovered_checks x3 "$MNT/etc/secrets.env")
+    [ -z "$out" ] || problems+=("${out//$'\n'/; }")
+    guest 'rm -f /root/x3.kpr' || true
+    if [ ${#problems[@]} -gt 0 ]; then fail x3 "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record x3 PASS "$((SECONDS - start))s" "without its data disk (services stopped): refused without --onto; disks recover --from-export --onto DISK restored the secrets, account, encrypted setting and volume of d2 onto the system disk, verified, the lost disk a former data disk; DISK then named and the data moved onto it, verified"
+    stop_vm
+    # The old data disk back (an overlay of it): no second kp-data.
+    qemu-img create -q -f qcow2 -F qcow2 -b "$(disk_file data)" "$WORK/x3-old.qcow2"
+    reset_extras
+    with_disk xnew
+    VM_DISKS+=("${SERIAL[data]} $PWD/$WORK/x3-old.qcow2")
+    start_vm x3-back bios virtio-scsi virtio off "$WORK/x3.qcow2" || { record x3-back FAIL - "qemu did not start"; return 1; }
+    local secs
+    secs=$(boot_up x3-back "$REBOOT_TIMEOUT") || return 1
+    problems=()
+    [ "$(guest systemctl show -P ActiveState kamerplanter-data-disk.service)" = active ] ||
+        problems+=("the disk service did not start with the old disk attached")
+    [ "$(label_of data)" = kp-data-former ] || problems+=("the old disk is labelled '$(label_of data)', not kp-data-former")
+    [ "$(data_uuid)" = "$new_uuid" ] || problems+=("the data disk recorded is not the new disk any more")
+    guest "grep -q '^$lost former .* done\$' /var/lib/kamerplanter/disks/former-disks" ||
+        problems+=("former-disks does not record the old disk as relabelled")
+    [ "$(secrets_sum)" = "$(cat "$WORK/secrets.sum")" ] || problems+=("the services do not run on the secrets of d2")
+    guest /usr/libexec/kamerplanter/disks status >"$OUT/x3-back.status.txt" 2>&1
+    if [ ${#problems[@]} -gt 0 ]; then fail x3-back "$(IFS=';'; echo "${problems[*]}")"; return 1; fi
+    record x3-back PASS "${secs}s" "the old data disk attached again: relabelled kp-data-former, not taken for a second kp-data; the services up from the new disk on the secrets of d2"
+    stop_vm
+    rm -f "$WORK/x3.qcow2" "$WORK/x3-old.qcow2" "$(disk_file xnew)"
+}
+
 # r7: a release before the copies (the variant pre-recovery: the scripts of
 # develop at e6da0c6, before #239, which vm-tests.yml fetches) on the disks
 # of r1, as a fresh appliance with both disks named: it adopts the data disk,
@@ -1938,7 +2029,7 @@ kill_vm 2>/dev/null
 : >"$RESULTS"
 steps=("$@")
 [ ${#steps[@]} -gt 0 ] || steps=(build none first-reuse move data replace missing downgrade luks luks-switch backup recovery export
-    recover-prep recover recover-forced recover-export recovery-older retire
+    recover-prep recover recover-forced recover-export recover-lost recovery-older retire
     switch fallback reuse refuse older system system-older)
 for step in "${steps[@]}"; do
     # Only first-reuse, move, refuse, system-older and recover-forced continue
