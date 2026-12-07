@@ -737,13 +737,13 @@ expect "U15 commit: labelled, deployments written, the check requested; nothing 
 # record and its key gone; --onto system names no disk.
 : >"$S/calls"
 on "$S" recover_checked healthy >/dev/null
-expect "U15 healthy: verified, a former disk pending its label, record and key gone, no disk named" \
-    "verified|no|no|no|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|$LOST former $RID pending|relabel" \
+expect "U15 healthy: verified, a former disk pending its label, record and key gone, move.env kept aside, no disk named" \
+    "verified|no|no|no|no|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|$LOST former $RID pending|relabel" \
     "$(state_of "$S")|$(lost_records "$S")|$(paste -sd'|' "$S/calls")"
 expect "U15 healthy: the status names the former data disk" yes \
     "$(on "$S" recover_status | grep -qxF "  past the lost data disk $LOST, a former data disk now (labelled kp-data-former once it is attached)" && echo yes)"
 on "$S" recover_settle >/dev/null
-expect "U15 settle: a later start changes nothing" "verified|no|no|no|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|$LOST former $RID pending|" \
+expect "U15 settle: a later start changes nothing" "verified|no|no|no|no|no|yes|BACKUP_DISK=/dev/disk/by-id/virtio-bk|$LOST former $RID pending|" \
     "$(state_of "$S")|$(lost_records "$S")|$(field_of "$S" HANDED)"
 
 # A reset between the commit's records and its record: the next start
