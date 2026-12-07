@@ -695,8 +695,11 @@ jobs:
   # backup disk and exports it, recover restores it onto a new appliance's
   # blank data disk with disks recover (r2), recover-forced refuses and then
   # forces a recovery on it (r3), recover-export restores the export onto a
-  # new appliance without disks (x2); recovery-older then boots a release
-  # before the copies (the variant pre-recovery, its scripts fetched below) on
+  # new appliance without disks (x2), recover-lost recovers the appliance of
+  # d3 booted without its data disk past that disk with --onto and moves the
+  # data onto a blank disk, then attaches the old disk again (x3, on
+  # overlays: the disks of the chain stay as they were); recovery-older then
+  # boots a release before the copies (the variant pre-recovery, its scripts fetched below) on
   # those disks (r7). A
   # chain stays within the job's 120 minutes: the switch chain waits out one
   # health check of 4 minutes (d11).
@@ -744,12 +747,14 @@ jobs:
           # The recovery passphrase and its copies (#232): r1 on the
           # appliance of d8, the export x1 on it without the backup disk, the
           # recoveries in place r2, r3 and x2 (E21; about 40 of the job's 120
-          # minutes: two first boots, three health checks), r7 on its disks.
+          # minutes: two first boots, three health checks), the recovery past
+          # a lost data disk x3 (about 15 more: two boots, two health checks),
+          # r7 on its disks.
           - name: recovery
             id: recovery
             steps: >-
               build none data replace backup recovery export
-              recover-prep recover recover-forced recover-export recovery-older
+              recover-prep recover recover-forced recover-export recover-lost recovery-older
             dev-disk: false
     steps:
       # The consent again, right after the build (#180); the comment above

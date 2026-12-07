@@ -33,13 +33,17 @@
 #   disks recovery verify FILE | disks recovery verify -
 #                        check a copy or an export with the passphrase, end
 #                        to end, changing nothing (see Recovery)
-#   disks recover --from-backup [--backup D] | --from-export FILE|- [--force]
+#   disks recover --from-backup [--backup D] | --from-export FILE|-
+#                 [--onto system|DISK [--unencrypted]] [--force]
 #                        as root: restore the configuration, the secrets, the
 #                        pins and the database of a pre-update backup from
 #                        the backup disk or an export onto this appliance,
 #                        checked before anything is placed, with the health
 #                        check of an update; --force overwrites user data of
-#                        its own, which it keeps (see Recovering)
+#                        its own, which it keeps; --onto recovers past a data
+#                        disk that is set up and lost, onto the system disk,
+#                        then by a move onto the blank disk DISK (see
+#                        Recovering)
 #
 # Run by the update tool (/usr/bin/kamerplanter-update), not by the user:
 #   disks move healthy | unhealthy REASON | missing REASON
@@ -141,6 +145,9 @@
 #   recover.env  a recovery in place (see Recovering): its state, source,
 #               target, the backup it restores and where what it replaced is
 #               kept (data_disk_recover in /usr/lib/kamerplanter/env.sh)
+#   recover-from.env, keys/recover-from.key  the record and the stored key
+#               of a lost data disk a recovery past it (--onto) left, until
+#               that recovery is verified or failed
 #   log.jsonl   one JSON object per set-up, and per step of a move, switch
 #               or recovery
 #
@@ -427,7 +434,37 @@
 # Every step finds where a reset left it: the plan of the placing is written
 # once before anything moves (recover_plan), and each rename is atomic. While
 # the recovery is unsettled the update tool neither fetches, applies, returns
-# to a release nor cleans up (E18), and no switch starts.
+# to a release nor cleans up (E18), and no switch starts, no disk is named
+# (`disks name`) and no export is written.
+#
+# A lost data disk (case (b) of the plan of #232): a data disk that is set up
+# and not in place (missing, refused, not unlocked: E12, the services
+# stopped) is recovered past only with --onto system or --onto DISK
+# (recover_onto_refusal); without it the command says so. Its data is out of
+# reach, so the database is not asked (A3): what lies on the system disk
+# underneath is kept as for any recovery. The recovery goes onto the system
+# disk, the room checked there (OQ-6: by way of the system disk, not straight
+# onto DISK), and the lost disk is never written to while it runs: nothing
+# that names a data disk besides naming.env may be there (switch_sources),
+# and an encrypted lost disk needs --unencrypted, since its data lands on the
+# system disk unencrypted. The request keeps data.env as recover-from.env;
+# the placing, before its commit, makes the records name no data disk, as a
+# switch onto the system disk does (recover_lost_records to): keys/data.key
+# becomes keys/recover-from.key, move.env becomes
+# move-before-recover-ID.env, DATA_DISK and its force leave naming.env, and
+# data.env goes. A return undoes each of these (recover_lost_records from),
+# and the unit then finds the data disk missing again (E12). Once the
+# recovery is verified, the lost disk is listed in former-disks (KIND former,
+# RELABEL pending: not earlier, since former_relabel runs at every start
+# before the recovery could return to it), so that it is labelled
+# kp-data-former when it is attached again and never counted as a second
+# kp-data meanwhile; recover-from.env and its key go (recover_settle). With
+# --onto DISK the unit is restarted then, and its start names DISK as data
+# disk in naming.env once (recover_handoff, HANDED), so that the move of E11
+# takes the data onto it, with its own health check; DISK must be blank, not
+# the backup or the lost disk, and of room enough when the command checks it
+# (recover_onto_check). Its key, to encrypt it, is supplied as for any data
+# disk named (E14).
 set -euo pipefail
 umask 077
 
@@ -3073,12 +3110,13 @@ switch_reusable() {
     switch_get REUSE_ID
 }
 
-# shred_key FILE: deletes a stored key, overwritten first.
+# shred_key FILE [WHAT]: deletes a stored key, overwritten first; WHAT says
+# whose key it was in the log (by default that of a disk a switch left).
 shred_key() {
     [ -e "$1" ] || [ -L "$1" ] || return 0
     shred -u -- "$1" 2>/dev/null || rm -f -- "$1"
     sync "$keys" || true
-    log_event key-deleted "$1, the key of a disk a switch of the data disk left"
+    log_event key-deleted "$1, ${2:-the key of a disk a switch of the data disk left}"
 }
 
 # disk_label DEVICE UUID LABEL: writes LABEL onto DEVICE, a disk not in use:
@@ -4469,6 +4507,10 @@ cmd_start() {
     # E21: a recovery onto the system disk is placed, or returns, before
     # anything of a data disk.
     if [ "$role" = data ]; then recover_run system; fi
+    # E21 (b): what a recovery past a lost data disk left goes once it is
+    # settled; verified with --onto DISK, DISK is named now, and the naming
+    # below sets it up and moves the data onto it (E11).
+    if [ "$role" = data ]; then recover_settle; fi
     # R8: move-targets lists only the disk of a move that is not over.
     if [ "$role" = data ]; then prune_targets; fi
     # After a return to the system copy, whose user file names disks again.
@@ -4746,6 +4788,12 @@ cmd_name() {
     fi
     exec 9>"$lock"
     flock 9
+    # E21: a disk named while a recovery is placed or checked would be set up
+    # (or moved onto) in the middle of it.
+    if recover_unsettled; then
+        echo "a recovery is $(recover_field STATE) (see: disks status); name disks once it is verified or failed; the naming is not changed" >&2
+        exit 1
+    fi
     why=$(owner_problem "$naming_file" "the naming file")
     if [ -n "$why" ]; then echo "$why; it is not changed" >&2; exit 1; fi
     load "$naming_file"
@@ -5222,6 +5270,13 @@ recovery_export() {
     fi
     exec 7>"$recovery_lock"
     flock -n 7 || { echo "another disks recovery command is running; try again once it is done; nothing is written"; exit 1; }
+    # E21: while a recovery is placed or checked, the configuration and the
+    # pins in place are not yet those the appliance keeps (or are returned
+    # from again).
+    if recover_unsettled; then
+        echo "a recovery is $(recover_field STATE) (see: disks status); export once it is verified or failed; nothing is written"
+        exit 1
+    fi
     # The lock of the update actions while the export streams: no cleanup
     # deletes the backup, no switch or retirement moves or forgets it, and
     # neither the guard nor the health check runs (update_quiet). The disk
@@ -5429,11 +5484,16 @@ cmd_recovery() {
 # A recovery in place (E21; "Recovering" above).
 
 # The fields of recover.env, in the order they are written.
-recover_fields=(STATE ID SOURCE FILE TARGET BACKUP TAKEN DATA_RELEASE CONFIG_FROM FORCED
-    REQUESTED STARTED PLACED VERIFIED FAILED REASON KEPT CLEANED)
+recover_fields=(STATE ID SOURCE FILE TARGET ONTO BACKUP TAKEN DATA_RELEASE CONFIG_FROM FORCED UNENCRYPTED
+    LOST_UUID LOST_ENCRYPTION LOST_NAMING REQUESTED STARTED PLACED VERIFIED HANDED FAILED REASON KEPT CLEANED)
 # Where a recovery onto the system disk stages what it restores and keeps
 # what it replaces: on /var, beside the pins and the volumes.
 recover_system_dir=/var/lib/kamerplanter/recovery
+# A recovery past a lost data disk (--onto): that disk's data.env, kept from
+# the request until the recovery is settled, and its stored key, kept from
+# the commit until then (see Recovering).
+recover_from=$records/recover-from.env
+recover_from_key=$keys/recover-from.key
 # A3 of project/requirements/data-disk-recovery.md (B6 of the plan of #232):
 # the appliance holds no user data of its own while its database holds no
 # account but the system account of the light mode (system-user) and no
@@ -5512,7 +5572,8 @@ recover_advance() {
 # refuses anyway. PENDING is the status of pending_record (1: no update
 # undecided); MOVE, SWITCH and RECOVER the states of move.env, switch.env
 # and recover.env; DATA ok (the data disk in place), not-set-up, named (named
-# but not set up yet), missing or foreign; SOURCE backup or export (the KIND
+# but not set up yet), missing, lost (missing, not mounted, and --onto given:
+# case (b), recover_onto_refusal) or foreign; SOURCE backup or export (the KIND
 # the file must have); HEADER why its header is not taken; UNWRAPPED 1 when
 # the passphrase opened the key in it, 0 when not; MANIFEST why its manifest
 # does not confirm the header; KIND the KIND it has; DATABASE 1 when a
@@ -5539,9 +5600,9 @@ recover_refusal() {
         requested | placing | placed | falling-back) echo "a recovery is $recover already (see: disks status)"; return ;;
     esac
     case $data in
-        ok | not-set-up) ;;
+        ok | not-set-up | lost) ;;
         named) echo "a data disk is named but not set up yet; let it be set up first (systemctl restart kamerplanter-data-disk.service kamerplanter.target), then recover onto it"; return ;;
-        missing) echo "the data disk is set up but not in place (see: systemctl status kamerplanter-data-disk.service); this release recovers onto the appliance as it runs, onto the system disk or the data disk in place"; return ;;
+        missing) echo "the data disk is set up but not in place (see: systemctl status kamerplanter-data-disk.service); to recover without it, give --onto system, or --onto DISK to have the data moved onto the blank disk DISK afterwards, once it is not mounted (reboot if it is); the lost disk is never written to"; return ;;
         *) echo "the data disk is mounted under another identity than the one it was set up with"; return ;;
     esac
     if [ -n "$header" ]; then echo "the recovery file is not taken: $header"; return; fi
@@ -5575,6 +5636,33 @@ recover_refusal() {
     fi
     if [ -n "$room" ] && [ -n "$need" ] && [ "$room" -lt "$need" ]; then
         echo "the target has room for about $room bytes, $need are needed (the database, 10 % and 512 MiB)"
+    fi
+}
+
+# recover_onto_refusal DATA ONTO LOST_ENCRYPTION UNENCRYPTED: why --onto
+# ONTO (empty: not given) and --unencrypted (UNENCRYPTED 1) do not fit the
+# data disk in state DATA (as recover_refusal takes it); empty when they do.
+# --onto is for a lost data disk only (case (b): DATA lost), and an appliance
+# without one recovers where it keeps its data, without it. A lost disk set
+# up encrypted (LOST_ENCRYPTION luks2) is recovered past only with
+# --unencrypted: its data lands on the system disk unencrypted, also on the
+# way onto DISK (as a switch onto the system disk asks it, E17). A DATA that
+# recover_refusal refuses is left to it. Pure.
+recover_onto_refusal() {
+    local data=$1 onto=$2 enc=${3:-none} unencrypted=${4:-0}
+    if [ -z "$onto" ]; then
+        if [ "$unencrypted" = 1 ]; then echo "--unencrypted goes with --onto, for a lost data disk that was encrypted"; fi
+        return
+    fi
+    case $data in
+        lost) ;;
+        ok | not-set-up) echo "--onto is for a data disk that is set up and not in place; this appliance recovers where it keeps its data now, without --onto"; return ;;
+        *) return ;;
+    esac
+    if [ "$enc" = luks2 ] && [ "$unencrypted" != 1 ]; then
+        echo "the lost data disk was encrypted (LUKS2), and the recovery restores its data onto the system disk unencrypted$(if [ "$onto" != system ]; then echo ", until the move onto $onto has passed its health check and its keeping period"; fi); give --unencrypted to recover so"
+    elif [ "$enc" != luks2 ] && [ "$unencrypted" = 1 ]; then
+        echo "--unencrypted is for a lost data disk that was encrypted, and this one was not"
     fi
 }
 
@@ -5787,7 +5875,7 @@ recover_return() {
 # committed, or, when that fails, the recovery returns; falling-back: what
 # ran before is put back, and the recovery failed. Nothing in another state.
 recover_run() {
-    local target=$1 state
+    local target=$1 state lost
     [ "$(recover_get TARGET)" = "$target" ] || return 0
     recover_dirs "$target" "$(recover_get ID)" || return 0
     state=$(recover_get STATE)
@@ -5795,8 +5883,16 @@ recover_run() {
         requested | placing | falling-back) ;;
         *) return 0 ;;
     esac
-    if [ "$state" != falling-back ] && [ "$target" = system ] && [ -e "$record" ]; then
-        recover_abandon "a data disk is set up since the recovery was requested, whose binds would hide what is placed"
+    # A recovery past a lost data disk (case (b)) finds that disk's record
+    # until its commit takes it away; any other data disk set up hides the
+    # system disk's paths under its binds, and so does the lost one mounted.
+    lost=$(recover_get LOST_UUID)
+    if [ "$state" != falling-back ] && [ "$target" = system ]; then
+        if [ -e "$record" ] && { [ -z "$lost" ] || [ "$(record_field UUID "$record" | tr '[:upper:]' '[:lower:]')" != "${lost,,}" ]; }; then
+            recover_abandon "a data disk is set up since the recovery was requested, whose binds would hide what is placed"
+        elif [ -n "$lost" ] && mountpoint -q "$mnt"; then
+            recover_abandon "the lost data disk is mounted at $mnt, whose binds would hide what is placed"
+        fi
         state=$(recover_get STATE)
     fi
     if [ "$state" = requested ]; then
@@ -5809,9 +5905,9 @@ recover_run() {
     fi
     if [ "$state" = placing ]; then
         why=
-        if recover_place "$target"; then
+        if recover_place "$target" && recover_lost_records to; then
             recover_advance committed PLACED="$(now)" || die "the recovery record $data_disk_recover could not be written"
-            log_event recover-placed "the configuration, the secrets, the pins and the database of the pre-update backup of $(recover_get BACKUP | cut -c8-19) are in place on $(recover_where "$target"); what they replaced is kept in $recover_before until the services passed the health check"
+            log_event recover-placed "the configuration, the secrets, the pins and the database of the pre-update backup of $(recover_get BACKUP | cut -c8-19) are in place on $(recover_where "$target"); what they replaced is kept in $recover_before until the services passed the health check$(if [ -n "$lost" ]; then echo "; no data disk is set up now, and the lost data disk ($lost) is left as it is"; fi)"
             request_check
             return 0
         fi
@@ -5820,9 +5916,112 @@ recover_run() {
     fi
     if [ "$state" = falling-back ]; then
         recover_return "$target"
+        why=
+        recover_lost_records from ||
+            die "the records of the lost data disk could not be put back after the failed recovery: $why" \
+                "check $records on the system disk (free space), then run: systemctl restart kamerplanter.target"
         recover_advance returned FAILED="$(now)" || die "the recovery record $data_disk_recover could not be written"
-        log_event recover-failed "returned to what ran before the recovery: $(recover_get REASON)"
+        log_event recover-failed "returned to what ran before the recovery: $(recover_get REASON)$(if [ -n "$lost" ]; then echo "; the lost data disk ($lost) is set up again"; fi)"
     fi
+}
+
+# recover_lost_records to|from: for a recovery past a lost data disk
+# (LOST_UUID; nothing for any other), the records name no data disk (to, in
+# the placing, before its commit) or the lost disk again (from, on the
+# return), as switch_records does for a switch onto the system disk: the
+# stored key (keys/data.key, kept as recover_from_key), move.env (kept as
+# move-before-recover-ID.env), DATA_DISK and its force in naming.env (the
+# naming of the request, LOST_NAMING, back; the force not), and data.env
+# (deleted, recover_from keeps it; deleted last, written back first). Each
+# only from the state it leaves, so a reset between two is completed by the
+# next start. The lost disk itself is not touched. Sets why and fails when a
+# record cannot be written.
+recover_lost_records() {
+    local lost archive
+    lost=$(recover_get LOST_UUID)
+    [ -n "$lost" ] || return 0
+    archive=$records/move-before-recover-$(recover_get ID).env
+    if [ "$1" = to ]; then
+        if [ -e "$record" ] || [ -L "$record" ]; then
+            [ -f "$recover_from" ] || { why="the record of the lost data disk was not kept in $recover_from"; return 1; }
+        fi
+        if [ -e "$keys/data.key" ] && [ ! -e "$recover_from_key" ]; then
+            { mv -fT -- "$keys/data.key" "$recover_from_key" && sync "$keys"; } ||
+                { why="the key of the lost data disk could not be kept in $recover_from_key"; return 1; }
+        fi
+        if [ -e "$data_disk_move" ] && [ ! -e "$archive" ]; then
+            { mv -fT -- "$data_disk_move" "$archive" && sync "$records"; } || { why="$data_disk_move could not be kept as $archive"; return 1; }
+        fi
+        load "$naming_file"
+        if [ -n "$(get DATA_DISK)$(get DATA_DISK_FORCE)" ]; then
+            cfg[DATA_DISK]='' cfg[DATA_DISK_FORCE]=''
+            write_naming || { why="DATA_DISK could not be removed from $naming_file"; return 1; }
+        fi
+        if [ -e "$record" ] || [ -L "$record" ]; then
+            { rm -f -- "$record" && sync "$records"; } || { why="$record could not be deleted"; return 1; }
+        fi
+    else
+        former_drop "$lost" || { why="the lost data disk could not be taken out of $data_disk_former"; return 1; }
+        if [ ! -e "$record" ] && [ -f "$recover_from" ]; then
+            replace "$record" <"$recover_from" || { why="$record could not be written back from $recover_from"; return 1; }
+        fi
+        load "$naming_file"
+        if [ "$(get DATA_DISK)" != "$(recover_get LOST_NAMING)" ]; then
+            cfg[DATA_DISK]=$(recover_get LOST_NAMING)
+            write_naming || { why="DATA_DISK could not be written back into $naming_file"; return 1; }
+        fi
+        if [ -e "$archive" ] && [ ! -e "$data_disk_move" ]; then
+            { mv -fT -- "$archive" "$data_disk_move" && sync "$records"; } || { why="$archive could not be put back as $data_disk_move"; return 1; }
+        fi
+        if [ -e "$recover_from_key" ] && [ ! -e "$keys/data.key" ]; then
+            { mv -fT -- "$recover_from_key" "$keys/data.key" && sync "$keys"; } ||
+                { why="the key of the lost data disk could not be put back as $keys/data.key"; return 1; }
+        fi
+    fi
+}
+
+# recover_settle: at every start of the data disk, after recover_run: what a
+# settled recovery past a lost data disk leaves goes. Verified: the record
+# and the stored key of the lost disk (it is in former-disks), then
+# recover_handoff. Failed: the record kept at the request, once data.env
+# names the lost disk again.
+recover_settle() {
+    [ -n "$(recover_get LOST_UUID)" ] || return 0
+    case $(recover_get STATE) in
+        verified)
+            if [ -e "$recover_from" ]; then rm -f -- "$recover_from"; sync "$records"; fi
+            shred_key "$recover_from_key" "the key of the lost data disk a verified recovery went past"
+            recover_handoff
+            ;;
+        failed)
+            if [ -e "$recover_from" ] && [ -e "$record" ]; then rm -f -- "$recover_from"; sync "$records"; fi
+            ;;
+    esac
+}
+
+# recover_handoff: a recovery past a lost data disk with --onto DISK,
+# verified: DISK is named as data disk in naming.env, once (HANDED), so that
+# this start sets it up and moves the recovered data onto it (E11), which
+# its own health check decides. Not over a data disk set up meanwhile, nor a
+# naming written by hand since (HANDED is set then as well). A naming that
+# cannot be written stops nothing: the status says to name DISK by hand.
+recover_handoff() {
+    local onto
+    onto=$(recover_get ONTO)
+    [ "$(recover_get STATE)" = verified ] && [ -n "$onto" ] && [ "$onto" != system ] && [ -z "$(recover_get HANDED)" ] || return 0
+    load "$naming_file"
+    if [ -e "$record" ] || [ -n "$(get DATA_DISK)" ]; then
+        recover_write HANDED=skipped || true
+        log_event recover-handoff-skipped "a data disk is set up or named already; $onto is not named by the recovery"
+        return 0
+    fi
+    cfg[DATA_DISK]=$onto cfg[DATA_DISK_FORCE]=''
+    if ! write_naming; then
+        echo "$onto could not be named as data disk in $naming_file; name it: /usr/libexec/kamerplanter/disks name data $onto" >&2
+        return 0
+    fi
+    recover_write HANDED="$(now)" || echo "the recovery record $data_disk_recover could not record that $onto is named" >&2
+    log_event recover-handoff "$onto is named as data disk; the data recovered onto the system disk is moved onto it now (E11), checked by its own health check"
 }
 
 # recover_abandon REASON: the recovery cannot be placed. Requested still,
@@ -5865,15 +6064,34 @@ recover_checked() {
         return 0
     fi
     recover_dirs "$(recover_get TARGET)" "$(recover_get ID)" || { echo "the recovery record names no target" >&2; return 1; }
+    local lost onto
+    lost=$(recover_get LOST_UUID) onto=$(recover_get ONTO)
     case $event in
         healthy)
+            # Case (b): recorded before the recovery is verified, so that
+            # from then on the lost disk is never taken for the data disk,
+            # and is labelled kp-data-former once it is attached.
+            if [ -n "$lost" ]; then
+                former_add "$lost" former "$(recover_get ID)" pending ||
+                    { echo "the lost data disk could not be recorded in $data_disk_former; the recovery is checked again at the next boot" >&2; return 1; }
+            fi
             if [ "$(recover_get FORCED)" = 1 ]; then
                 recover_advance healthy VERIFIED="$(now)" KEPT="$recover_before"
                 log_event recover-healthy "the services passed the health check after the recovery; what it replaced is kept in $recover_before until UPDATE_BACKUP_KEEP_DAYS have passed"
             else
                 recover_advance healthy VERIFIED="$(now)"
                 if rm -rf -- "$recover_before"; then recover_write CLEANED="$(now)" || true; fi
-                log_event recover-healthy "the services passed the health check after the recovery; what it replaced, on an appliance without user data of its own, is deleted"
+                log_event recover-healthy "the services passed the health check after the recovery; what it replaced$(if [ -n "$lost" ]; then echo " on the system disk"; else echo ", on an appliance without user data of its own,"; fi) is deleted"
+            fi
+            if [ -n "$lost" ]; then
+                former_relabel
+                recover_settle
+                # --onto DISK: the restart sets DISK up and moves the data
+                # onto it (E11; named by recover_handoff above).
+                if [ -n "$onto" ] && [ "$onto" != system ] && [ "$(recover_get HANDED)" != skipped ]; then
+                    log_event recover-onto "restarting $unit to move the recovered data onto $onto"
+                    restart_unit
+                fi
             fi
             ;;
         unhealthy)
@@ -5929,6 +6147,27 @@ recover_status() {
             ;;
         falling-back) echo "  the services failed the health check after the recovery ($(recover_get REASON)); returning to what ran before" ;;
         failed) echo "  a recovery onto $where failed on $(recover_get FAILED): $(recover_get REASON); the appliance runs on what it ran on before" ;;
+    esac
+    # Case (b): the lost data disk, and the disk the data goes onto.
+    local lost onto handed
+    lost=$(recover_get LOST_UUID) onto=$(recover_get ONTO) handed=$(recover_get HANDED)
+    [ -n "$lost" ] || return 0
+    case $state in
+        requested | placing | placed | falling-back) echo "  past the lost data disk $lost, which is not written to; no data disk is set up while the recovery is placed" ;;
+        verified) echo "  past the lost data disk $lost, a former data disk now (labelled kp-data-former once it is attached)" ;;
+        failed) echo "  the lost data disk $lost is set up again" ;;
+    esac
+    [ -n "$onto" ] && [ "$onto" != system ] || return 0
+    case $state in
+        verified)
+            case $handed in
+                '') echo "  $onto is named as data disk when kamerplanter-data-disk.service starts next; the data is then moved onto it" ;;
+                skipped) echo "  $onto was not named as data disk: a data disk was set up or named already" ;;
+                *) echo "  $onto named as data disk on $handed, for the move of the recovered data onto it (see the data disk above)" ;;
+            esac
+            ;;
+        failed) ;;
+        *) echo "  once it is verified, the data is moved onto $onto" ;;
     esac
 }
 
@@ -6026,7 +6265,47 @@ recover_pick() {
     printf '%s' "$best"
 }
 
-# cmd_recover --from-backup [--backup D] | --from-export FILE|- [--force]: as
+# recover_onto_check DISK LOST_UUID: whether the disk DISK may take the data
+# of a recovery past the lost data disk LOST_UUID, by the move of E11 once
+# the recovery is verified (OQ-6). Sets onto_why to why not (empty when it
+# may) and onto_room to the bytes it is expected to hold once formatted
+# (switch_blank_room; encrypted when a key for the data disk is supplied in
+# keys/). DISK must be attached, local, not in use, not of the running
+# system, not the lost disk, not the backup disk or named as it, and blank:
+# no signature on it or a partition (E11 then formats it without a force).
+recover_onto_check() {
+    local disk=$1 lost=${2,,} dev size backup_uuid out keyed=0
+    onto_why='' onto_room=0
+    [ -e "$disk" ] || { onto_why="$disk is not attached"; return 0; }
+    dev=$(readlink -f -- "$disk")
+    [ -b "$dev" ] || { onto_why="$disk is not a block device"; return 0; }
+    if out=$(not_local "$dev"); then onto_why="$disk ($dev): $out"; return 0; fi
+    if out=$(system_device "$dev"); then onto_why="$disk ($dev): $out"; return 0; fi
+    if out=$(in_use "$dev"); then onto_why="$disk ($dev): $out"; return 0; fi
+    probe "$dev"
+    if [ -n "$fs_uuid" ] && [ "${fs_uuid,,}" = "$lost" ]; then
+        onto_why="$disk is the lost data disk, which a recovery never writes to"
+        return 0
+    fi
+    backup_uuid=$(record_field UUID "$records/backup.env")
+    if [ -n "$fs_uuid" ] && [ "${fs_uuid,,}" = "${backup_uuid,,}" ]; then onto_why="$disk is the backup disk"; return 0; fi
+    load "$naming_file"
+    if [ -n "$(get BACKUP_DISK)" ] && [ "$(readlink -f -- "$(get BACKUP_DISK)" 2>/dev/null || true)" = "$dev" ]; then
+        onto_why="$disk is named as the backup disk"
+        return 0
+    fi
+    out=$(signatures "$dev") || { onto_why="the signatures on $disk ($dev) cannot be read"; return 0; }
+    if [ -n "$out" ]; then
+        onto_why="$disk ($dev) is not blank (${out//$'\n'/, }); the recovered data is moved only onto a blank disk: wipe it first (wipefs -a), if what it holds may be destroyed"
+        return 0
+    fi
+    size=$(blockdev --getsize64 "$dev" 2>/dev/null) && [[ $size =~ ^[0-9]+$ ]] || { onto_why="the size of $disk ($dev) cannot be read"; return 0; }
+    if [ -e "$keys/kamerplanter.data-disk-key" ]; then keyed=1; fi
+    onto_room=$(switch_blank_room "$size" "$keyed")
+}
+
+# cmd_recover --from-backup [--backup D] | --from-export FILE|-
+# [--onto system|DISK [--unencrypted]] [--force]: as
 # root, recovers the appliance in place (E21; "Recovering" above). Every
 # check runs before anything changes, in recover_refusal; the copy is staged
 # on the target's file system and checked against its checksums; then the
@@ -6038,12 +6317,14 @@ cmd_recover() {
         healthy | unhealthy | missing) recover_checked "$@"; return 0 ;;
     esac
     [ "$(id -u)" = 0 ] || { echo "disks recover must be run as root" >&2; exit 1; }
-    local origin='' file='' want='' opt_force=0
+    local origin='' file='' want='' opt_force=0 onto='' opt_unencrypted=0
     while [ $# -gt 0 ]; do
         case $1 in
             --from-backup) [ -z "$origin" ] || usage; origin=backup ;;
             --from-export) [ -z "$origin" ] && [ $# -ge 2 ] && [ -n "$2" ] || usage; origin=export file=$2; shift ;;
             --backup) [ $# -ge 2 ] && [ -n "$2" ] || usage; want=$2; shift ;;
+            --onto) [ -z "$onto" ] && [ $# -ge 2 ] && [ -n "$2" ] || usage; onto=$2; shift ;;
+            --unencrypted) opt_unencrypted=1 ;;
             --force) opt_force=1 ;;
             *) usage ;;
         esac
@@ -6055,20 +6336,26 @@ cmd_recover() {
     # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
     . /usr/lib/kamerplanter/env.sh
     [ -z "$want" ] || backup_name_ok "$want" || usage
+    if [ -n "$onto" ] && [ "$onto" != system ] && ! disk_path_ok "$onto"; then
+        echo "not a /dev/disk/by-id/ or /dev/disk/by-uuid/ path: $(shown "$onto") (see: ls -l /dev/disk/by-id/)" >&2
+        exit 2
+    fi
     label=recovery
     update_quiet "recover"
     exec 7>"$recovery_lock"
     flock -n 7 || recover_refuse "another disks recovery command is running; try again once it is done"
     # The appliance as it is (R6): an update, a move, a switch or a recovery
     # not settled refuse; the target is the data disk in place, else the
-    # system disk.
-    local pending_status=0 data target root why
+    # system disk. A data disk set up and not in place is recovered past
+    # with --onto only (case (b)), once it is not mounted.
+    local pending_status=0 data target root why lost_uuid='' lost_enc=''
     pending_record "$update_state/pending" >/dev/null || pending_status=$?
     if [ ! -e "$record" ]; then
         load "$naming_file"
         if [ -n "$(get DATA_DISK)" ]; then data=named; else data=not-set-up; fi
     elif ! data_disk_placed || ! data_disk_present; then
         data=missing
+        if [ -n "$onto" ] && ! mountpoint -q "$mnt"; then data=lost; fi
     elif [ "$(mounted_uuid "$mnt")" != "$(record_field UUID "$record" | tr '[:upper:]' '[:lower:]')" ]; then
         data=foreign
     else
@@ -6077,6 +6364,26 @@ cmd_recover() {
     local state_args=("$pending_status" "$(move_get STATE)" "$(switch_get STATE)" "$(recover_get STATE)" "$data" "$origin")
     why=$(recover_refusal "${state_args[@]}")
     [ -z "$why" ] || recover_refuse "$why"
+    if [ "$data" = lost ]; then
+        lost_uuid=$(record_field UUID "$record" | tr '[:upper:]' '[:lower:]')
+        lost_enc=$(record_field ENCRYPTION "$record")
+        uuid_ok "$lost_uuid" || recover_refuse "the record of the data disk $record names no UUID it can be told by"
+    fi
+    why=$(recover_onto_refusal "$data" "$onto" "$lost_enc" "$opt_unencrypted")
+    [ -z "$why" ] || recover_refuse "$why"
+    if [ "$data" = lost ]; then
+        # Nothing but naming.env, which the commit clears, may name a data
+        # disk: it would set the lost disk, or DISK, up in the middle of the
+        # recovery. The naming file is written by the commit.
+        why=$(switch_sources system)
+        [ -z "$why" ] || recover_refuse "the data disk is also named by ${why//$'\n'/, }, which would name a data disk again in the middle of the recovery; remove that naming first"
+        why=$(owner_problem "$naming_file" "the naming file")
+        [ -z "$why" ] || recover_refuse "$why"
+        if [ "$onto" != system ]; then
+            recover_onto_check "$onto" "$lost_uuid"
+            [ -z "$onto_why" ] || recover_refuse "$onto_why"
+        fi
+    fi
     if [ "$data" = ok ]; then target=data root=$mnt; else target=system root=/var; fi
     # The file: the copy beside a pre-update backup on the backup disk, or
     # the export.
@@ -6151,14 +6458,23 @@ cmd_recover() {
     pass=''
     why=$(recover_refusal "${state_args[@]}" "" "$unwrapped")
     [ -z "$why" ] || recover_refuse "$why"
-    # A3, from the running database; R7 lets --force past it.
-    local asked asked_rc=0 fresh need='' room running
+    # A3, from the running database; R7 lets --force past it. Past a lost
+    # data disk the services are stopped, and its data is out of reach: not
+    # asked; what lies on the system disk underneath is kept all the same.
+    local asked asked_rc=0 fresh='' need='' room running
     running=$(recover_running_release)
-    asked=$(recover_fresh_query) || asked_rc=$?
-    fresh=$(fresh_verdict "$asked_rc" "$asked")
+    if [ "$data" != lost ]; then
+        asked=$(recover_fresh_query) || asked_rc=$?
+        fresh=$(fresh_verdict "$asked_rc" "$asked")
+    fi
     if [ -n "$bytes" ]; then need=$(backup_need "$bytes"); fi
     room=$(stat -f -c '%a * %S' "$root") || recover_refuse "the free space on $root could not be read"
     room=$((room))
+    # OQ-6: by way of the system disk, the room of DISK as well, for the
+    # move onto it.
+    if [ "$data" = lost ] && [ "$onto" != system ] && [ -n "$need" ] && [ "$onto_room" -lt "$need" ]; then
+        recover_refuse "$onto has room for about $onto_room bytes once it is formatted, $need are needed (the database, 10 % and 512 MiB)"
+    fi
     why=$(recover_refusal "${state_args[@]}" "" 1 "" "$hkind" "$database" "$(recovery_field DATA_RELEASE <<<"$h")" "$running" \
         "$fresh" "$room" "$need" "$opt_force")
     [ -z "$why" ] || recover_refuse "$why"
@@ -6246,8 +6562,18 @@ cmd_recover() {
         echo "  config    the configuration, the secrets and the pins of $config_from"
         echo "  database  the pre-update backup of $(recovery_field BACKUP <<<"$manifest" | cut -c8-19), taken ${taken:-at an unknown time}, data of release $release (${volumes[*]:-no volume})"
         echo "  lost      everything written after ${taken:-that backup} is not in it"
-        echo "  onto      $(recover_where "$target")"
-        if [ "$fresh" = fresh ]; then
+        if [ "$data" = lost ] && [ "$onto" != system ]; then
+            echo "  onto      the system disk, then, once the services passed the health check, by a move onto $onto (formatted as data disk kp-data)"
+        else
+            echo "  onto      $(recover_where "$target")"
+        fi
+        if [ "$data" = lost ]; then
+            echo "  past      the data disk kp-data ($lost_uuid), set up and not in place: it is not written to; once the recovery is verified it is a former data disk, labelled kp-data-former when it is attached again"
+            echo "  found     the data of the lost disk out of reach; what lies on the system disk underneath is kept"
+            if [ "$lost_enc" = luks2 ]; then
+                echo "  unencrypted  the data of the encrypted data disk lands on the system disk unencrypted (--unencrypted); the key of the lost disk is deleted from the system disk once the recovery is verified: keep a copy of it if you need it"
+            fi
+        elif [ "$fresh" = fresh ]; then
             echo "  found     no account and no plant of this appliance's own"
         else
             echo "  found     ${fresh#data }; --force overwrites it"
@@ -6278,11 +6604,23 @@ cmd_recover() {
     local was
     was=$(recover_get STATE)
     [ "$(recover_transition "${was:-none}" request)" = requested ] || recover_refuse "a recovery cannot be requested while one is $was"
-    recover_write --new STATE=requested ID="$rid" SOURCE="$origin" FILE="$name" TARGET="$target" \
+    # Case (b): the record of the lost disk is kept before the request names
+    # it; the commit deletes data.env, a return writes it back from there.
+    local lost_naming=''
+    if [ "$data" = lost ]; then
+        replace "$recover_from" <"$record" || recover_refuse "the record of the data disk could not be kept in $recover_from"
+        load "$naming_file"
+        lost_naming=$(get DATA_DISK)
+    fi
+    if ! recover_write --new STATE=requested ID="$rid" SOURCE="$origin" FILE="$name" TARGET="$target" ONTO="$onto" \
         BACKUP="$(recovery_field BACKUP <<<"$manifest")" TAKEN="$taken" DATA_RELEASE="$release" CONFIG_FROM="$config_from" \
-        FORCED="$opt_force" REQUESTED="$(now)" || recover_refuse "the request could not be recorded in $data_disk_recover"
+        FORCED="$opt_force" UNENCRYPTED="$opt_unencrypted" LOST_UUID="$lost_uuid" LOST_ENCRYPTION="$lost_enc" \
+        LOST_NAMING="$lost_naming" REQUESTED="$(now)"; then
+        if [ "$data" = lost ]; then rm -f -- "$recover_from"; fi
+        recover_refuse "the request could not be recorded in $data_disk_recover"
+    fi
     recover_tmp=
-    log_event recover-requested "from $name onto $(recover_where "$target")$(if [ "$opt_force" = 1 ]; then echo ", with --force (${fresh#data })"; fi); placed when $unit restarts"
+    log_event recover-requested "from $name onto $(recover_where "$target")$(if [ "$opt_force" = 1 ] && [ -n "$fresh" ]; then echo ", with --force (${fresh#data })"; fi)$(if [ "$data" = lost ]; then echo ", past the lost data disk $lost_uuid$(if [ "$onto" != system ]; then echo ", then onto $onto"; fi)"; fi); placed when $unit restarts"
     # The unit places it with the services stopped; the locks are let go
     # first, since it takes the disk service's lock.
     exec 9>&- 8>&- 7>&-
@@ -6296,7 +6634,7 @@ cmd_recover() {
     esac
 }
 
-usage() { sed -n '2,53p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,57p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 main() {
     case ${1-} in

@@ -231,6 +231,8 @@ attach it (file system UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10), then run: sys
 
 `kamerplanter-update status` meldet den Datenträger als nicht eingehängt (`not in place`). Stecke die Platte wieder an und führe dann `systemctl restart kamerplanter.target` aus, oder starte neu.
 
+Kann die Platte nicht zurückkommen (sie ist defekt oder weg), bleibt die Appliance angehalten, bis du sie wiederherstellst: Ist eine [Wiederherstellungs-Passphrase](#recovering-after-a-lost-data-disk) gesetzt, holt `disks recover … --onto` sie ohne diese Platte zurück, auf die Systemplatte oder auf eine neue, leere Platte. Siehe [Wenn der Datenträger dieser Appliance verloren ist](#when-the-data-disk-of-this-appliance-is-lost).
+
 Ein fehlender Sicherungs-Datenträger hält nichts an: Die Datenbank-Kopie vor einem Update geht an den nächsten Ort.
 
 ## Nach einem verlorenen Datenträger wiederherstellen { #recovering-after-a-lost-data-disk }
@@ -341,6 +343,27 @@ Auf der Konsole der Appliance liest `disks recovery verify - < DATEI` die Datei 
 ```
 
 und `kamerplanter-update status` dasselbe (`dataRecovery` in `--json`). Melde dich dann mit einem Konto an, das du hattest, und öffne einen Datensatz mit einem verschlüsselten Feld: Er lässt sich nur lesen, wenn die Secrets zur Datenbank passen. Ist die Wiederherstellung fehlgeschlagen, sagt der Status warum; die Appliance läuft wie zuvor, und du kannst es erneut versuchen.
+
+### Wenn der Datenträger dieser Appliance verloren ist { #when-the-data-disk-of-this-appliance-is-lost }
+
+Ist die Appliance selbst in Ordnung, ihr Datenträger aber [fehlt](#when-the-data-disk-is-missing) und kommt nicht zurück, stellst du auf derselben Appliance wieder her, ohne diese Platte. Bei angehaltenen Diensten gibt es keine Datenbank, die sich fragen ließe, deshalb muss es dem Befehl ausdrücklich gesagt werden, mit `--onto`:
+
+```bash
+# auf die Systemplatte; danach ist kein Datenträger eingerichtet
+/usr/libexec/kamerplanter/disks recover --from-export kamerplanter-2026-12-07.kpr --onto system
+# erst auf die Systemplatte, dann auf eine neue, leere Platte umgezogen
+/usr/libexec/kamerplanter/disks recover --from-backup --onto /dev/disk/by-id/usb-NEW_DISK
+```
+
+Ohne `--onto` lehnt der Befehl ab, bevor er nach der Passphrase fragt, und sagt das. Mit `--onto`:
+
+- **Auf die verlorene Platte wird nie geschrieben.** Die Wiederherstellung geht auf die Systemplatte, also braucht die Systemplatte Platz für die Datenbank mit 10 % und 512 MiB Reserve. Während sie eingesetzt wird, vermerkt die Appliance gar keinen Datenträger. Ist sie bestätigt, wird die verlorene Platte zu einem **ehemaligen Datenträger**: Schließt du sie wieder an, bekommt sie das Label `kp-data-former` und wird nie als Datenträger genommen, zählt also nicht als zweites `kp-data`. Sonst wird nichts auf ihr geändert. Schlägt die Wiederherstellung stattdessen fehl, vermerkt die Appliance die verlorene Platte wieder als ihren Datenträger und bleibt angehalten, wie zuvor.
+- **Die Datenbank wird nicht gefragt**, ob sie Konten oder Pflanzen hält: Sie liegt auf der verlorenen Platte. Was darunter auf der Systemplatte liegt (eine alte Kopie aus der Zeit vor einem [Umzug](#moving-an-appliance-onto-a-data-disk)), wird behalten, bis die Dienste die Gesundheitsprüfung bestanden haben, und dann gelöscht.
+- **`--onto PLATTE`** nennt eine leere Platte über ihren Pfad unter `/dev/disk/by-id/` oder `/dev/disk/by-uuid/`. Sie darf gar nichts halten (lösche sie vorher mit `wipefs -a`, wenn das, was sie hält, weg darf), muss Platz für die Daten haben und darf weder der Sicherungs-Datenträger noch die verlorene Platte sein. Ist die Wiederherstellung bestätigt, benennt die Appliance diese Platte als Datenträger und [zieht](#moving-an-appliance-onto-a-data-disk) die Daten auf sie um, mit eigener Gesundheitsprüfung, wie bei jedem Datenträger, der auf einer Appliance mit Daten auf der Systemplatte benannt wird. Soll sie verschlüsselt werden, gib ihren Schlüssel wie bei jedem Datenträger mit ([Verschlüsselung](#encryption)), bevor du beginnst.
+- **Eine verschlüsselte verlorene Platte** braucht zusätzlich `--unencrypted`: Ihre Daten landen unverschlüsselt auf der Systemplatte und bleiben mit `--onto PLATTE` dort, bis die Aufbewahrungsfrist des Umzugs abgelaufen ist. Der gespeicherte Schlüssel der verlorenen Platte wird gelöscht, sobald die Wiederherstellung bestätigt ist; behalte eine eigene Kopie, falls du die Platte noch einmal lesen willst.
+- **Nichts anderes darf** währenddessen **einen Datenträger benennen**: Ein Credential `kamerplanter.data-disk` würde die verlorene oder die neue Platte mitten in der Wiederherstellung wieder einrichten, deshalb lehnt der Befehl ab, bis es entfernt ist. `disks name` und `disks recovery export` werden abgelehnt, solange eine Wiederherstellung nicht abgeschlossen ist.
+
+`disks status` zeigt die verlorene Platte (`past the lost data disk …`) und mit `--onto PLATTE`, wann diese Platte benannt ist und wie weit der Umzug ist; `kamerplanter-update status --json` zeigt `lostDisk` und `onto` in `dataRecovery`.
 
 ### Was du aufbewahrst, und was ohne es verloren ist
 
