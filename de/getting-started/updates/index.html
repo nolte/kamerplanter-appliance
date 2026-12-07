@@ -1,0 +1,1158 @@
+
+<!doctype html>
+<html lang="de" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A bootable, self-updating appliance for Kamerplanter.">
+      
+      
+        <meta name="author" content="nolte">
+      
+      
+        <link rel="canonical" href="https://nolte.github.io/kamerplanter-appliance/de/getting-started/updates/">
+      
+      
+        <link rel="prev" href="../">
+      
+      
+        <link rel="next" href="../data-disk/">
+      
+      
+        
+          <link rel="alternate" href="../../../getting-started/updates/" hreflang="en">
+        
+          <link rel="alternate" href="./" hreflang="de">
+        
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Updates und Rollback - kamerplanter-appliance</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#updates-und-rollback" class="md-skip">
+          Zum Inhalt
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Kopfzeile">
+    <a href="../../" title="kamerplanter-appliance" class="md-header__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            kamerplanter-appliance
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Updates und Rollback
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Sprache wechseln">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="../../../getting-started/updates/" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="de" class="md-select__link">
+              Deutsch
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Suche" placeholder="Suche" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Suche">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Zurücksetzen" aria-label="Zurücksetzen" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Suche wird initialisiert
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/nolte/kamerplanter-appliance" title="Zum Repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Hauptnavigation" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Startseite
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Erste Schritte
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../references/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Referenzen
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../" title="kamerplanter-appliance" class="md-nav__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    kamerplanter-appliance
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/nolte/kamerplanter-appliance" title="Zum Repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Startseite
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Erste Schritte
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Erste Schritte
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updates und Rollback
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updates und Rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Inhaltsverzeichnis">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Inhaltsverzeichnis
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#was-geschieht" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Was geschieht
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#wenn-ein-update-scheitert" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wenn ein Update scheitert
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#returning-to-the-previous-release-yourself" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Selbst zum vorherigen Release zurückkehren
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#einstellungen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Einstellungen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-the-backup-goes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wohin die Datenbank-Kopie geht
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#den-zeitpunkt-wahlen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Den Zeitpunkt wählen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#eine-appliance-die-sich-nicht-aktualisiert" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Appliance, die sich nicht aktualisiert
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../data-disk/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datenträger und Sicherungs-Datenträger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../references/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Referenzen
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Referenzen
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Konfiguration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/provisioning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provisionierung
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/verify/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Einen Download prüfen
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/repositories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Zugehörige Repositorys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Inhaltsverzeichnis">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Inhaltsverzeichnis
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#was-geschieht" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Was geschieht
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#wenn-ein-update-scheitert" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wenn ein Update scheitert
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#returning-to-the-previous-release-yourself" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Selbst zum vorherigen Release zurückkehren
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#einstellungen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Einstellungen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-the-backup-goes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wohin die Datenbank-Kopie geht
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#den-zeitpunkt-wahlen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Den Zeitpunkt wählen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#eine-appliance-die-sich-nicht-aktualisiert" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Appliance, die sich nicht aktualisiert
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/nolte/kamerplanter-appliance/edit/develop/docs/de/getting-started/updates.md" title="Seite editieren" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="updates-und-rollback">Updates und Rollback<a class="headerlink" href="#updates-und-rollback" title="Permanent link">&para;</a></h1>
+<p>Die Appliance hält sich selbst aktuell. Du musst nichts tun, aber es hilft zu wissen, was geschieht, was du einstellen kannst und was zu tun ist, wenn ein Update scheitert.</p>
+<h2 id="was-geschieht">Was geschieht<a class="headerlink" href="#was-geschieht" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>Jeden Tag</strong> fragt die Appliance die Registry <code>ghcr.io/nolte/kamerplanter-appliance</code>, ob ein neues Release erschienen ist. Sie baut nur Verbindungen nach außen auf; kein Port muss offen sein.</li>
+<li>Ein neues Release wird <strong>im Hintergrund heruntergeladen</strong>, und seine Signatur wird gegen den Schlüssel geprüft, der in die Appliance eingebaut ist. Ein Release mit fehlender oder falscher Signatur wird verworfen, ebenso ein Release, das älter ist als das laufende. Kamerplanter läuft währenddessen weiter.</li>
+<li>Im <strong>Wartungsfenster</strong>, standardmäßig nachts zwischen 03:00 und 03:30 Uhr in der Zeit der Appliance, startet sie einmal in das neue Release neu. Web-UI und API sind dabei einige Minuten nicht erreichbar. Alles, was das neue Release braucht, wurde vorher heruntergeladen, auch die Kamerplanter-Container; der Neustart braucht also keinen Internetzugang.</li>
+<li>Bevor das neue Release deine Daten zum ersten Mal berührt, <strong>kopiert die Appliance die Datenbank</strong>: nach <code>/var/lib/kamerplanter/update/backup/</code> auf der Systemplatte oder auf einen <a href="#where-the-backup-goes">Sicherungs-Datenträger oder Datenträger</a>, wenn du einen hast.</li>
+<li>Das neue Release hat 20 Minuten, um <strong>gesund</strong> zu werden: Die Konfigurationsprüfung besteht, jeder Container meldet sich gesund, und Web-UI und API antworten. Dann gilt das Update als abgeschlossen.</li>
+</ol>
+<p>Das Update ersetzt System und Kamerplanter-Version gemeinsam. Deine Einstellungen in <code>/etc/kamerplanter/kamerplanter.env</code>, die erzeugten Geheimnisse und deine Daten bleiben, wie sie sind.</p>
+<p>Eine Appliance ohne Internetzugang läuft mit ihrer Version weiter und aktualisiert sich, sobald sie wieder online ist.</p>
+<h2 id="wenn-ein-update-scheitert">Wenn ein Update scheitert<a class="headerlink" href="#wenn-ein-update-scheitert" title="Permanent link">&para;</a></h2>
+<p>Wird das neue Release nicht rechtzeitig gesund, <strong>kehrt die Appliance selbst zum vorherigen Release zurück</strong>, startet noch einmal neu und <strong>stellt die Datenbank-Kopie</strong> von vor dem Update wieder her. Ein gescheitertes Release wird nie erneut versucht; die Appliance wartet auf das nächste.</p>
+<div class="admonition warning">
+<p class="admonition-title">Nach dem Update geschriebene Daten</p>
+<p>Die Wiederherstellung setzt die Daten auf ihren Stand vor dem Update zurück. Was zwischen Update und Rückkehr geschrieben wurde, nach einer automatischen Rückkehr höchstens die 20 Minuten der Prüfung, geht verloren.</p>
+</div>
+<p>Was geschehen ist, wird festgehalten. Anzeigen lässt es sich mit:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kamerplanter-update<span class="w"> </span>status
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>Update source:  ghcr.io/nolte/kamerplanter-appliance:stable
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>Running:        v0.2.0 (3f9a01c2d4e5)
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>Staged:         none
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>Previous:       v0.1.0 (8b1c7d0e2a6f)
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>Next window:    Sat 2026-11-14 03:00:00 UTC
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>Recovery:       passphrase set on 2026-11-12T18:20:05Z
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>Recent events:
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>  2026-11-13T03:04:11Z  apply  reboot  activating v0.2.0
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>  2026-11-13T03:05:40Z  update  backup  data backed up before the first start of v0.2.0
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>  2026-11-13T03:08:02Z  health  ok  v0.2.0 is healthy
+</span></code></pre></div>
+<p><code>kamerplanter-update status --json</code> gibt dasselbe als JSON aus. Die Zeile <code>Recovery:</code> sagt, ob eine <a href="../data-disk/#recovering-after-a-lost-data-disk">Wiederherstellungs-Passphrase</a> gesetzt ist. Die Konsole zeigt die laufende Version, ein bereitgelegtes Update und das nächste Fenster über der Anmeldung, und eine Zeile, solange keine Wiederherstellungs-Passphrase gesetzt ist.</p>
+<h2 id="returning-to-the-previous-release-yourself">Selbst zum vorherigen Release zurückkehren<a class="headerlink" href="#returning-to-the-previous-release-yourself" title="Permanent link">&para;</a></h2>
+<p>Funktioniert ein Release, stimmt aber etwas damit nicht, kehrst du zum vorherigen zurück:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kamerplanter-update<span class="w"> </span>rollback
+</span></code></pre></div>
+<p>Die Appliance startet in das vorherige Release neu und stellt die Datenbank-Kopie von vor dem Update wieder her; alles, was seit dem Update geschrieben wurde, geht verloren. Zur Verfügung steht nur das Release direkt vor dem aktuellen und nur, solange seine Datenbank-Kopie aufbewahrt wird, standardmäßig 7 Tage. Das verlassene Release wird nicht erneut installiert.</p>
+<p>Ist ein <a href="../data-disk/">Datenträger</a> eingerichtet, lehnt das Kommando die Rückkehr zu einem Release ab, das keine Datenträger kennt: Dieses Release würde den Datenträger übergehen und auf dem laufen, was die Systemplatte darunter hält, einer alten Kopie deiner Daten oder keiner, und neue Secrets erzeugen. Bleib dann beim aktuellen Release. Scheitert ein Update und kehrt die Appliance selbst zurück, lehnt sie nie ab; kennt das Release, zu dem sie zurückkehrt, keine Datenträger, wurde der Datenträger während dieses gescheiterten Updates eingerichtet, und die Appliance kehrt zuerst zur Kopie deiner Daten auf der Systemplatte zurück, die unverändert ist. Der Datenträger wird danach nicht mehr verwendet, bis du ihn erneut benennst, wie nach einem <a href="../data-disk/#moving-an-appliance-onto-a-data-disk">gescheiterten Umzug</a>.</p>
+<p>Das Kommando lehnt auch die Rückkehr zu einem Release ab, das die Aufzeichnungen nicht liest, die die Appliance jetzt von den <a href="../../references/configuration/#werte-die-sich-nicht-andern-durfen">Werten, die sich nicht ändern dürfen</a>, führt, sobald sie die älteren Aufzeichnungen gelöscht hat, die jenes Release liest (die ohne Schlüssel bei einem Release von vor den Aufzeichnungen mit Schlüssel, die ohne Schlüssel und die HMAC-Aufzeichnungen bei einem Release von vor den scrypt-Aufzeichnungen): Jenes Release prüft nur diese, ein in <code>secrets.env</code> fehlender Wert würde dort neu erzeugt, und bei <code>FERNET_KEY</code> oder <code>ERASURE_TOMBSTONE_SALT</code> werden deine gespeicherten Daten unlesbar. <code>kamerplanter-update status</code> warnt davor in einer Zeile <code>Warning:</code> unter <code>Previous:</code>. Stelle sicher, dass <code>/etc/kamerplanter/secrets.env</code> jeden Wert enthält, und kehre dann mit <code>kamerplanter-update rollback --force</code> zurück. <code>--force</code> übergeht nur diese Ablehnung.</p>
+<p>Solange der Datenträger auf eine <a href="../data-disk/#switching-the-data-disk">andere Platte gewechselt</a> wird, bis der Wechsel <code>verified</code> oder <code>failed</code> ist, lehnt das Kommando die Rückkehr zu jedem Release ab, auch mit <code>--force</code>, und ein bereitgestelltes Update wird nicht angewendet; beides wartet, bis der Wechsel abgeschlossen ist. Trägt nach einem Wechsel eine ehemalige Platte noch <code>kp-data</code>, weil ihr neues Label noch nicht geschrieben werden konnte (<code>disks status</code> vermerkt das), lehnt das Kommando auch die Rückkehr zu einem Release ab, das keine Wechsel kennt: Jenes Release fände zwei Datenträger und ließe die Dienste angehalten. Schließe diese Platte einmal an, damit die Appliance sie beschriftet, oder lösche sie; versuche es dann erneut.</p>
+<h2 id="einstellungen">Einstellungen<a class="headerlink" href="#einstellungen" title="Permanent link">&para;</a></h2>
+<p>Trage sie in <code>/etc/kamerplanter/kamerplanter.env</code> ein:</p>
+<table>
+<thead>
+<tr>
+<th>Einstellung</th>
+<th>Standard</th>
+<th>Bedeutung</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UPDATE_WINDOW</code></td>
+<td><code>03:00</code></td>
+<td>Beginn des Wartungsfensters, <code>HH:MM</code> in der Zeit der Appliance; der Neustart erfolgt innerhalb von 30 Minuten danach</td>
+</tr>
+<tr>
+<td><code>UPDATE_HEALTH_TIMEOUT</code></td>
+<td><code>20</code></td>
+<td>Minuten, die ein neues Release hat, um gesund zu werden; 1 bis 9999</td>
+</tr>
+<tr>
+<td><code>UPDATE_BACKUP_KEEP_DAYS</code></td>
+<td><code>7</code></td>
+<td>Tage, die eine Datenbank-Kopie von vor einem Update aufbewahrt wird; mindestens 3, eine kleinere Zahl gilt als 3; höchstens sechs Stellen</td>
+</tr>
+</tbody>
+</table>
+<p>Nach einer Änderung von <code>UPDATE_WINDOW</code> führe <code>systemctl daemon-reload</code> aus. Die Zeitzone der Appliance ist UTC, solange du keine andere mit <code>timedatectl set-timezone</code> einstellst.</p>
+<p>Die Datenbank-Kopie braucht Platz: Ein Update wird nicht aktiviert, solange kein Ort für die Kopie freien Platz für die Datenbank plus 10 % und 512 MiB hat; das Protokoll sagt das. Lässt sich die Kopie beim ersten Start des neuen Release trotzdem nicht anlegen, kehrt die Appliance zum vorigen Release zurück, bevor das neue die Daten berührt, und aktiviert das Update in einem späteren Fenster erneut.</p>
+<h2 id="where-the-backup-goes">Wohin die Datenbank-Kopie geht<a class="headerlink" href="#where-the-backup-goes" title="Permanent link">&para;</a></h2>
+<p>Mit einem <a href="../data-disk/">Sicherungs-Datenträger oder Datenträger</a> nimmt die Appliance den ersten dieser Orte, der verwendbar ist und Platz hat:</p>
+<ol>
+<li>den Sicherungs-Datenträger <code>kp-backup</code>, in <code>update-backup/</code> oben auf der Platte</li>
+<li>den Datenträger <code>kp-data</code>, in <code>update-backup/</code> oben auf der Platte</li>
+<li>die Systemplatte, in <code>/var/lib/kamerplanter/update/backup/</code></li>
+</ol>
+<p>Eine Platte wird übergangen, wenn sie nicht eingerichtet ist, fehlt, unter einer anderen Identität eingehängt ist als der, mit der sie eingerichtet wurde, oder zu wenig Platz hat. Mit einem verschlüsselten Datenträger wird auch ein unverschlüsselter Sicherungs-Datenträger übergangen. Das Update-Protokoll nennt den verwendeten Ort und warum die anderen übergangen wurden:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>  2026-11-15T03:05:40Z  update  backup  data backed up before the first start of v0.3.0 on the data disk kp-data; not on the backup disk kp-backup: the backup disk kp-backup is missing or not mounted
+</span></code></pre></div>
+<p>Das erste Update von einem Release, das nur die Systemplatte kennt, legt seine Kopie dort ab, damit ein Rollback auf dieses Release sie findet.</p>
+<p>Sobald eine <a href="../data-disk/#recovering-after-a-lost-data-disk">Wiederherstellungs-Passphrase</a> gesetzt ist, bekommt eine Kopie auf dem Sicherungs-Datenträger eine Wiederherstellungskopie daneben, in <code>recovery/</code> oben auf der Platte: die Konfiguration, die Secrets und die Aufzeichnungen, wie sie beim Anlegen der Kopie waren, mit dem Eintrag der Kopie und ihren Prüfsummen, verschlossen mit dem Wiederherstellungsschlüssel. Sie wird zusammen mit der Kopie gelöscht. Eine Wiederherstellungskopie, die sich nicht schreiben lässt, wird protokolliert (<code>recovery  error</code>) und von <code>kamerplanter-update status</code> gezeigt; das Update läuft weiter. Solange eine Passphrase gesetzt ist, bleibt außerdem die neueste Kopie auf dem Sicherungs-Datenträger über <code>UPDATE_BACKUP_KEEP_DAYS</code> hinaus erhalten, bis dort eine neuere angelegt wird, damit eine Wiederherstellung nach einem verlorenen Datenträger eine Datenbank zum Zurückspielen hat; <code>kamerplanter-update status</code> kennzeichnet sie mit <code>kept while a recovery passphrase is set</code>. Eine Kopie, neben der eine andere Installation ihre Wiederherstellungskopie hinterlassen hat, wird ebenfalls nicht gelöscht.</p>
+<p>Das Protokoll hält fest, wo jede Kopie liegt, und eine Prüfsumme über die Dateien, ihre Rechte und Besitzer, ihre erweiterten Attribute wie SELinux-Labels und ACLs und ihre Hardlinks. Die Prüfsumme wird vor einer Wiederherstellung geprüft und noch einmal an den wiederhergestellten Daten, bevor die Dienste starten. Fehlt die Platte der Kopie bei einem Rollback oder stimmt die Prüfsumme nicht, wird die Kopie nicht wiederhergestellt, und die Dienste bleiben angehalten; die Konsole und <code>systemctl status kamerplanter-update-guard.service</code> sagen warum. Bei einer fehlenden Platte schließe sie wieder an und starte dann neu, oder führe <code>systemctl restart kamerplanter-backup-disk.service kamerplanter.target</code> aus. Eine beschädigte Kopie musst du von Hand aus einer anderen Sicherung ersetzen. <code>kamerplanter-update status</code> listet jede Kopie mit ihrem Ort. Besteht die Sicherung ihre Prüfung, aber die wiederhergestellten Daten nicht, sind die Volumes bereits ersetzt, die Dienste bleiben angehalten, und beim nächsten Start wird die Sicherung erneut kopiert.</p>
+<h2 id="den-zeitpunkt-wahlen">Den Zeitpunkt wählen<a class="headerlink" href="#den-zeitpunkt-wahlen" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kamerplanter-update<span class="w"> </span>apply-now<span class="w">       </span><span class="c1"># sofort herunterladen und aktivieren</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>kamerplanter-update<span class="w"> </span>postpone<span class="w"> </span><span class="m">7</span><span class="w">      </span><span class="c1"># 7 Tage keine Aktivierung (1-30)</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>kamerplanter-update<span class="w"> </span>resume<span class="w">          </span><span class="c1"># Aufschub beenden</span>
+</span></code></pre></div>
+<p>Ein Aufschub endet von selbst; danach geht es im Fenster mit Updates weiter.</p>
+<h2 id="eine-appliance-die-sich-nicht-aktualisiert">Eine Appliance, die sich nicht aktualisiert<a class="headerlink" href="#eine-appliance-die-sich-nicht-aktualisiert" title="Permanent link">&para;</a></h2>
+<p>Eine Appliance, die aus einem Proof-of-Concept-Build vor v0.1.0 installiert wurde, hat keine Registry als Update-Quelle und aktualisiert sich nie. Ihr fehlt das Kommando <code>kamerplanter-update</code>, und <code>bootc status</code> zeigt einen Image-Namen, der mit <code>localhost/</code> beginnt. Installiere stattdessen das aktuelle Release darauf, nachdem du <code>/etc/kamerplanter/</code> und die Daten gesichert hast.</p>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Zurück zum Seitenanfang
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 nolte
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/nolte/kamerplanter-appliance" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tracking", "navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "search.suggest", "search.highlight", "toc.follow", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "In Zwischenablage kopiert", "clipboard.copy": "In Zwischenablage kopieren", "search.result.more.one": "1 weiteres Suchergebnis auf dieser Seite", "search.result.more.other": "# weitere Suchergebnisse auf dieser Seite", "search.result.none": "Keine Suchergebnisse", "search.result.one": "1 Suchergebnis", "search.result.other": "# Suchergebnisse", "search.result.placeholder": "Suchbegriff eingeben", "search.result.term.missing": "Es fehlt", "select.version": "Version ausw\u00e4hlen"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

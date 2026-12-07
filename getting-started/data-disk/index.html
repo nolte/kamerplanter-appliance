@@ -1,0 +1,1946 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A bootable, self-updating appliance for Kamerplanter.">
+      
+      
+        <meta name="author" content="nolte">
+      
+      
+        <link rel="canonical" href="https://nolte.github.io/kamerplanter-appliance/getting-started/data-disk/">
+      
+      
+        <link rel="prev" href="../updates/">
+      
+      
+        <link rel="next" href="../../references/">
+      
+      
+        
+          <link rel="alternate" href="./" hreflang="en">
+        
+          <link rel="alternate" href="../../de/getting-started/data-disk/" hreflang="de">
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Data disk and backup disk - kamerplanter-appliance</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#data-disk-and-backup-disk" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="kamerplanter-appliance" class="md-header__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            kamerplanter-appliance
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Data disk and backup disk
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Select language">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="../../de/getting-started/data-disk/" hreflang="de" class="md-select__link">
+              Deutsch
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/nolte/kamerplanter-appliance" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Getting Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../references/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  References
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="kamerplanter-appliance" class="md-nav__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    kamerplanter-appliance
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/nolte/kamerplanter-appliance" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../updates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updates and rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data disk and backup disk
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data disk and backup disk
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-lives-where" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What lives where
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choosing-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing a disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setting-up-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting up a disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#checking-the-disks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking the disks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#moving-an-appliance-onto-a-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Moving an appliance onto a data disk
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Moving an appliance onto a data disk">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-disks-a-move-empties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which disks a move empties
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#switching-the-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Switching the data disk to another disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-new-system-with-an-existing-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A new system with an existing data disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-the-data-disk-is-missing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the data disk is missing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recovering-after-a-lost-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recovering after a lost data disk
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Recovering after a lost data disk">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#setting-the-recovery-passphrase" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting the recovery passphrase
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-the-passphrase" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changing the passphrase
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recovery-copies-on-the-backup-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recovery copies on the backup disk
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#exporting-a-recovery-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exporting a recovery file
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checking-a-copy-or-an-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking a copy or an export
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recovering-an-appliance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recovering an appliance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-data-disk-of-this-appliance-is-lost" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the data disk of this appliance is lost
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-keep-and-what-is-lost-without-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep, and what is lost without it
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#an-older-release-on-a-newer-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An older release on a newer data disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#encryption" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Encryption
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-the-pre-update-backup-goes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the pre-update backup goes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#provisioning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Provisioning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#retiring-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retiring a disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#residual-risks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Residual risks
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../references/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    References
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    References
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/provisioning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provisioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/verify/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verifying a download
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/repositories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Related repositories
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-lives-where" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What lives where
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choosing-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing a disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setting-up-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting up a disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#checking-the-disks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking the disks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#moving-an-appliance-onto-a-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Moving an appliance onto a data disk
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Moving an appliance onto a data disk">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-disks-a-move-empties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which disks a move empties
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#switching-the-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Switching the data disk to another disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-new-system-with-an-existing-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A new system with an existing data disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-the-data-disk-is-missing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the data disk is missing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recovering-after-a-lost-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recovering after a lost data disk
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Recovering after a lost data disk">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#setting-the-recovery-passphrase" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting the recovery passphrase
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-the-passphrase" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changing the passphrase
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recovery-copies-on-the-backup-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recovery copies on the backup disk
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#exporting-a-recovery-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exporting a recovery file
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checking-a-copy-or-an-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking a copy or an export
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recovering-an-appliance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recovering an appliance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-data-disk-of-this-appliance-is-lost" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the data disk of this appliance is lost
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-keep-and-what-is-lost-without-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep, and what is lost without it
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#an-older-release-on-a-newer-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An older release on a newer data disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#encryption" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Encryption
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-the-pre-update-backup-goes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the pre-update backup goes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#provisioning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Provisioning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#retiring-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retiring a disk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#residual-risks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Residual risks
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/nolte/kamerplanter-appliance/edit/develop/docs/en/getting-started/data-disk.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="data-disk-and-backup-disk">Data disk and backup disk<a class="headerlink" href="#data-disk-and-backup-disk" title="Permanent link">&para;</a></h1>
+<p>By default the appliance keeps everything on one disk, the system disk. You can give it two more, both optional:</p>
+<ul>
+<li>a <strong>data disk</strong> with the label <code>kp-data</code>, which holds your configuration, the generated secrets, and the databases</li>
+<li>a <strong>backup disk</strong> with the label <code>kp-backup</code>, which receives the database copy taken before each update</li>
+</ul>
+<p>With a data disk, the system and your data have separate lives: you can reinstall the system disk, or replace the whole machine, and carry on with the data disk. Without either disk nothing changes; the appliance runs exactly as described in <a href="../updates/">Updates and rollback</a>.</p>
+<h2 id="what-lives-where">What lives where<a class="headerlink" href="#what-lives-where" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Disk</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>System disk</td>
+<td>The operating system; the update record and its state in <code>/var/lib/kamerplanter/update/</code>; the disk records and the stored keys in <code>/var/lib/kamerplanter/disks/</code>; once you set a <a href="#recovering-after-a-lost-data-disk">recovery passphrase</a>, its record <code>recovery.env</code> there: the public key and the private key locked with the passphrase, never the passphrase itself</td>
+</tr>
+<tr>
+<td>Data disk <code>kp-data</code></td>
+<td><code>/etc/kamerplanter/</code> (your file <code>kamerplanter.env</code> and <code>secrets.env</code>); the records in <code>/var/lib/kamerplanter/pinned/</code>; the ArangoDB and Valkey volumes; the release marker; after a move, the file <code>move-id</code>; pre-update backups when no backup disk takes them</td>
+</tr>
+<tr>
+<td>Backup disk <code>kp-backup</code></td>
+<td>Pre-update backups in <code>update-backup/</code>; once you set a <a href="#recovering-after-a-lost-data-disk">recovery passphrase</a>, <a href="#recovery-copies-on-the-backup-disk">recovery copies</a> in <code>recovery/</code> beside it: the configuration, the secrets, and the pins locked with the recovery key</td>
+</tr>
+</tbody>
+</table>
+<p>The paths stay the same with a data disk. The appliance mounts it at <code>/var/mnt/kamerplanter-data</code> and binds its directories onto <code>/etc/kamerplanter</code>, <code>/var/lib/kamerplanter/pinned</code>, and the two volumes, so you keep editing <code>/etc/kamerplanter/kamerplanter.env</code> as before. The backup disk is mounted at <code>/var/mnt/kamerplanter-backup</code>. Both are mounted <code>nosuid,nodev,noexec</code>, after a file system check, before any Kamerplanter service starts.</p>
+<h2 id="choosing-a-disk">Choosing a disk<a class="headerlink" href="#choosing-a-disk" title="Permanent link">&para;</a></h2>
+<p>Use a local disk: a second virtual disk, a second internal drive, a USB disk, or a USB stick. Network storage is refused, including network file systems, network block devices, and disks attached over iSCSI or Fibre Channel.</p>
+<div class="admonition warning">
+<p class="admonition-title">Removable media</p>
+<p>The data disk carries the generated secrets and the whole database; a backup disk carries a full copy of the database. Whoever takes an unencrypted stick or disk away can read both. <a href="#encryption">Encrypt</a> a disk that can leave the premises.</p>
+<p>A database writes constantly. A USB stick wears out under this and can lose data on a power cut; prefer a USB disk or SSD. For a hosted VM, a second disk is stored by the provider like the first.</p>
+</div>
+<h2 id="setting-up-a-disk">Setting up a disk<a class="headerlink" href="#setting-up-a-disk" title="Permanent link">&para;</a></h2>
+<p>A disk is used only when you name it explicitly, by a path under <code>/dev/disk/by-id/</code> or <code>/dev/disk/by-uuid/</code>. Find the path with:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>ls<span class="w"> </span>-l<span class="w"> </span>/dev/disk/by-id/
+</span></code></pre></div>
+<p>Name it in one of these ways:</p>
+<ul>
+<li>
+<p><strong>On the system disk</strong>, on an appliance that runs already, as root:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>name<span class="w"> </span>data<span class="w"> </span>/dev/disk/by-id/usb-Example_Disk_0123456789-0:0
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>name<span class="w"> </span>backup<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123
+</span></code></pre></div>
+<p>This writes <code>/var/lib/kamerplanter/disks/naming.env</code> (root, 0600), which you may also edit by hand as <code>DATA_DISK=…</code> and <code>BACKUP_DISK=…</code>. <code>disks name backup none</code> removes a naming; a backup disk set up already stays in use until you <a href="#retiring-a-disk">retire it</a>.</p>
+</li>
+<li>
+<p><strong>In your file</strong> <code>/etc/kamerplanter/kamerplanter.env</code> as <code>DATA_DISK=…</code> or <code>BACKUP_DISK=…</code>, but only while no data disk is set up. Once one is, that file lies on the data disk, and anyone who has had the disk in their hands could have changed it. So the appliance then ignores <code>DATA_DISK</code>, <code>BACKUP_DISK</code>, and their <code>…_FORCE</code> in that file and says so in <code>systemctl status kamerplanter-data-disk</code>; name the backup disk with <code>disks name</code> instead. When the appliance copies your file onto the data disk, it comments these lines out there, and the configuration check doesn't check them in the file on the disk, so they never keep the services stopped.</p>
+</li>
+<li>
+<p><strong>As a system credential</strong> <code>kamerplanter.data-disk</code> or <code>kamerplanter.backup-disk</code> from the provisioner, before the first boot. See <a href="#provisioning">Provisioning</a>.</p>
+</li>
+</ul>
+<p>When two of these name the data disk differently, the appliance uses none of them. One disk can't be named as data disk and as backup disk at once.</p>
+<p>What happens to the named disk:</p>
+<table>
+<thead>
+<tr>
+<th>The disk</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>is blank</td>
+<td>Formatted ext4 with the label <code>kp-data</code> or <code>kp-backup</code></td>
+</tr>
+<tr>
+<td>carries an ext4 file system with that label already</td>
+<td>Used as it is</td>
+</tr>
+<tr>
+<td>carries another file system or a partition table</td>
+<td>Refused; the message names what it found. <code>disks name data PATH force</code> (in the naming file <code>DATA_DISK_FORCE=1</code> or <code>BACKUP_DISK_FORCE=1</code>; credential <code>kamerplanter.data-disk-force</code>, <code>kamerplanter.backup-disk-force</code>) formats it anyway, once per device: another path to the same disk doesn't format it again. The device is recorded by its WWN or serial number; a disk that reports neither is recorded by its device number, which can change after a reboot</td>
+</tr>
+<tr>
+<td>holds the running system, is mounted or in use, or isn't a local disk</td>
+<td>Always refused, also when forced</td>
+</tr>
+</tbody>
+</table>
+<p>A disk that something is built on is in use: the message names the holder, as in <code>… is in use by dm-3</code>. A reused disk that carries an LVM volume group can get one by itself, since the appliance's base system includes LVM, which activates a volume group once its disks are there. Release the holder and remove the old signatures as root, then name the disk again; <code>wipefs --all</code> destroys what the disk held:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>lsblk<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123<span class="w">              </span><span class="c1"># what is built on the disk</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>vgchange<span class="w"> </span>-an<span class="w"> </span>VOLUME_GROUP<span class="w">                                 </span><span class="c1"># an LVM volume group</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>dmsetup<span class="w"> </span>remove<span class="w"> </span>NAME<span class="w">                                       </span><span class="c1"># any other mapped device (/dev/mapper/NAME)</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>wipefs<span class="w"> </span>--all<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123-part1<span class="w"> </span><span class="c1"># each partition first</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>wipefs<span class="w"> </span>--all<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123<span class="w">       </span><span class="c1"># then the disk</span>
+</span></code></pre></div>
+<p>Without the signatures, LVM doesn't activate the volume group again at the next boot. A RAID array (<code>md127</code>) is stopped with <code>mdadm --stop /dev/md127</code> where <code>mdadm</code> is installed; otherwise wipe the disk on another computer.</p>
+<p>Before it wipes, encrypts, or formats, the appliance locks the disk and checks again that it's still the disk named and holds what it held. A card reader keeps its name, device number, and serial number when you swap its card, so the appliance tells two cards in it apart only by what they hold: don't swap the card while the disk is being set up. A forced format counts once per reader, not per card.</p>
+<p>A disk that appears late, such as a USB disk, gets 30 seconds. Once set up, the disk is recorded in <code>/var/lib/kamerplanter/disks/</code> on the system disk together with its UUID. On every boot it's found by its label and accepted only under that UUID. A second device with the same label, for example a cloned stick, keeps the services stopped until you remove it.</p>
+<p>A naming takes effect when the disk service starts: at the next boot, or at once with <code>systemctl restart kamerplanter-data-disk.service</code> for a data disk. For a data disk on an appliance that holds data already, read <a href="#moving-an-appliance-onto-a-data-disk">Moving an appliance onto a data disk</a> first.</p>
+<h2 id="checking-the-disks">Checking the disks<a class="headerlink" href="#checking-the-disks" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>status
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>data disk: kp-data, UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10, mounted at /var/mnt/kamerplanter-data from /dev/sdb
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>  not encrypted
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>  release marker: 0.3.0
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>  /etc/kamerplanter: on the disk (etc)
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>  /var/lib/kamerplanter/pinned: on the disk (pinned)
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>  /var/lib/containers/storage/volumes/arangodb_data: on the disk (volumes/arangodb_data)
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>  /var/lib/containers/storage/volumes/valkey_data: on the disk (volumes/valkey_data)
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>backup disk: not set up
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
+</span></code></pre></div>
+<p>The last line says whether a <a href="#recovering-after-a-lost-data-disk">recovery passphrase</a> is set. Once it is, it reads <code>recovery: passphrase set on</code> and the time, followed by the <a href="#recovery-copies-on-the-backup-disk">recovery copies</a> on the backup disk:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>recovery: passphrase set on 2026-12-06T10:02:11Z
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>  key generation 1
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>  copies: in /var/mnt/kamerplanter-backup/recovery
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>  current.kpr: the configuration and pins, written 2026-12-06T10:02:14Z
+</span></code></pre></div>
+<p>After a <a href="#switching-the-data-disk">switch to another disk</a>, the data disk's entry also shows the state of the switch, its move ID, and each former disk:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>  switched onto /dev/disk/by-id/usb-SanDisk_Extreme_4C531001-0:0 on 2026-12-01T09:12:44Z, healthy from it since 2026-12-01T09:16:02Z; the old disk (0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10) is a former data disk
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>  switch move ID 5f0c2a1e-7b9d-4c3a-8e61-0d2f4b6a8c19 (in move-id at the top of the new disk)
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>  former data disk 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10 since 2026-12-01T09:16:02Z
+</span></code></pre></div>
+<p>A former disk whose label could not be written yet, because it was not attached, is marked <code>its label is written once it is attached</code>.</p>
+<p><code>kamerplanter-update status</code> shows the data disk and its release marker, the state of a move or of a switch with the former disks (<code>dataDiskSwitch</code> in <code>--json</code>), where each pre-update backup is, and the same line about the recovery passphrase (<code>Recovery:</code>, <code>recovery</code> in <code>--json</code>). Every set-up, key operation, and step of a move or a switch is also recorded in <code>/var/lib/kamerplanter/disks/log.jsonl</code>. To recognise a disk on another machine, look for its label:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>lsblk<span class="w"> </span>-o<span class="w"> </span>NAME,SIZE,FSTYPE,LABEL
+</span></code></pre></div>
+<h2 id="moving-an-appliance-onto-a-data-disk">Moving an appliance onto a data disk<a class="headerlink" href="#moving-an-appliance-onto-a-data-disk" title="Permanent link">&para;</a></h2>
+<p>An appliance that already holds data on its system disk moves it onto a newly named data disk once:</p>
+<ol>
+<li>Attach a blank disk. A disk that holds nothing but <code>lost+found</code> works as well, and so does the disk of an earlier move of this appliance that never completed (see below); any other disk that holds something is refused, since one of the two would be lost.</li>
+<li>Name it with <code>/usr/libexec/kamerplanter/disks name data /dev/disk/by-id/…</code>, or in <code>/etc/kamerplanter/kamerplanter.env</code> as <code>DATA_DISK=…</code>.</li>
+<li>
+<p>Run:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>systemctl<span class="w"> </span>restart<span class="w"> </span>kamerplanter-data-disk.service
+</span></code></pre></div>
+<p>This stops the services, copies the data, and starts them again from the disk. If a service stays stopped afterwards, run <code>systemctl start kamerplanter.target</code>. A reboot does the same. <code>systemctl restart kamerplanter.target</code> alone doesn't, because it doesn't restart the disk service.</p>
+</li>
+</ol>
+<p>The appliance copies <code>/etc/kamerplanter</code>, the records, and both volumes onto the disk, compares the copy, and syncs it before it uses the disk. Of the volumes it compares everything a pre-update backup is checked by (see <a href="../updates/">Updates and rollback</a>): the content of every file, owners, modes, links, the extended attributes (the SELinux labels, the ACLs, and any other), and which files are hard links of one another; of <code>/etc/kamerplanter</code> and the records, the content of every file. A copy that differs is not used: the move is abandoned, and the services start from the system disk. The disk needs room for the data plus 10 % and 32 MiB; with less, the move is abandoned and the services start from the system disk. After a power cut during the copy, the appliance still runs from the system disk and copies again.</p>
+<p>The services then have to pass the same health check as after an update. The copy on the system disk is kept until they have, and for <code>UPDATE_BACKUP_KEEP_DAYS</code> days after (at least 3); then it's deleted. If they fail the check, the appliance returns to the copy on the system disk and stops using the disk. It does the same when an update on the same boot fails and the appliance returns on its own to a release that doesn't know data disks; see <a href="../updates/#returning-to-the-previous-release-yourself">Updates and rollback</a>.</p>
+<p>The record of the move has these states, shown by <code>/usr/libexec/kamerplanter/disks status</code> and <code>kamerplanter-update status</code>:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>copying</code></td>
+<td>The copy is being made; the system disk is still in use</td>
+</tr>
+<tr>
+<td><code>moved</code></td>
+<td>The copy is complete; the services run from the disk, and the health check is pending</td>
+</tr>
+<tr>
+<td><code>verified</code></td>
+<td>The services passed the health check from the disk; the copy on the system disk is deleted after the keeping period</td>
+</tr>
+<tr>
+<td><code>cleaned</code></td>
+<td>The copy on the system disk is deleted</td>
+</tr>
+<tr>
+<td><code>falling-back</code></td>
+<td>The services failed the health check; the appliance is returning to the copy on the system disk</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>The data is on the system disk again; the disk isn't set up</td>
+</tr>
+</tbody>
+</table>
+<p>After a failed move the same naming is ignored, so the appliance doesn't try again on every boot. To try again, remove the naming, reboot once (or run <code>systemctl restart kamerplanter-data-disk.service</code>), then name the disk again.</p>
+<h3 id="which-disks-a-move-empties">Which disks a move empties<a class="headerlink" href="#which-disks-a-move-empties" title="Permanent link">&para;</a></h3>
+<p>Before it copies anything, the move empties the disk's top and writes the file <code>move-id</code> there (root, mode 0600). It holds the ID of this appliance, which the appliance keeps in <code>/var/lib/kamerplanter/disks/appliance-id</code>, and an ID of its own for this move, which <code>/usr/libexec/kamerplanter/disks status</code> shows. The file is neither bound nor copied anywhere, and releases that came before it ignore it. A disk that carries <code>kp-data</code> already is adopted rather than formatted, and emptied for a move only when one of these holds:</p>
+<table>
+<thead>
+<tr>
+<th>The disk holds</th>
+<th>Then</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nothing but <code>lost+found</code></td>
+<td>It's used</td>
+</tr>
+<tr>
+<td>the <code>move-id</code> of this appliance's last move, which is <code>copying</code> or <code>failed</code> (also after a return from a failed health check)</td>
+<td>It's emptied and used: the copy on it never went into use</td>
+</tr>
+<tr>
+<td>the <code>move-id</code> of an earlier move of this appliance that completed, or that a later move replaced</td>
+<td>Refused: it's a former data disk and may hold a complete copy of your data</td>
+</tr>
+<tr>
+<td>the <code>move-id</code> of another appliance, or one that can't be read</td>
+<td>Refused</td>
+</tr>
+<tr>
+<td>anything else</td>
+<td>Refused; the message names what it found</td>
+</tr>
+</tbody>
+</table>
+<p>A refused disk is emptied anyway when you force it: <code>disks name data PATH force</code> (or <code>DATA_DISK_FORCE=1</code>, or the credential <code>kamerplanter.data-disk-force</code>), once per device, as for a format. Do this only when what the disk holds may be lost. A move that a release before this one began on a disk without <code>move-id</code> still finishes as before. The list of disks a move goes to, <code>/var/lib/kamerplanter/disks/move-targets</code>, holds a disk only until its move is <code>verified</code> or <code>failed</code>; the first start after the update removes the older entries and records that in <code>log.jsonl</code> (<code>move-targets-pruned</code>).</p>
+<h2 id="switching-the-data-disk">Switching the data disk to another disk<a class="headerlink" href="#switching-the-data-disk" title="Permanent link">&para;</a></h2>
+<p>To put the data onto a larger or newer disk, switch the data disk while the appliance runs. Attach the new disk, then run, as root:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>move<span class="w"> </span>data<span class="w"> </span>/dev/disk/by-id/…
+</span></code></pre></div>
+<p>The command checks everything first and changes nothing when it refuses. It shows what goes where, the size of the data and of the pre-update backups that go along, and the room on the new disk, and asks before it starts when it runs on a terminal. Then it stops the services, copies the data onto the new disk, compares the copy as a <a href="#moving-an-appliance-onto-a-data-disk">move</a> does, and starts the services from the new disk. It exits with 0 once the services run from the new disk; the health check follows. Nothing of this happens on an appliance on which you never run the command.</p>
+<ul>
+<li><strong>Room:</strong> the new disk needs room for the data and the pre-update backups on the data disk, plus 10 % and 32 MiB. For a blank disk the command estimates the room a file system leaves; the copy checks it again and is abandoned when it doesn't fit.</li>
+<li><strong>Encryption:</strong> the new disk is encrypted with LUKS2 when you give a key: <code>--key-file FILE</code>, a file owned by root with mode 0600 and at least 32 bytes, as for <a href="#encryption">encryption</a>. The key is stored with the other keys; delete your file afterwards. From an encrypted data disk onto an unencrypted one only with <code>--unencrypted</code>, which says that you want that; while a key for the data disk is still supplied (a key file or a credential), an unencrypted new disk is refused.</li>
+<li><strong>Which disk:</strong> a blank disk, one that holds nothing but <code>lost+found</code>, or the disk of an earlier switch or move of this appliance that never completed. Any other disk that holds something, a former data disk among them, is refused; <code>--force</code> empties it anyway, once per device. The command refuses the disk in use, the backup disk, a disk of the running system, a mounted disk, and a network disk.</li>
+<li><strong>The pre-update backups</strong> on the data disk go along when they match their checksums; the copies are checked again, and their records then name the new disk, so a return to an earlier release still finds them. A backup that doesn't match is named before the switch starts and stays on the old disk, where it can no longer be restored.</li>
+</ul>
+<p>The old disk stays as it is until the services have passed the same health check as after an update from the new disk. Then it's labelled <code>kp-data-former</code>, and its key, when it was encrypted, is deleted from the system disk: keep a copy if you need the old disk's content later. A disk labelled <code>kp-data-former</code> is never taken for the data disk; wipe it, or keep it as a copy of the data at the time of the switch. If the services fail the check, or the copy fails, the appliance returns to the old disk, and the new disk is labelled <code>kp-data-next</code>; you can switch onto it again without <code>--force</code>. While the switch isn't settled, both disks carry <code>kp-data</code>; the appliance doesn't count the other disk of the switch as a second data disk, but still refuses any third one. A new disk that stops answering before the check is no failed start: the services stay stopped until it is back, as with a <a href="#when-the-data-disk-is-missing">missing data disk</a>.</p>
+<p>The command refuses while an update isn't decided, an update action runs, the <a href="#moving-an-appliance-onto-a-data-disk">move onto a data disk</a> isn't <code>verified</code>, or another switch isn't settled, and while the data disk is missing. While a switch isn't settled, no update is applied and <code>kamerplanter-update rollback</code> is refused (see <a href="../updates/#returning-to-the-previous-release-yourself">Updates and rollback</a>).</p>
+<p><strong>Back onto the system disk.</strong> <code>disks move data system</code> switches the data back onto the system disk, for example to <a href="#retiring-a-disk">retire the data disk</a>. It needs no new disk: the room is that of <code>/var</code> on the system disk, <code>--key-file</code> doesn't apply, and from an encrypted data disk it needs <code>--unencrypted</code>, since the data then lies unencrypted on the system disk. The paths of the data on the system disk are emptied first, what an earlier move left there included, and then filled from the data disk; the pre-update backups go to <code>/var/lib/kamerplanter/update/backup/</code>, and <code>/etc/kamerplanter</code> is also written into every other installed deployment, so that a return to an earlier release runs on the same secrets. A disk naming in the user file, which on the system disk would name a disk again, is commented out. Once the services run from the system disk, no data disk is set up: <code>data.env</code> and the disk's naming are gone, and the record of the earlier move is kept as <code>/var/lib/kamerplanter/disks/move-before-switch-&lt;move ID&gt;.env</code>. If the copy or the health check fails, the appliance returns to the old disk and deletes the copy on the system disk again. An earlier release that knows data disks but not this switch finds no data disk set up after it, and runs on the data on the system disk.</p>
+<p>The record of the switch, <code>/var/lib/kamerplanter/disks/switch.env</code>, has these states:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>requested</code></td>
+<td>The checks passed; the copy runs when the disk service starts next</td>
+</tr>
+<tr>
+<td><code>copying</code></td>
+<td>The copy is being made; the old disk is still in use</td>
+</tr>
+<tr>
+<td><code>moved</code></td>
+<td>The new disk is the data disk; the health check from it is pending, the old disk is kept as it is</td>
+</tr>
+<tr>
+<td><code>verified</code></td>
+<td>The services passed the health check from the new disk; the old disk is a former data disk</td>
+</tr>
+<tr>
+<td><code>falling-back</code></td>
+<td>The services failed the health check; the appliance is returning to the old disk</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>The data is on the old disk; the new disk is labelled <code>kp-data-next</code></td>
+</tr>
+</tbody>
+</table>
+<p>After a power cut the appliance continues from the state recorded: before <code>moved</code> from the old disk, copying again; from <code>moved</code> on from the new disk. The former disks are listed in <code>/var/lib/kamerplanter/disks/former-disks</code>.</p>
+<h2 id="a-new-system-with-an-existing-data-disk">A new system with an existing data disk<a class="headerlink" href="#a-new-system-with-an-existing-data-disk" title="Permanent link">&para;</a></h2>
+<p>When you reinstall the system disk or replace the machine, attach the data disk and name it as a <strong>credential</strong> for the first boot. Your file <code>kamerplanter.env</code> lies on the data disk, so it can't name the disk to a fresh system. The fresh appliance then uses the configuration, secrets, and data from the disk and generates only secrets the disk doesn't hold yet; logins and encrypted fields keep working.</p>
+<p>Name the disk before the first boot. Otherwise the first boot generates new secrets on the system disk, and the data disk is then refused because it holds data of its own. An unnamed disk is never used just because it carries the label <code>kp-data</code>.</p>
+<h2 id="when-the-data-disk-is-missing">When the data disk is missing<a class="headerlink" href="#when-the-data-disk-is-missing" title="Permanent link">&para;</a></h2>
+<p>When a data disk is set up but absent, the services stay stopped. The appliance generates no secrets and writes nothing to the system disk in its place. The same applies when the disk can't be unlocked, carries the label under another UUID, or shares its label with a second device.</p>
+<p>The reason is on the console, above the login prompt, and in the journal:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>systemctl<span class="w"> </span>status<span class="w"> </span>kamerplanter-data-disk.service
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>data disk kp-data is missing
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>attach it (file system UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10), then run: systemctl restart kamerplanter.target
+</span></code></pre></div>
+<p><code>kamerplanter-update status</code> reports the data disk as not in place. Plug the disk back in, then run <code>systemctl restart kamerplanter.target</code>, or reboot.</p>
+<p>If the disk can't come back (it failed, or it's gone), the appliance stays stopped until you recover it: with a <a href="#recovering-after-a-lost-data-disk">recovery passphrase</a> set, <code>disks recover … --onto</code> brings it back without that disk, onto the system disk or onto a new blank disk. See <a href="#when-the-data-disk-of-this-appliance-is-lost">When the data disk of this appliance is lost</a>.</p>
+<p>A missing backup disk stops nothing: the pre-update backup goes to the next location.</p>
+<h2 id="recovering-after-a-lost-data-disk">Recovering after a lost data disk<a class="headerlink" href="#recovering-after-a-lost-data-disk" title="Permanent link">&para;</a></h2>
+<p>A data disk can fail or get lost. What it holds goes with it: your file <code>kamerplanter.env</code>, the generated secrets in <code>secrets.env</code>, and the records in <code>/var/lib/kamerplanter/pinned/</code>. The backup disk holds only the database copies taken before updates, and a database restored without its secrets is of little use: its encrypted fields stay unreadable. Without more, an appliance whose data disk is lost can't be brought back as it was.</p>
+<p>A <strong>recovery passphrase</strong> changes that. It's the one secret that the appliance never keeps, and that a recovery needs. Once it's set, the appliance keeps <a href="#recovery-copies-on-the-backup-disk">copies of the configuration, the secrets, and the pins</a> on the backup disk, locked so that the passphrase alone opens them. Without a backup disk, or in addition to it, you can <a href="#exporting-a-recovery-file">export</a> a file to keep off the appliance. <a href="#recovering-an-appliance"><code>disks recover</code></a> restores an appliance from them. Until a passphrase is set, <code>disks status</code> and <code>kamerplanter-update status</code> show:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
+</span></code></pre></div>
+<p>and the console shows <code>recovery: no passphrase set (see: disks recovery set)</code> above the login prompt.</p>
+<p>Nothing else depends on it: without a passphrase the appliance runs, checks, and updates exactly as before.</p>
+<h3 id="setting-the-recovery-passphrase">Setting the recovery passphrase<a class="headerlink" href="#setting-the-recovery-passphrase" title="Permanent link">&para;</a></h3>
+<p>As root, on the console or over SSH:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recovery<span class="w"> </span><span class="nb">set</span>
+</span></code></pre></div>
+<p>The command asks for the passphrase twice, without showing it. It needs at least 12 and at most 1024 characters and no control characters; use a long phrase of several words. Without a terminal, for example from a script, the command reads the passphrase as the first line of its standard input instead. Never put it on a command line or into an environment variable, where other programs and the shell history can read it; the command takes it from neither.</p>
+<p>The appliance then creates a new key pair and locks the private key with your passphrase, in the standard format of the tool <a href="https://age-encryption.org">age</a>, so that <code>age -d</code> on any machine opens it with the passphrase alone. Before it keeps anything, it checks that the passphrase opens the key again and that the key matches. It keeps the public key and the locked private key in <code>/var/lib/kamerplanter/disks/recovery.env</code> on the system disk, readable by root only, and never the passphrase or the unlocked key. Locking and checking take a few seconds and about 256 MiB of memory.</p>
+<p>With a backup disk set up, the command then writes the first <a href="#recovery-copies-on-the-backup-disk">recovery copy</a>, <code>current.kpr</code>. Without one, or with an unencrypted backup disk beside an encrypted data disk, it says that no copy goes onto a backup disk and recommends an <a href="#exporting-a-recovery-file">export</a> kept off the appliance instead.</p>
+<h3 id="changing-the-passphrase">Changing the passphrase<a class="headerlink" href="#changing-the-passphrase" title="Permanent link">&para;</a></h3>
+<p>Run <code>disks recovery set</code> again. It first asks for the current passphrase:</p>
+<ul>
+<li><strong>You have it:</strong> enter it, then the new one (twice on a terminal). The key pair stays the same; only its lock changes. The appliance rewrites the header of each of its recovery copies with the key locked by the new passphrase, leaves their content as it was, checks each one, and only then records the new passphrase. Afterwards every copy on the backup disk opens with the new passphrase and no longer with the old one.</li>
+<li><strong>You don't have it:</strong> press Enter on the empty line. The command explains what follows and asks <code>Replace the recovery key? [y/N]</code>; answer <code>y</code>, then enter the new passphrase. The appliance creates a new key pair, deletes its recovery copies under the old key (copies another installation left on the disk stay), and writes a new <code>current.kpr</code>. The pre-update backups taken before lose their copy. A passphrase that doesn't open the key counts as not having it.</li>
+</ul>
+<p>Without a terminal, give the lines on standard input in that order: the current passphrase (or an empty line), then <code>y</code> if you don't have it, then the new passphrase. Each change counts up the key generation in <code>disks status</code>, which from then on also says <code>exports made before … open with the earlier passphrase, set on …</code>: an <a href="#exporting-a-recovery-file">export</a> keeps the lock it was written with. If the command can't rewrite or delete a copy, it names it and exits with status 1; the passphrase is changed all the same, and <code>disks status</code> marks that copy <code>opens with an earlier passphrase only</code>. If it stops before it recorded the new passphrase, the copies it rewrote already open only with the new one: run it again with the earlier passphrase as the current one.</p>
+<h3 id="recovery-copies-on-the-backup-disk">Recovery copies on the backup disk<a class="headerlink" href="#recovery-copies-on-the-backup-disk" title="Permanent link">&para;</a></h3>
+<p>While a recovery passphrase is set and a backup disk is set up, the backup disk holds, in <code>recovery/</code> at its top, beside <code>update-backup/</code>:</p>
+<ul>
+<li><code>current.kpr</code>, the configuration in <code>/etc/kamerplanter/</code> (your file <code>kamerplanter.env</code> and <code>secrets.env</code>) and the records in <code>/var/lib/kamerplanter/pinned/</code> as they are now;</li>
+<li>one <code>&lt;backup&gt;.kpr</code> beside each pre-update backup on the disk, with the same as it was when the backup was taken, and the backup's record and checksums, which are otherwise kept only on the system disk. It's deleted with the backup.</li>
+</ul>
+<p>Each copy is locked to the public key of the recovery passphrase and carries the private key locked with the passphrase, so that the passphrase alone opens it, also on another machine. It's a short text header (which appliance wrote it, when, beside which backup) followed by a file in the format of <a href="https://age-encryption.org">age</a>: the header's <code>WRAPPED</code> line holds the locked private key, which <code>age -d</code> opens with the passphrase, and that key opens the rest, a tar archive. The appliance never writes the contents of a copy to a file unlocked, and never shows or writes out the public key.</p>
+<p><code>current.kpr</code> is written by <code>disks recovery set</code>, each time the backup disk is started, and after each check of the configuration, also after <code>systemctl restart kamerplanter.target</code>, and each time only when the configuration or the pins changed, the backup disk is another one, or the passphrase changed. A copy is replaced in one step, never left half written. With an encrypted data disk, an unencrypted backup disk gets no copy, as it gets no backup. A copy that can't be written never stops a start or an update: <code>disks status</code> and <code>kamerplanter-update status</code> show when and why the last one failed, and which pre-update backup on the backup disk has no copy beside it.</p>
+<p>While a passphrase is set, the newest pre-update backup on the backup disk is kept past the usual period until a newer one is taken there, so that a recovery has a database (see <a href="../updates/#where-the-backup-goes">Updates and rollback</a>). Copies that another installation left on the disk are shown as such and never changed or deleted, nor is a backup beside one of them.</p>
+<h3 id="exporting-a-recovery-file">Exporting a recovery file<a class="headerlink" href="#exporting-a-recovery-file" title="Permanent link">&para;</a></h3>
+<p>An <strong>export</strong> is a recovery file to keep off the appliance: the configuration, the secrets, the pins, and the database of a pre-update backup, in one file locked like a recovery copy. Keep one when no backup disk holds recovery copies (<code>disks status</code> then recommends it), and as a second copy beside them otherwise. As root, send it straight to another machine; the command never writes it to a file on the appliance:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>ssh<span class="w"> </span>root@APPLIANCE<span class="w"> </span>/usr/libexec/kamerplanter/disks<span class="w"> </span>recovery<span class="w"> </span><span class="nb">export</span><span class="w"> </span>&gt;<span class="w"> </span>kamerplanter-2026-12-07.kpr
+</span></code></pre></div>
+<ul>
+<li><strong>It needs a passphrase set, but doesn't ask for it.</strong> The export is locked to the public key of the recovery passphrase, with the private key locked by the passphrase in its header, so that the passphrase alone opens it, also on another machine.</li>
+<li><strong>It holds only the database of the newest pre-update backup</strong>, wherever it lies (backup disk, data disk, or system disk), of those whose checksums still match; a backup that doesn't is skipped and named. It isn't the database as it is now: what changed since that backup isn't in the export. Without any pre-update backup the command is refused, since secrets restored without their database lock a fresh one out; the next update takes a backup.</li>
+<li><strong>Its size</strong> is about that of the backup, since nothing is compressed. The command says how many bytes it reads before it starts.</li>
+<li><strong>It writes only to standard output, never to a terminal.</strong> Nothing of the configuration, the secrets, or the database lands in a file on the appliance, not even for a moment; only a small list of what the file holds, without secrets, lies in a temporary directory while it's written. On a terminal the command refuses and writes nothing.</li>
+<li><strong>The services keep running.</strong> A pre-update backup doesn't change once it's taken. While the export runs, no update, cleanup, or switch of the data disk starts, and the export refuses to start while one runs.</li>
+</ul>
+<p>If it fails part way, the command says so and exits with status 1: delete what it wrote. Afterwards <code>disks status</code> shows <code>exported:</code> with the time and the backup, and <code>kamerplanter-update status</code> the same (<code>exported</code> in <code>--json</code>). After a <a href="#changing-the-passphrase">change of the passphrase</a> that line adds <code>opens with an earlier passphrase only</code>: an export keeps the lock it was written with.</p>
+<p><strong>Where to keep it:</strong> off the appliance and apart from the passphrase, for example on an encrypted drive or in storage you trust. Whoever has both has your secrets and your database. Keep the passphrase it was written with as long as you keep the export, or export again after a change.</p>
+<h3 id="checking-a-copy-or-an-export">Checking a copy or an export<a class="headerlink" href="#checking-a-copy-or-an-export" title="Permanent link">&para;</a></h3>
+<p><code>disks recovery verify</code> checks that a recovery copy or an export opens with your passphrase and is whole, and changes nothing. Copy the file onto an appliance of this release or a later one; it needs no root:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recovery<span class="w"> </span>verify<span class="w"> </span>kamerplanter-2026-12-07.kpr
+</span></code></pre></div>
+<p>It asks for the passphrase once, without showing it; without a terminal it reads it as the first line of standard input. It opens the key in the file's header with it, decrypts the rest into a pipe, and checks, as it streams past, that the file is whole and that what it holds matches the checksums recorded when it was written. Nothing is written to a file. It then says what kind of file it is, when and by which appliance it was written, the key generation, the release of its data and, for an export, the backup it holds. A wrong passphrase, a file changed or cut short anywhere, or content that doesn't match exits with status 1 and says why.</p>
+<p>On the appliance's console, <code>disks recovery verify - &lt; FILE</code> reads the file from standard input and asks for the passphrase on the terminal; without a terminal it is refused, so over SSH name the file instead. The check covers the content, type, mode, owner, and name of everything; the extended attributes and hard links of a backup are checked when it's restored.</p>
+<h3 id="recovering-an-appliance">Recovering an appliance<a class="headerlink" href="#recovering-an-appliance" title="Permanent link">&para;</a></h3>
+<p><code>disks recover</code> puts a recovery copy or an export back onto an appliance, in place: the configuration, the secrets, the pins, and the database of the pre-update backup in it. Use it on a new appliance after the data disk was lost, or on the same one after its data went wrong. As root, on the console or over SSH:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="c1"># from the backup disk: the newest copy beside a pre-update backup, or the one you name</span>
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recover<span class="w"> </span>--from-backup<span class="w"> </span><span class="o">[</span>--backup<span class="w"> </span>sha256:…<span class="o">]</span>
+</span><span id="__span-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="c1"># from an export copied onto the appliance</span>
+</span><span id="__span-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recover<span class="w"> </span>--from-export<span class="w"> </span>kamerplanter-2026-12-07.kpr
+</span></code></pre></div>
+<p><strong>Before you start, on new hardware:</strong> install the appliance as usual and let it boot once. If you use a data disk, name a new, blank one as in <a href="#setting-up-a-disk">Setting up a disk</a>; the recovery goes onto it, and onto the system disk when no data disk is set up. For <code>--from-backup</code>, name the old backup disk as well (<code>kamerplanter.backup-disk</code>, or <code>disks name backup …</code>), and give its key if it's <a href="#encryption">encrypted</a>. The new appliance doesn't need a passphrase of its own: the file opens with the one it was written under.</p>
+<p><strong>What it checks before it changes anything:</strong> it asks for the passphrase once, without showing it; without a terminal it reads it as the first line of standard input. It refuses, and changes nothing, while an update, a move or switch of the data disk, or another recovery isn't settled; when the passphrase doesn't open the file, the file is changed or cut short, or the configuration or the backup in it doesn't match its recorded checksum; when the file holds no database (a <code>current.kpr</code> alone); when its data is of a newer release than the one running, or of an unknown release without <code>--force</code>; and when the target lacks room for the database with 10 % and 512 MiB to spare. It unpacks only onto the target's own file system, in a directory only root can read, and deletes that again when it refuses or you cancel. From the backup disk it restores the configuration of <code>current.kpr</code> when that's newer than the copy beside the backup and checks, and otherwise the one beside the backup.</p>
+<p><strong>An appliance that already holds data:</strong> if this appliance's database holds an account other than the built-in system account, or a plant, the command refuses and names what it found; a database it can't ask counts as holding data. <code>--force</code> overwrites it, and then keeps what it replaced until the <a href="../updates/">keeping period</a> <code>UPDATE_BACKUP_KEEP_DAYS</code> has passed.</p>
+<p><strong>What is lost:</strong> the command then says what it restores and asks <code>Continue? [y/N]</code>; without a terminal, give <code>yes</code> as the line after the passphrase. Read the line <code>lost</code>: the database is that of the pre-update backup, so <strong>everything written after that backup was taken is not restored</strong>, such as plants, readings, and accounts added since. The configuration and secrets are those of the copy, which is usually more recent. The recovery passphrase itself isn't restored (it lives on the system disk): <a href="#setting-the-recovery-passphrase">set it again</a> afterwards. In your restored <code>kamerplanter.env</code>, lines that named disks of the old appliance are commented out.</p>
+<p><strong>Placing it:</strong> the services stop, the appliance moves what it restores into place, keeping what it replaces on the same disk, and starts the services on it. The same health check as after an update then decides: when it passes, the recovery is <strong>verified</strong> and what it replaced is deleted (or kept after <code>--force</code>, see above); when it fails, the appliance <strong>returns to what it ran on before</strong> and records the recovery as <strong>failed</strong>. A reset or power cut at any point continues or returns from where it stopped at the next boot. While a recovery isn't settled, no update is fetched or activated, a return to an earlier release is refused, also with <code>--force</code>, and the backups aren't cleaned up.</p>
+<p><strong>Checking it:</strong> <code>disks status</code> shows a line such as</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>  recovered onto the data disk kp-data on 2026-12-07T10:02:11Z, from the pre-update backup of 5a5a5a5a5a5a taken 2026-12-01T03:00:12Z; healthy since 2026-12-07T10:06:40Z
+</span></code></pre></div>
+<p>and <code>kamerplanter-update status</code> the same (<code>dataRecovery</code> in <code>--json</code>). Then log in with an account you had, and open a record with an encrypted field: it reads only when the secrets match the database. If the recovery failed, the status says why; the appliance runs as before, and you can try again.</p>
+<h3 id="when-the-data-disk-of-this-appliance-is-lost">When the data disk of this appliance is lost<a class="headerlink" href="#when-the-data-disk-of-this-appliance-is-lost" title="Permanent link">&para;</a></h3>
+<p>When the appliance itself is fine but its data disk is <a href="#when-the-data-disk-is-missing">missing</a> and won't come back, recover on the same appliance, without that disk. With the services stopped there's no database to ask, so the command needs to be told explicitly, with <code>--onto</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="c1"># onto the system disk; no data disk is set up afterwards</span>
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recover<span class="w"> </span>--from-export<span class="w"> </span>kamerplanter-2026-12-07.kpr<span class="w"> </span>--onto<span class="w"> </span>system
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="c1"># onto the system disk first, then moved onto a new, blank disk</span>
+</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recover<span class="w"> </span>--from-backup<span class="w"> </span>--onto<span class="w"> </span>/dev/disk/by-id/usb-NEW_DISK
+</span></code></pre></div>
+<p>Without <code>--onto</code> the command refuses before it asks for the passphrase, and says so. With it:</p>
+<ul>
+<li><strong>The lost disk is never written to.</strong> The recovery goes onto the system disk, so the system disk needs room for the database with 10 % and 512 MiB to spare. While it's placed, the appliance records no data disk at all. When it's verified, the lost disk becomes a <strong>former data disk</strong>: should you attach it again, it's labelled <code>kp-data-former</code> and never taken for the data disk, so it doesn't count as a second <code>kp-data</code>. Nothing else on it is changed. When the recovery fails instead, the appliance records the lost disk as its data disk again and stays stopped, as before.</li>
+<li><strong>The database isn't asked</strong> whether it holds accounts or plants: it lies on the lost disk. What lies on the system disk underneath (an old copy from before a <a href="#moving-an-appliance-onto-a-data-disk">move</a>) is kept until the services passed the health check, and then deleted.</li>
+<li><strong><code>--onto DISK</code></strong> names a blank disk by its <code>/dev/disk/by-id/</code> or <code>/dev/disk/by-uuid/</code> path. It must hold nothing at all (wipe it first with <code>wipefs -a</code>, if what it holds may go), have room for the data, and be neither the backup disk nor the lost disk. Once the recovery is verified, the appliance names that disk as data disk and <a href="#moving-an-appliance-onto-a-data-disk">moves</a> the data onto it, with its own health check, as for any data disk named on an appliance with data on its system disk. To have it encrypted, supply its key as for any data disk (<a href="#encryption">Encryption</a>) before you start.</li>
+<li><strong>An encrypted lost disk</strong> needs <code>--unencrypted</code> as well: its data lands on the system disk unencrypted, and with <code>--onto DISK</code> stays there until the move's keeping period is over. The stored key of the lost disk is deleted once the recovery is verified; keep your own copy if you might want to read the disk again.</li>
+<li><strong>Nothing else may name a data disk</strong> meanwhile: a credential <code>kamerplanter.data-disk</code> would set the lost disk, or the new one, up again in the middle of the recovery, so the command refuses until it's removed. <code>disks name</code> and <code>disks recovery export</code> are refused while a recovery isn't settled.</li>
+</ul>
+<p><code>disks status</code> shows the lost disk (<code>past the lost data disk …</code>) and, with <code>--onto DISK</code>, when that disk is named and the move's progress; <code>kamerplanter-update status --json</code> shows <code>lostDisk</code> and <code>onto</code> in <code>dataRecovery</code>.</p>
+<h3 id="what-to-keep-and-what-is-lost-without-it">What to keep, and what is lost without it<a class="headerlink" href="#what-to-keep-and-what-is-lost-without-it" title="Permanent link">&para;</a></h3>
+<p>Keep these off the appliance, for example in a password manager:</p>
+<ul>
+<li><strong>The recovery passphrase.</strong> The appliance doesn't store it, and nobody can reset it. If you forget it, nothing locked with it can be opened again, and the appliance is in the same position as without a passphrase.</li>
+<li><strong>The key of an encrypted backup disk</strong>, if you <a href="#encryption">encrypted</a> one. The appliance keeps that key on the system disk; on new hardware the backup disk only opens with your own copy of it.</li>
+<li><strong>An <a href="#exporting-a-recovery-file">export</a></strong>, apart from the passphrase, and especially when no backup disk holds recovery copies. Export again after each update, so that it holds a recent database.</li>
+</ul>
+<p>Without a recovery passphrase, or without a backup disk that holds the <a href="#recovery-copies-on-the-backup-disk">recovery copies</a> or an export kept off the appliance, a lost data disk takes the configuration, the secrets, and the pins with it. You keep only the database copies taken before updates, and their encrypted fields can't be read without the secrets.</p>
+<h2 id="an-older-release-on-a-newer-data-disk">An older release on a newer data disk<a class="headerlink" href="#an-older-release-on-a-newer-data-disk" title="Permanent link">&para;</a></h2>
+<p>The data disk carries a release marker: the highest release whose services passed the health check on it. A newer Kamerplanter may have migrated the data in a way an older one can't read. So an older release, and any development build, keeps the services stopped on a disk marked by a newer release. A marker that can't be read refuses every release. A rollback by the appliance isn't affected, since it restores the marker together with the data. A rollback to a release that doesn't know data disks at all is refused while a data disk is set up; see <a href="../updates/#returning-to-the-previous-release-yourself">Updates and rollback</a>.</p>
+<p>The message names both releases, on the console, in <code>systemctl status kamerplanter-update-guard.service</code> and in the recent events of <code>kamerplanter-update status</code>. Return to the newer release, or restore a backup from before it. To run the older release on the disk all the same, at the risk of data the newer one has migrated, run as root:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>kamerplanter-update<span class="w"> </span>allow-downgrade<span class="w"> </span>&lt;disk<span class="w"> </span>release&gt;<span class="w"> </span>&lt;running<span class="w"> </span>release&gt;
+</span></code></pre></div>
+<p>for example <code>kamerplanter-update allow-downgrade 0.3.0 0.2.0</code>. A development build shows a running release such as <code>dev</code>; copy both values from the message. On a terminal the command asks for confirmation. It holds only for that pair of releases, is recorded in the update record, and starts the services.</p>
+<h2 id="encryption">Encryption<a class="headerlink" href="#encryption" title="Permanent link">&para;</a></h2>
+<p>A data disk or backup disk can be encrypted with LUKS2 when it's formatted. Supply a key for a blank disk, or one formatted with <code>…_FORCE=1</code>. A disk set up unencrypted is never encrypted afterwards.</p>
+<p>The key comes from you or your provisioner; the appliance never generates one, and there is no setting for it in <code>kamerplanter.env</code>, which lies on the data disk. Supply it as:</p>
+<ul>
+<li>the system credential <code>kamerplanter.data-disk-key</code> or <code>kamerplanter.backup-disk-key</code>, or</li>
+<li>the file of that name in <code>/var/lib/kamerplanter/disks/keys/</code>, owned by root with mode 0600.</li>
+</ul>
+<p>Never pass a key on the kernel command line (<code>systemd.set_credential=kamerplanter.data-disk-key:…</code>): every user on the appliance can read the command line, and the journal records it at every boot. The appliance refuses such a key, doesn't store it, and keeps the services stopped until it's gone from the command line. Treat a key that was passed that way as known to others.</p>
+<p>A key holds 32 to 8192 bytes and is taken byte for byte, a trailing line break included.</p>
+<p>Once the disk is set up, the appliance keeps the key on the system disk in <code>/var/lib/kamerplanter/disks/keys/</code> (root, 0600, directory 0700) and opens the disk with it on every boot. It deletes the copies of that key it was given: the key file, the plain credential in <code>/etc/credstore/</code> or <code>/run/credstore/</code>, and the encrypted credential in <code>/etc/credstore.encrypted/</code> or <code>/run/credstore.encrypted/</code>, which it decrypts to compare. A copy that holds another key, or can't be decrypted, stays where it is, and the journal says so; delete it yourself. It can't delete a credential from the firmware, such as an SMBIOS string; see <a href="#residual-risks">Residual risks</a>. The key never appears in a message, the journal, or the update record. When the disk is no longer set up, the stored key is deleted.</p>
+<p>The appliance encrypts with <code>aes-xts-plain64</code> and a 512-bit key and records both. Each time it opens the disk it checks that the container still encrypts that way; a container that doesn't, such as one prepared with <code>cipher_null</code>, which stores the data unencrypted, keeps the services stopped as a foreign disk would.</p>
+<p>Keep a copy of the key off the appliance: a new system needs it to open the disk.</p>
+<p>The services stay stopped when:</p>
+<ul>
+<li>a key is supplied for a disk set up unencrypted; remove the key</li>
+<li>an encrypted disk has no key, or no key that opens it</li>
+<li>two different keys are supplied for a disk that is to be formatted</li>
+<li>a backup disk is named without a key while the data disk is encrypted</li>
+</ul>
+<p>Unlocking takes time: about 3 seconds on 2 virtual CPUs, longer on small hardware.</p>
+<div class="admonition warning">
+<p class="admonition-title">What encryption protects against</p>
+<p>A key kept on the system disk protects against the loss of the data disk alone, not against the loss of the whole machine. With an encrypted data disk, a backup disk is used only when it's encrypted as well; an unencrypted one is skipped, and the backup goes to the next location.</p>
+</div>
+<h2 id="where-the-pre-update-backup-goes">Where the pre-update backup goes<a class="headerlink" href="#where-the-pre-update-backup-goes" title="Permanent link">&para;</a></h2>
+<p>The backup goes to the backup disk, else to the data disk, else to the system disk. When a location is missing, too small, or not usable, the next one takes the backup, and the update record says which one and why. While a recovery passphrase is set, a backup on the backup disk gets a <a href="#recovery-copies-on-the-backup-disk">recovery copy</a> beside it, and the newest one there is kept until a newer one is taken. See <a href="../updates/#where-the-backup-goes">Updates and rollback</a>.</p>
+<h2 id="provisioning">Provisioning<a class="headerlink" href="#provisioning" title="Permanent link">&para;</a></h2>
+<p>The disks are never named through cloud-init provisioning data; for settings and secrets from cloud-init, see <a href="../../references/provisioning/">Provisioning</a>.</p>
+<p>A provisioner, such as a Terraform module, passes these as systemd credentials, for example as SMBIOS type 11 strings of a VM. Name the disks by a <code>/dev/disk/by-id/</code> or <code>/dev/disk/by-uuid/</code> path that's stable inside the guest:</p>
+<table>
+<thead>
+<tr>
+<th>Credential</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kamerplanter.data-disk</code></td>
+<td>Path of the data disk</td>
+</tr>
+<tr>
+<td><code>kamerplanter.data-disk-force</code></td>
+<td><code>1</code> to format a data disk that carries other signatures, once</td>
+</tr>
+<tr>
+<td><code>kamerplanter.data-disk-key</code></td>
+<td>Key of the data disk, 32 to 8192 bytes; makes a blank disk encrypted</td>
+</tr>
+<tr>
+<td><code>kamerplanter.backup-disk</code></td>
+<td>Path of the backup disk</td>
+</tr>
+<tr>
+<td><code>kamerplanter.backup-disk-force</code></td>
+<td><code>1</code> to format a backup disk that carries other signatures, once</td>
+</tr>
+<tr>
+<td><code>kamerplanter.backup-disk-key</code></td>
+<td>Key of the backup disk</td>
+</tr>
+</tbody>
+</table>
+<p>For QEMU, a data disk with the serial <code>kpdata</code> appears as <code>/dev/disk/by-id/virtio-kpdata</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>-drive<span class="w"> </span><span class="k">if</span><span class="o">=</span>none,id<span class="o">=</span>data,file<span class="o">=</span>data.qcow2,format<span class="o">=</span>qcow2<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>-device<span class="w"> </span>virtio-blk-pci,drive<span class="o">=</span>data,serial<span class="o">=</span>kpdata<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>-smbios<span class="w"> </span><span class="nv">type</span><span class="o">=</span><span class="m">11</span>,value<span class="o">=</span>io.systemd.credential:kamerplanter.data-disk<span class="o">=</span>/dev/disk/by-id/virtio-kpdata
+</span></code></pre></div>
+<p>A binary key goes in base64 as <code>io.systemd.credential.binary:kamerplanter.data-disk-key=…</code>. Pass a key only this way, as an encrypted credential, or as a file; never on the kernel command line.</p>
+<h2 id="retiring-a-disk">Retiring a disk<a class="headerlink" href="#retiring-a-disk" title="Permanent link">&para;</a></h2>
+<p>Deleted files may remain readable on the medium, also the copy on the system disk after a move. Wipe or destroy a disk before it leaves your hands.</p>
+<ul>
+<li>
+<p><strong>Backup disk:</strong> run, as root:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>retire<span class="w"> </span>backup
+</span></code></pre></div>
+<p>This unmounts the backup disk (and closes it, when it's encrypted) while the services keep running, then deletes its naming in <code>/var/lib/kamerplanter/disks/naming.env</code>, its record <code>/var/lib/kamerplanter/disks/backup.env</code>, its stored key, and the update tool's records of the pre-update backups on it. With each of those records it also deletes a directory of the same name in <code>/var/lib/kamerplanter/update/backup/</code> on the system disk, an older copy that no record names any more: a return to that version, also by an older release, would otherwise restore that copy in place of the backup on the disk. The next pre-update backup goes to the next location that may take it (<code>kamerplanter-update status</code> shows which). The disk itself is left as it is, its <a href="#recovery-copies-on-the-backup-disk">recovery copies</a> included, which open with your recovery passphrase; unplug it, or wipe it before it leaves your hands. Backups on that disk can no longer be restored, and <code>kamerplanter-update rollback</code> to a version whose backup was on it is refused afterwards.</p>
+<p>The command changes nothing and says why when:</p>
+<ul>
+<li>the setting <code>BACKUP_DISK</code> in your file, or a credential <code>kamerplanter.backup-disk</code> still names the disk: in a credential store, from the firmware or the hypervisor, or set by <code>LoadCredential=</code> or <code>SetCredential=</code> (also their <code>…Encrypted=</code> forms) in a drop-in or unit file of <code>kamerplanter-backup-disk.service</code> or <code>kamerplanter-data-disk.service</code>. Remove that naming first (delete the drop-in; a <code>daemon-reload</code> isn't needed for the command to see it), else the next start would set the disk up again;</li>
+<li>an update isn't decided yet (<code>kamerplanter-update status</code>), since its return would restore the backup taken before it, or another update action, the backup before an update, or its health check is running: try again once it's done;</li>
+<li>the copy on the system disk of a backup on the disk isn't a directory of its own (a symbolic link, a file, or on another file system): the command never deletes through it, so remove it by hand;</li>
+<li>the disk can't be unmounted because something uses it.</li>
+</ul>
+<p>If the disk is unmounted but its encrypted container can't be closed, the command says so and stops; until you run it again or reboot, the update tool treats the backup disk as missing. If it stops later, after it deleted the naming, it says so as well; run it again to complete it.</p>
+<p><strong>Key copies it leaves.</strong> Copies of a key for the backup disk that the command can't or mustn't delete stay where they are, and it names each by its path (never its content): a key file <code>/var/lib/kamerplanter/disks/keys/kamerplanter.backup-disk-key</code> or a credential <code>kamerplanter.backup-disk-key</code> in <code>/etc/credstore*/</code>, <code>/run/credstore*/</code> or <code>/usr/local/lib/credstore*/</code> that differs from the stored key (it may be the key you staged for the next disk), and a credential in <code>/run/credentials/@system/</code>, which comes from the firmware or the hypervisor and goes only once the VM no longer passes it. A blank backup disk you name next is encrypted with such a key. Delete each one that isn't meant for the next disk. Copies equal to the stored key were deleted already when the disk was set up.</p>
+</li>
+<li>
+<p><strong>Data disk:</strong> move the data back onto the system disk first, then retire the disk:</p>
+<ol>
+<li>Make sure the system disk has room for the data and the pre-update backups on the data disk, plus 10 % and 32 MiB; the command shows both figures and refuses when it doesn't fit.</li>
+<li>Remove every naming of the data disk other than the one in <code>/var/lib/kamerplanter/disks/naming.env</code>: a credential <code>kamerplanter.data-disk</code> or a drop-in that sets one (the command names each and refuses until it's gone).</li>
+<li>
+<p>Run, as root:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>move<span class="w"> </span>data<span class="w"> </span>system
+</span></code></pre></div>
+<p>From an encrypted data disk add <code>--unencrypted</code>: the system disk isn't encrypted by the appliance, and the option says that you want the data there. This is a <a href="#switching-the-data-disk">switch of the data disk</a> onto the system disk, with its checks, its statement and its states.
+    4. Wait until <code>/usr/libexec/kamerplanter/disks status</code> says the switch is <code>verified</code> (<code>kamerplanter-update status</code> shows it as well). The old disk is labelled <code>kp-data-former</code> then, and no data disk is set up.
+    5. Shut down, remove the disk, and wipe or destroy it before it leaves your hands. Until then it's never taken for the data disk again.</p>
+</li>
+</ol>
+<p>Don't delete <code>/var/lib/kamerplanter/disks/data.env</code> while your data is on the disk: without it, the appliance no longer uses that disk, and starts on whatever the system disk holds.</p>
+</li>
+</ul>
+<h2 id="residual-risks">Residual risks<a class="headerlink" href="#residual-risks" title="Permanent link">&para;</a></h2>
+<p>The appliance closes what it can, but some risks stay with the design or with the hardware. Know them before you choose a disk and a key.</p>
+<p><strong>An unencrypted disk can be swapped for a forged one.</strong> An unencrypted data disk or backup disk is recognised only by its label and its file system UUID. Both are plain values anyone can copy onto another stick. Whoever can swap the disk while the appliance is off can make it accept their own: a forged data disk brings their secrets and database, and a forged backup disk receives a full copy of your database with the next update. While checking and mounting such a disk, the kernel also parses a file system someone else prepared, as root. Only encryption ties a disk to you, since a LUKS2 container opens only with your key. <strong>What to do:</strong> <a href="#encryption">encrypt</a> every disk that can be unplugged or leave the premises, and keep the machine where others can't reach its ports.</p>
+<p><strong>A key from the firmware stays readable.</strong> A key passed as an SMBIOS type 11 credential stays readable for root as long as the appliance runs, in the firmware tables under <code>/sys/firmware/dmi/</code> and in the system credentials under <code>/run/credentials/</code>. It's also stored in plain text in the hypervisor's VM configuration and in the provisioner's files, such as a Terraform configuration and its state. The appliance can't delete any of these copies. <strong>What to do:</strong> restrict who can read the VM configuration and the provisioner's state, and remove the credential from the VM once the disk is set up; the appliance keeps its own copy on the system disk.</p>
+<p><strong>Deleted keys and copies may stay on flash.</strong> The appliance overwrites the stored key, the provisioned copies of it, and the secrets and records of the system disk's copy of moved data before it deletes them; the rest of that copy, the databases, it only deletes. On an SSD, a USB stick, or a copy-on-write file system the old blocks may remain readable all the same, because the medium writes elsewhere and frees the old blocks only later. <strong>What to do:</strong> follow <a href="#retiring-a-disk">Retiring a disk</a>; wipe or destroy a medium before it leaves your hands, the system disk included.</p>
+<p><strong>An old copy of the encrypted disk is accepted.</strong> LUKS2 as the appliance sets it up encrypts, but doesn't detect when the content is replaced as a whole. Someone with physical access who copied the encrypted disk earlier can write that copy back. It opens with the stored key, under the same UUID, and the appliance uses the older database, secrets, and release marker it holds. <strong>What to do:</strong> keep the machine and its disks physically secure, and check the data after the appliance was out of your hands.</p>
+<p><strong>A disk is recognised by a file on it.</strong> Whether a disk is the target of this appliance's last move that never completed is read from the <code>move-id</code> on it. A disk that was such a target and was then used elsewhere without being formatted keeps that file, and is emptied when you name it here again. On an unencrypted disk anyone who knows both IDs can write the file. If <code>/var/lib/kamerplanter/disks/appliance-id</code> is lost, every earlier target counts as another appliance's, and only the force empties it. <strong>What to do:</strong> before you name a disk again after a failed move, check what it holds; format a disk before you use it elsewhere.</p>
+<p><strong>Whoever has the system disk can forge a recovery copy.</strong> A recovery copy is encrypted to a public key, and the appliance keeps that key, with the locked private key, on the system disk; age doesn't prove who wrote a file. Whoever can read the system disk can write a file that opens with your passphrase and holds their own configuration and secrets. <strong>What to do:</strong> restore only from copies on a backup disk and exports you kept secure, and look at what a copy holds before you use it. <code>disks recovery verify</code> shows that a file is whole and opens with your passphrase, not who wrote it.</p>
+<p><strong>An export holds everything.</strong> An export holds the secrets and a whole database, locked only by the passphrase. <strong>What to do:</strong> keep it apart from the passphrase, where only you can reach it, and delete an export you no longer need.</p>
+<p><strong>The backup disk and the passphrase together open the secrets.</strong> Anyone who has the backup disk and learns or guesses your passphrase can read the configuration and the secrets in its copies. The lock is slow to try passphrases against, but a short or common passphrase can still be guessed. <strong>What to do:</strong> use a long passphrase of several words that you use nowhere else, and <a href="#encryption">encrypt</a> a backup disk that can leave the premises.</p>
+<p><strong>A forgotten passphrase can't be recovered.</strong> Nothing on the appliance or the backup disk opens a copy without it. <strong>What to do:</strong> keep it off the appliance, for example in a password manager. If it's lost, <a href="#changing-the-passphrase">change it without the current one</a>: the old copies are deleted and new ones written under a new key.</p>
+<p><strong>The key lies on the system disk.</strong> The appliance keeps the key of an encrypted disk in plain text on the system disk and doesn't seal it in the TPM, so whoever has the whole machine, or the system disk and the data disk, can open the data disk. See <a href="#encryption">What encryption protects against</a>. <strong>What to do:</strong> treat the system disk as holding the key; keep your own copy of the key off the appliance, and protect the machine as a whole.</p>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 nolte
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/nolte/kamerplanter-appliance" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking", "navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "search.suggest", "search.highlight", "toc.follow", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

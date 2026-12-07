@@ -1,0 +1,1946 @@
+
+<!doctype html>
+<html lang="de" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A bootable, self-updating appliance for Kamerplanter.">
+      
+      
+        <meta name="author" content="nolte">
+      
+      
+        <link rel="canonical" href="https://nolte.github.io/kamerplanter-appliance/de/getting-started/data-disk/">
+      
+      
+        <link rel="prev" href="../updates/">
+      
+      
+        <link rel="next" href="../../references/">
+      
+      
+        
+          <link rel="alternate" href="../../../getting-started/data-disk/" hreflang="en">
+        
+          <link rel="alternate" href="./" hreflang="de">
+        
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Datenträger und Sicherungs-Datenträger - kamerplanter-appliance</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#datentrager-und-sicherungs-datentrager" class="md-skip">
+          Zum Inhalt
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Kopfzeile">
+    <a href="../../" title="kamerplanter-appliance" class="md-header__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            kamerplanter-appliance
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Datenträger und Sicherungs-Datenträger
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Sprache wechseln">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="../../../getting-started/data-disk/" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="de" class="md-select__link">
+              Deutsch
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Suche" placeholder="Suche" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Suche">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Zurücksetzen" aria-label="Zurücksetzen" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Suche wird initialisiert
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/nolte/kamerplanter-appliance" title="Zum Repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Hauptnavigation" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Startseite
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Erste Schritte
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../references/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Referenzen
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../" title="kamerplanter-appliance" class="md-nav__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    kamerplanter-appliance
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/nolte/kamerplanter-appliance" title="Zum Repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Startseite
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Erste Schritte
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Erste Schritte
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../updates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updates und Rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datenträger und Sicherungs-Datenträger
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datenträger und Sicherungs-Datenträger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Inhaltsverzeichnis">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Inhaltsverzeichnis
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#was-wo-liegt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Was wo liegt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#eine-platte-wahlen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Platte wählen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setting-up-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Platte einrichten
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#die-platten-prufen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Die Platten prüfen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#moving-an-appliance-onto-a-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Appliance auf einen Datenträger umziehen
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Eine Appliance auf einen Datenträger umziehen">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-disks-a-move-empties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Welche Platten ein Umzug leert
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#switching-the-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Den Datenträger auf eine andere Platte wechseln
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ein-neues-system-mit-einem-vorhandenen-datentrager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ein neues System mit einem vorhandenen Datenträger
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-the-data-disk-is-missing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wenn der Datenträger fehlt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recovering-after-a-lost-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Nach einem verlorenen Datenträger wiederherstellen
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Nach einem verlorenen Datenträger wiederherstellen">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#die-wiederherstellungs-passphrase-setzen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Die Wiederherstellungs-Passphrase setzen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-the-passphrase" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Die Passphrase ändern
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recovery-copies-on-the-backup-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wiederherstellungskopien auf dem Sicherungs-Datenträger
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#exporting-a-recovery-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Wiederherstellungsdatei exportieren
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checking-a-copy-or-an-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Kopie oder einen Export prüfen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recovering-an-appliance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Appliance wiederherstellen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-data-disk-of-this-appliance-is-lost" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wenn der Datenträger dieser Appliance verloren ist
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#was-du-aufbewahrst-und-was-ohne-es-verloren-ist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Was du aufbewahrst, und was ohne es verloren ist
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ein-alteres-release-auf-einem-neueren-datentrager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ein älteres Release auf einem neueren Datenträger
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#encryption" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verschlüsselung
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#wohin-die-datenbank-kopie-vor-einem-update-geht" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wohin die Datenbank-Kopie vor einem Update geht
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#provisioning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Provisionierung
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#retiring-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Platte außer Dienst stellen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#residual-risks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verbleibende Risiken
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../references/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Referenzen
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Referenzen
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Konfiguration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/provisioning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provisionierung
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/verify/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Einen Download prüfen
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/repositories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Zugehörige Repositorys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Inhaltsverzeichnis">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Inhaltsverzeichnis
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#was-wo-liegt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Was wo liegt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#eine-platte-wahlen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Platte wählen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setting-up-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Platte einrichten
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#die-platten-prufen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Die Platten prüfen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#moving-an-appliance-onto-a-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Appliance auf einen Datenträger umziehen
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Eine Appliance auf einen Datenträger umziehen">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-disks-a-move-empties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Welche Platten ein Umzug leert
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#switching-the-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Den Datenträger auf eine andere Platte wechseln
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ein-neues-system-mit-einem-vorhandenen-datentrager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ein neues System mit einem vorhandenen Datenträger
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-the-data-disk-is-missing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wenn der Datenträger fehlt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recovering-after-a-lost-data-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Nach einem verlorenen Datenträger wiederherstellen
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Nach einem verlorenen Datenträger wiederherstellen">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#die-wiederherstellungs-passphrase-setzen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Die Wiederherstellungs-Passphrase setzen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-the-passphrase" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Die Passphrase ändern
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recovery-copies-on-the-backup-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wiederherstellungskopien auf dem Sicherungs-Datenträger
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#exporting-a-recovery-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Wiederherstellungsdatei exportieren
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checking-a-copy-or-an-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Kopie oder einen Export prüfen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recovering-an-appliance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Appliance wiederherstellen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-data-disk-of-this-appliance-is-lost" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wenn der Datenträger dieser Appliance verloren ist
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#was-du-aufbewahrst-und-was-ohne-es-verloren-ist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Was du aufbewahrst, und was ohne es verloren ist
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ein-alteres-release-auf-einem-neueren-datentrager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ein älteres Release auf einem neueren Datenträger
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#encryption" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verschlüsselung
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#wohin-die-datenbank-kopie-vor-einem-update-geht" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wohin die Datenbank-Kopie vor einem Update geht
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#provisioning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Provisionierung
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#retiring-a-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Eine Platte außer Dienst stellen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#residual-risks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verbleibende Risiken
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/nolte/kamerplanter-appliance/edit/develop/docs/de/getting-started/data-disk.md" title="Seite editieren" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="datentrager-und-sicherungs-datentrager">Datenträger und Sicherungs-Datenträger<a class="headerlink" href="#datentrager-und-sicherungs-datentrager" title="Permanent link">&para;</a></h1>
+<p>Standardmäßig hält die Appliance alles auf einer Platte, der Systemplatte. Du kannst ihr zwei weitere geben, beide optional:</p>
+<ul>
+<li>einen <strong>Datenträger</strong> mit dem Label <code>kp-data</code>, der deine Konfiguration, die erzeugten Secrets und die Datenbanken aufnimmt</li>
+<li>einen <strong>Sicherungs-Datenträger</strong> mit dem Label <code>kp-backup</code>, der die Datenbank-Kopie vor jedem Update aufnimmt</li>
+</ul>
+<p>Mit einem Datenträger haben System und Daten getrennte Lebenszyklen: Du kannst die Systemplatte neu installieren oder die ganze Maschine ersetzen und mit dem Datenträger weitermachen. Ohne einen der beiden ändert sich nichts; die Appliance läuft genau wie unter <a href="../updates/">Updates und Rollback</a> beschrieben.</p>
+<h2 id="was-wo-liegt">Was wo liegt<a class="headerlink" href="#was-wo-liegt" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Platte</th>
+<th>Enthält</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Systemplatte</td>
+<td>Das Betriebssystem; das Update-Protokoll und seinen Zustand in <code>/var/lib/kamerplanter/update/</code>; die Datenträger-Aufzeichnungen und die gespeicherten Schlüssel in <code>/var/lib/kamerplanter/disks/</code>; sobald du eine <a href="#recovering-after-a-lost-data-disk">Wiederherstellungs-Passphrase</a> setzt, dort ihre Aufzeichnung <code>recovery.env</code>: der öffentliche Schlüssel und der mit der Passphrase verschlossene private Schlüssel, nie die Passphrase selbst</td>
+</tr>
+<tr>
+<td>Datenträger <code>kp-data</code></td>
+<td><code>/etc/kamerplanter/</code> (deine Datei <code>kamerplanter.env</code> und <code>secrets.env</code>); die Aufzeichnungen in <code>/var/lib/kamerplanter/pinned/</code>; die Volumes von ArangoDB und Valkey; die Release-Markierung; nach einem Umzug die Datei <code>move-id</code>; Datenbank-Kopien vor Updates, wenn kein Sicherungs-Datenträger sie aufnimmt</td>
+</tr>
+<tr>
+<td>Sicherungs-Datenträger <code>kp-backup</code></td>
+<td>Datenbank-Kopien vor Updates in <code>update-backup/</code>; sobald du eine <a href="#recovering-after-a-lost-data-disk">Wiederherstellungs-Passphrase</a> setzt, daneben <a href="#recovery-copies-on-the-backup-disk">Wiederherstellungskopien</a> in <code>recovery/</code>: die Konfiguration, die Secrets und die Aufzeichnungen, verschlossen mit dem Wiederherstellungsschlüssel</td>
+</tr>
+</tbody>
+</table>
+<p>Die Pfade bleiben mit einem Datenträger dieselben. Die Appliance hängt ihn unter <code>/var/mnt/kamerplanter-data</code> ein und bindet seine Verzeichnisse auf <code>/etc/kamerplanter</code>, <code>/var/lib/kamerplanter/pinned</code> und die beiden Volumes, sodass du <code>/etc/kamerplanter/kamerplanter.env</code> wie bisher bearbeitest. Der Sicherungs-Datenträger wird unter <code>/var/mnt/kamerplanter-backup</code> eingehängt. Beide werden nach einer Dateisystemprüfung mit <code>nosuid,nodev,noexec</code> eingehängt, bevor ein Kamerplanter-Dienst startet.</p>
+<h2 id="eine-platte-wahlen">Eine Platte wählen<a class="headerlink" href="#eine-platte-wahlen" title="Permanent link">&para;</a></h2>
+<p>Nimm eine lokale Platte: eine zweite virtuelle Platte, ein zweites internes Laufwerk, eine USB-Platte oder einen USB-Stick. Netzwerkspeicher wird abgelehnt, auch Netzwerk-Dateisysteme, Netzwerk-Blockgeräte und Platten, die über iSCSI oder Fibre Channel angebunden sind.</p>
+<div class="admonition warning">
+<p class="admonition-title">Wechselmedien</p>
+<p>Der Datenträger trägt die erzeugten Secrets und die ganze Datenbank; ein Sicherungs-Datenträger trägt eine vollständige Kopie der Datenbank. Wer einen unverschlüsselten Stick oder eine unverschlüsselte Platte mitnimmt, kann beides lesen. <a href="#encryption">Verschlüssele</a> eine Platte, die das Haus verlassen kann.</p>
+<p>Eine Datenbank schreibt ständig. Ein USB-Stick nutzt sich dabei ab und kann bei einem Stromausfall Daten verlieren; nimm lieber eine USB-Platte oder SSD. Bei einer gehosteten VM speichert der Anbieter eine zweite Platte genauso wie die erste.</p>
+</div>
+<h2 id="setting-up-a-disk">Eine Platte einrichten<a class="headerlink" href="#setting-up-a-disk" title="Permanent link">&para;</a></h2>
+<p>Eine Platte wird nur verwendet, wenn du sie ausdrücklich benennst, über einen Pfad unter <code>/dev/disk/by-id/</code> oder <code>/dev/disk/by-uuid/</code>. Den Pfad findest du mit:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>ls<span class="w"> </span>-l<span class="w"> </span>/dev/disk/by-id/
+</span></code></pre></div>
+<p>Benenne sie auf einem dieser Wege:</p>
+<ul>
+<li>
+<p><strong>Auf der Systemplatte</strong>, auf einer Appliance, die bereits läuft, als root:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>name<span class="w"> </span>data<span class="w"> </span>/dev/disk/by-id/usb-Example_Disk_0123456789-0:0
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>name<span class="w"> </span>backup<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123
+</span></code></pre></div>
+<p>Das schreibt <code>/var/lib/kamerplanter/disks/naming.env</code> (root, 0600), die du auch von Hand als <code>DATA_DISK=…</code> und <code>BACKUP_DISK=…</code> bearbeiten kannst. <code>disks name backup none</code> entfernt eine Benennung; ein schon eingerichteter Sicherungs-Datenträger bleibt in Gebrauch, bis du <a href="#retiring-a-disk">ihn außer Dienst stellst</a>.</p>
+</li>
+<li>
+<p><strong>In deiner Datei</strong> <code>/etc/kamerplanter/kamerplanter.env</code> als <code>DATA_DISK=…</code> oder <code>BACKUP_DISK=…</code>, aber nur, solange kein Datenträger eingerichtet ist. Ist einer eingerichtet, liegt diese Datei auf dem Datenträger, und wer die Platte in den Händen hatte, kann sie geändert haben. Deshalb ignoriert die Appliance dann <code>DATA_DISK</code>, <code>BACKUP_DISK</code> und ihre <code>…_FORCE</code> in dieser Datei und sagt das in <code>systemctl status kamerplanter-data-disk</code>; benenne den Sicherungs-Datenträger dann mit <code>disks name</code>. Kopiert die Appliance deine Datei auf den Datenträger, kommentiert sie diese Zeilen dort aus, und die Konfigurationsprüfung prüft sie in der Datei auf dem Datenträger nicht, sodass sie die Dienste nie angehalten lassen.</p>
+</li>
+<li>
+<p><strong>Als System-Credential</strong> <code>kamerplanter.data-disk</code> oder <code>kamerplanter.backup-disk</code> vom Provisioner, vor dem ersten Start. Siehe <a href="#provisioning">Provisionierung</a>.</p>
+</li>
+</ul>
+<p>Benennen zwei dieser Wege den Datenträger unterschiedlich, verwendet die Appliance keinen davon. Eine Platte kann nicht zugleich als Datenträger und als Sicherungs-Datenträger benannt werden.</p>
+<p>Was mit der benannten Platte geschieht:</p>
+<table>
+<thead>
+<tr>
+<th>Die Platte</th>
+<th>Ergebnis</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ist leer</td>
+<td>Wird als ext4 mit dem Label <code>kp-data</code> oder <code>kp-backup</code> formatiert</td>
+</tr>
+<tr>
+<td>trägt bereits ein ext4-Dateisystem mit diesem Label</td>
+<td>Wird verwendet, wie sie ist</td>
+</tr>
+<tr>
+<td>trägt ein anderes Dateisystem oder eine Partitionstabelle</td>
+<td>Wird abgelehnt; die Meldung nennt, was gefunden wurde. <code>disks name data PFAD force</code> (in der Benennungsdatei <code>DATA_DISK_FORCE=1</code> oder <code>BACKUP_DISK_FORCE=1</code>; Credential <code>kamerplanter.data-disk-force</code>, <code>kamerplanter.backup-disk-force</code>) formatiert sie trotzdem, einmal je Gerät: Ein anderer Pfad zur selben Platte formatiert sie nicht erneut. Das Gerät wird über seine WWN oder Seriennummer vermerkt; eine Platte, die keins von beidem meldet, über ihre Gerätenummer, die sich nach einem Neustart ändern kann</td>
+</tr>
+<tr>
+<td>trägt das laufende System, ist eingehängt oder in Gebrauch, oder ist keine lokale Platte</td>
+<td>Wird immer abgelehnt, auch erzwungen</td>
+</tr>
+</tbody>
+</table>
+<p>Eine Platte, auf der etwas aufgebaut ist, ist in Gebrauch: Die Meldung nennt, was sie hält, etwa <code>… is in use by dm-3</code>. Eine wiederverwendete Platte mit einer LVM-Volume-Group kann das von selbst bekommen, denn das Basissystem der Appliance enthält LVM, das eine Volume Group aktiviert, sobald ihre Platten da sind. Gib das Gerät, das sie hält, als root frei und entferne die alten Signaturen, dann benenne die Platte erneut; <code>wipefs --all</code> vernichtet, was die Platte hielt:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>lsblk<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123<span class="w">              </span><span class="c1"># was auf der Platte aufgebaut ist</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>vgchange<span class="w"> </span>-an<span class="w"> </span>VOLUME_GROUP<span class="w">                                 </span><span class="c1"># eine LVM-Volume-Group</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>dmsetup<span class="w"> </span>remove<span class="w"> </span>NAME<span class="w">                                       </span><span class="c1"># jedes andere Mapped Device (/dev/mapper/NAME)</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>wipefs<span class="w"> </span>--all<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123-part1<span class="w"> </span><span class="c1"># zuerst jede Partition</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>wipefs<span class="w"> </span>--all<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123<span class="w">       </span><span class="c1"># dann die Platte</span>
+</span></code></pre></div>
+<p>Ohne die Signaturen aktiviert LVM die Volume Group beim nächsten Start nicht wieder. Ein RAID-Verbund (<code>md127</code>) wird mit <code>mdadm --stop /dev/md127</code> gestoppt, wo <code>mdadm</code> installiert ist; sonst lösche die Platte an einem anderen Rechner.</p>
+<p>Bevor sie löscht, verschlüsselt oder formatiert, sperrt die Appliance die Platte und prüft erneut, dass es noch die benannte Platte ist und sie hält, was sie hielt. Ein Kartenleser behält Namen, Gerätenummer und Seriennummer, wenn du seine Karte tauschst; zwei Karten darin unterscheidet die Appliance daher nur an dem, was sie halten: Tausche die Karte nicht, während der Datenträger eingerichtet wird. Ein erzwungenes Formatieren gilt einmal je Kartenleser, nicht je Karte.</p>
+<p>Eine Platte, die spät erscheint, etwa eine USB-Platte, bekommt 30 Sekunden. Einmal eingerichtet, wird die Platte samt ihrer UUID in <code>/var/lib/kamerplanter/disks/</code> auf der Systemplatte vermerkt. Bei jedem Start wird sie über ihr Label gefunden und nur unter dieser UUID angenommen. Ein zweites Gerät mit demselben Label, zum Beispiel ein geklonter Stick, hält die Dienste angehalten, bis du es entfernst.</p>
+<p>Eine Benennung wirkt, wenn der Datenträger-Dienst startet: beim nächsten Start oder für einen Datenträger sofort mit <code>systemctl restart kamerplanter-data-disk.service</code>. Für einen Datenträger auf einer Appliance, die bereits Daten hält, lies zuerst <a href="#moving-an-appliance-onto-a-data-disk">Eine Appliance auf einen Datenträger umziehen</a>.</p>
+<h2 id="die-platten-prufen">Die Platten prüfen<a class="headerlink" href="#die-platten-prufen" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>status
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>data disk: kp-data, UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10, mounted at /var/mnt/kamerplanter-data from /dev/sdb
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>  not encrypted
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>  release marker: 0.3.0
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>  /etc/kamerplanter: on the disk (etc)
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>  /var/lib/kamerplanter/pinned: on the disk (pinned)
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>  /var/lib/containers/storage/volumes/arangodb_data: on the disk (volumes/arangodb_data)
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>  /var/lib/containers/storage/volumes/valkey_data: on the disk (volumes/valkey_data)
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>backup disk: not set up
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
+</span></code></pre></div>
+<p>Die letzte Zeile sagt, ob eine <a href="#recovering-after-a-lost-data-disk">Wiederherstellungs-Passphrase</a> gesetzt ist. Ist sie es, lautet sie <code>recovery: passphrase set on</code> mit der Zeit, gefolgt von den <a href="#recovery-copies-on-the-backup-disk">Wiederherstellungskopien</a> auf dem Sicherungs-Datenträger:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>recovery: passphrase set on 2026-12-06T10:02:11Z
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>  key generation 1
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>  copies: in /var/mnt/kamerplanter-backup/recovery
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>  current.kpr: the configuration and pins, written 2026-12-06T10:02:14Z
+</span></code></pre></div>
+<p>Nach einem <a href="#switching-the-data-disk">Wechsel auf eine andere Platte</a> zeigt der Eintrag des Datenträgers auch den Stand des Wechsels, seine Umzugs-ID und jede ehemalige Platte:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>  switched onto /dev/disk/by-id/usb-SanDisk_Extreme_4C531001-0:0 on 2026-12-01T09:12:44Z, healthy from it since 2026-12-01T09:16:02Z; the old disk (0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10) is a former data disk
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>  switch move ID 5f0c2a1e-7b9d-4c3a-8e61-0d2f4b6a8c19 (in move-id at the top of the new disk)
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>  former data disk 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10 since 2026-12-01T09:16:02Z
+</span></code></pre></div>
+<p>Eine ehemalige Platte, deren Label noch nicht geschrieben werden konnte, weil sie nicht angeschlossen war, ist mit <code>its label is written once it is attached</code> vermerkt.</p>
+<p><code>kamerplanter-update status</code> zeigt den Datenträger und seine Release-Markierung, den Stand eines Umzugs oder eines Wechsels mit den ehemaligen Platten (<code>dataDiskSwitch</code> in <code>--json</code>), wo jede Datenbank-Kopie vor einem Update liegt, und dieselbe Zeile zur Wiederherstellungs-Passphrase (<code>Recovery:</code>, <code>recovery</code> in <code>--json</code>). Jede Einrichtung, jeder Schritt mit einem Schlüssel und jeder Schritt eines Umzugs oder Wechsels wird außerdem in <code>/var/lib/kamerplanter/disks/log.jsonl</code> festgehalten. Um eine Platte an einer anderen Maschine wiederzuerkennen, sieh nach ihrem Label:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>lsblk<span class="w"> </span>-o<span class="w"> </span>NAME,SIZE,FSTYPE,LABEL
+</span></code></pre></div>
+<h2 id="moving-an-appliance-onto-a-data-disk">Eine Appliance auf einen Datenträger umziehen<a class="headerlink" href="#moving-an-appliance-onto-a-data-disk" title="Permanent link">&para;</a></h2>
+<p>Eine Appliance, die bereits Daten auf ihrer Systemplatte hält, zieht sie einmalig auf einen neu benannten Datenträger um:</p>
+<ol>
+<li>Schließe eine leere Platte an. Eine Platte, die nichts als <code>lost+found</code> hält, geht ebenso, und auch die Platte eines früheren Umzugs dieser Appliance, der nie abgeschlossen wurde (siehe unten); jede andere Platte, die etwas hält, wird abgelehnt, da eins von beidem verloren ginge.</li>
+<li>Benenne sie mit <code>/usr/libexec/kamerplanter/disks name data /dev/disk/by-id/…</code> oder in <code>/etc/kamerplanter/kamerplanter.env</code> als <code>DATA_DISK=…</code>.</li>
+<li>
+<p>Führe aus:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>systemctl<span class="w"> </span>restart<span class="w"> </span>kamerplanter-data-disk.service
+</span></code></pre></div>
+<p>Das hält die Dienste an, kopiert die Daten und startet die Dienste vom Datenträger aus wieder. Bleibt danach ein Dienst angehalten, führe <code>systemctl start kamerplanter.target</code> aus. Ein Neustart der Maschine bewirkt dasselbe. <code>systemctl restart kamerplanter.target</code> allein genügt nicht, weil es den Datenträger-Dienst nicht neu startet.</p>
+</li>
+</ol>
+<p>Die Appliance kopiert <code>/etc/kamerplanter</code>, die Aufzeichnungen und beide Volumes auf den Datenträger, vergleicht die Kopie und schreibt sie fest, bevor sie den Datenträger verwendet. Bei den Volumes vergleicht sie alles, womit auch eine Datenbank-Kopie vor einem Update geprüft wird (siehe <a href="../updates/">Updates und Rollback</a>): den Inhalt jeder Datei, Eigentümer, Rechte, Links, die erweiterten Attribute (die SELinux-Labels, die ACLs und alle anderen) und welche Dateien Hardlinks voneinander sind; bei <code>/etc/kamerplanter</code> und den Aufzeichnungen den Inhalt jeder Datei. Eine Kopie, die abweicht, wird nicht verwendet: Der Umzug wird abgebrochen, und die Dienste starten von der Systemplatte. Der Datenträger braucht Platz für die Daten plus 10 % und 32 MiB; mit weniger wird der Umzug abgebrochen, und die Dienste starten von der Systemplatte. Nach einem Stromausfall während des Kopierens läuft die Appliance weiter von der Systemplatte und kopiert erneut.</p>
+<p>Danach müssen die Dienste dieselbe Gesundheitsprüfung bestehen wie nach einem Update. Die Kopie auf der Systemplatte bleibt, bis sie bestanden ist, und danach noch <code>UPDATE_BACKUP_KEEP_DAYS</code> Tage (mindestens 3); dann wird sie gelöscht. Fallen die Dienste durch die Prüfung, kehrt die Appliance zur Kopie auf der Systemplatte zurück und verwendet den Datenträger nicht mehr. Dasselbe tut sie, wenn im selben Start ein Update scheitert und die Appliance selbst zu einem Release zurückkehrt, das keine Datenträger kennt; siehe <a href="../updates/#returning-to-the-previous-release-yourself">Updates und Rollback</a>.</p>
+<p>Die Aufzeichnung des Umzugs hat diese Zustände, angezeigt von <code>/usr/libexec/kamerplanter/disks status</code> und <code>kamerplanter-update status</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Zustand</th>
+<th>Bedeutung</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>copying</code></td>
+<td>Die Kopie wird angelegt; die Systemplatte ist noch in Gebrauch</td>
+</tr>
+<tr>
+<td><code>moved</code></td>
+<td>Die Kopie ist vollständig; die Dienste laufen vom Datenträger, die Gesundheitsprüfung steht aus</td>
+</tr>
+<tr>
+<td><code>verified</code></td>
+<td>Die Dienste haben die Gesundheitsprüfung vom Datenträger aus bestanden; die Kopie auf der Systemplatte wird nach der Aufbewahrungsfrist gelöscht</td>
+</tr>
+<tr>
+<td><code>cleaned</code></td>
+<td>Die Kopie auf der Systemplatte ist gelöscht</td>
+</tr>
+<tr>
+<td><code>falling-back</code></td>
+<td>Die Dienste sind durch die Gesundheitsprüfung gefallen; die Appliance kehrt zur Kopie auf der Systemplatte zurück</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>Die Daten liegen wieder auf der Systemplatte; der Datenträger ist nicht eingerichtet</td>
+</tr>
+</tbody>
+</table>
+<p>Nach einem gescheiterten Umzug wird dieselbe Benennung übergangen, damit die Appliance es nicht bei jedem Start erneut versucht. Für einen neuen Versuch entferne die Benennung, starte einmal neu (oder führe <code>systemctl restart kamerplanter-data-disk.service</code> aus) und benenne die Platte dann erneut.</p>
+<h3 id="which-disks-a-move-empties">Welche Platten ein Umzug leert<a class="headerlink" href="#which-disks-a-move-empties" title="Permanent link">&para;</a></h3>
+<p>Bevor er etwas kopiert, leert der Umzug die oberste Ebene der Platte und schreibt dort die Datei <code>move-id</code> (root, Rechte 0600). Sie hält die ID dieser Appliance, die die Appliance in <code>/var/lib/kamerplanter/disks/appliance-id</code> aufbewahrt, und eine eigene ID dieses Umzugs, die <code>/usr/libexec/kamerplanter/disks status</code> anzeigt. Die Datei wird nirgends eingebunden oder hinkopiert, und Releases, die vor ihr erschienen sind, übergehen sie. Eine Platte, die <code>kp-data</code> bereits trägt, wird übernommen statt formatiert und für einen Umzug nur geleert, wenn eins hiervon zutrifft:</p>
+<table>
+<thead>
+<tr>
+<th>Die Platte hält</th>
+<th>Dann</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nichts als <code>lost+found</code></td>
+<td>Sie wird verwendet</td>
+</tr>
+<tr>
+<td>die <code>move-id</code> des letzten Umzugs dieser Appliance, der <code>copying</code> oder <code>failed</code> ist (auch nach einer Rückkehr nach nicht bestandener Gesundheitsprüfung)</td>
+<td>Sie wird geleert und verwendet: Die Kopie darauf war nie in Gebrauch</td>
+</tr>
+<tr>
+<td>die <code>move-id</code> eines früheren Umzugs dieser Appliance, der abgeschlossen wurde oder den ein späterer Umzug abgelöst hat</td>
+<td>Abgelehnt: Sie ist ein ehemaliger Datenträger und kann eine vollständige Kopie deiner Daten halten</td>
+</tr>
+<tr>
+<td>die <code>move-id</code> einer anderen Appliance oder eine, die sich nicht lesen lässt</td>
+<td>Abgelehnt</td>
+</tr>
+<tr>
+<td>etwas anderes</td>
+<td>Abgelehnt; die Meldung nennt, was sie gefunden hat</td>
+</tr>
+</tbody>
+</table>
+<p>Eine abgelehnte Platte wird trotzdem geleert, wenn du es erzwingst: <code>disks name data PATH force</code> (oder <code>DATA_DISK_FORCE=1</code>, oder das Credential <code>kamerplanter.data-disk-force</code>), einmal je Gerät, wie bei einer Formatierung. Tu das nur, wenn verloren gehen darf, was die Platte hält. Ein Umzug, den ein Release vor diesem auf einer Platte ohne <code>move-id</code> begonnen hat, wird weiter wie bisher abgeschlossen. Die Liste der Platten, auf die ein Umzug geht, <code>/var/lib/kamerplanter/disks/move-targets</code>, hält eine Platte nur, bis ihr Umzug <code>verified</code> oder <code>failed</code> ist; der erste Start nach dem Update entfernt die älteren Einträge und vermerkt das in <code>log.jsonl</code> (<code>move-targets-pruned</code>).</p>
+<h2 id="switching-the-data-disk">Den Datenträger auf eine andere Platte wechseln<a class="headerlink" href="#switching-the-data-disk" title="Permanent link">&para;</a></h2>
+<p>Um die Daten auf eine größere oder neuere Platte zu bringen, wechselst du den Datenträger, während die Appliance läuft. Schließe die neue Platte an und führe als root aus:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>move<span class="w"> </span>data<span class="w"> </span>/dev/disk/by-id/…
+</span></code></pre></div>
+<p>Das Kommando prüft zuerst alles und ändert nichts, wenn es ablehnt. Es zeigt, was wohin geht, die Größe der Daten und der Datenbank-Kopien vor Updates, die mitgehen, und den Platz auf der neuen Platte, und fragt vor dem Beginn nach, wenn es an einem Terminal läuft. Dann hält es die Dienste an, kopiert die Daten auf die neue Platte, vergleicht die Kopie wie ein <a href="#moving-an-appliance-onto-a-data-disk">Umzug</a> und startet die Dienste von der neuen Platte. Es endet mit 0, sobald die Dienste von der neuen Platte laufen; die Gesundheitsprüfung folgt. Auf einer Appliance, auf der du das Kommando nie ausführst, geschieht nichts davon.</p>
+<ul>
+<li><strong>Platz:</strong> Die neue Platte braucht Platz für die Daten und die Datenbank-Kopien vor Updates auf dem Datenträger, plus 10 % und 32 MiB. Bei einer leeren Platte schätzt das Kommando den Platz, den ein Dateisystem lässt; das Kopieren prüft ihn erneut und wird abgebrochen, wenn es nicht passt.</li>
+<li><strong>Verschlüsselung:</strong> Die neue Platte wird mit LUKS2 verschlüsselt, wenn du einen Schlüssel angibst: <code>--key-file DATEI</code>, eine Datei von root mit Rechten 0600 und mindestens 32 Bytes, wie bei der <a href="#encryption">Verschlüsselung</a>. Der Schlüssel wird bei den anderen Schlüsseln gespeichert; lösche deine Datei danach. Von einem verschlüsselten Datenträger auf einen unverschlüsselten nur mit <code>--unencrypted</code>, womit du sagst, dass du das willst; solange ein Schlüssel für den Datenträger noch bereitgestellt wird (eine Schlüsseldatei oder ein Credential), wird eine unverschlüsselte neue Platte abgelehnt.</li>
+<li><strong>Welche Platte:</strong> eine leere Platte, eine, die nichts als <code>lost+found</code> hält, oder die Platte eines früheren Wechsels oder Umzugs dieser Appliance, der nie abgeschlossen wurde. Jede andere Platte, die etwas hält, auch ein ehemaliger Datenträger, wird abgelehnt; <code>--force</code> leert sie trotzdem, einmal je Gerät. Das Kommando lehnt die genutzte Platte, den Sicherungs-Datenträger, eine Platte des laufenden Systems, eine eingehängte Platte und eine Netzwerkplatte ab.</li>
+<li><strong>Die Datenbank-Kopien vor Updates</strong> auf dem Datenträger gehen mit, wenn sie zu ihren Prüfsummen passen; die Kopien werden erneut geprüft, und ihre Vermerke nennen danach die neue Platte, sodass eine Rückkehr zu einem früheren Release sie weiter findet. Eine Kopie, die nicht passt, wird vor Beginn des Wechsels genannt und bleibt auf der alten Platte, wo sie sich nicht mehr wiederherstellen lässt.</li>
+</ul>
+<p>Die alte Platte bleibt, wie sie ist, bis die Dienste von der neuen Platte aus dieselbe Gesundheitsprüfung wie nach einem Update bestanden haben. Dann erhält sie das Label <code>kp-data-former</code>, und ihr Schlüssel wird, wenn sie verschlüsselt war, von der Systemplatte gelöscht: Bewahre eine Kopie auf, wenn du den Inhalt der alten Platte später brauchst. Eine Platte mit <code>kp-data-former</code> wird nie als Datenträger genommen; lösche sie, oder bewahre sie als Kopie der Daten zum Zeitpunkt des Wechsels auf. Fallen die Dienste durch die Prüfung oder scheitert das Kopieren, kehrt die Appliance zur alten Platte zurück, und die neue Platte erhält das Label <code>kp-data-next</code>; auf sie kannst du ohne <code>--force</code> erneut wechseln. Solange der Wechsel nicht abgeschlossen ist, tragen beide Platten <code>kp-data</code>; die Appliance zählt die andere Platte des Wechsels nicht als zweiten Datenträger, lehnt aber jede dritte weiterhin ab. Eine neue Platte, die vor der Prüfung nicht mehr antwortet, ist kein gescheiterter Start: Die Dienste bleiben angehalten, bis sie zurück ist, wie bei einem <a href="#when-the-data-disk-is-missing">fehlenden Datenträger</a>.</p>
+<p>Das Kommando lehnt ab, solange ein Update nicht entschieden ist, eine Update-Aktion läuft, der <a href="#moving-an-appliance-onto-a-data-disk">Umzug auf einen Datenträger</a> nicht <code>verified</code> ist oder ein anderer Wechsel nicht abgeschlossen ist, und solange der Datenträger fehlt. Solange ein Wechsel nicht abgeschlossen ist, wird kein Update angewendet, und <code>kamerplanter-update rollback</code> wird abgelehnt (siehe <a href="../updates/#returning-to-the-previous-release-yourself">Updates und Rollback</a>).</p>
+<p><strong>Zurück auf die Systemplatte.</strong> <code>disks move data system</code> wechselt die Daten zurück auf die Systemplatte, etwa um den <a href="#retiring-a-disk">Datenträger außer Dienst zu stellen</a>. Es braucht keine neue Platte: Der Platz ist der von <code>/var</code> auf der Systemplatte, <code>--key-file</code> gilt nicht, und von einem verschlüsselten Datenträger braucht es <code>--unencrypted</code>, da die Daten dann unverschlüsselt auf der Systemplatte liegen. Die Pfade der Daten auf der Systemplatte werden zuerst geleert, auch was ein früherer Umzug dort ließ, und dann vom Datenträger gefüllt; die Datenbank-Kopien vor Updates gehen nach <code>/var/lib/kamerplanter/update/backup/</code>, und <code>/etc/kamerplanter</code> wird auch in jedes andere installierte Deployment geschrieben, damit eine Rückkehr zu einem früheren Release mit denselben Geheimnissen läuft. Eine Benennung von Platten in der Benutzerdatei, die auf der Systemplatte wieder eine Platte benennen würde, wird auskommentiert. Sobald die Dienste von der Systemplatte laufen, ist kein Datenträger eingerichtet: <code>data.env</code> und die Benennung der Platte sind weg, und der Vermerk des früheren Umzugs bleibt als <code>/var/lib/kamerplanter/disks/move-before-switch-&lt;Umzugs-ID&gt;.env</code> erhalten. Scheitert das Kopieren oder die Gesundheitsprüfung, kehrt die Appliance zur alten Platte zurück und löscht die Kopie auf der Systemplatte wieder. Ein früheres Release, das Datenträger kennt, diesen Wechsel aber nicht, findet danach keinen Datenträger eingerichtet und läuft mit den Daten auf der Systemplatte.</p>
+<p>Die Aufzeichnung des Wechsels, <code>/var/lib/kamerplanter/disks/switch.env</code>, hat diese Zustände:</p>
+<table>
+<thead>
+<tr>
+<th>Zustand</th>
+<th>Bedeutung</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>requested</code></td>
+<td>Die Prüfungen sind bestanden; das Kopieren läuft, wenn der Datenträger-Dienst das nächste Mal startet</td>
+</tr>
+<tr>
+<td><code>copying</code></td>
+<td>Die Kopie wird angelegt; die alte Platte ist noch in Gebrauch</td>
+</tr>
+<tr>
+<td><code>moved</code></td>
+<td>Die neue Platte ist der Datenträger; die Gesundheitsprüfung von ihr aus steht aus, die alte Platte bleibt, wie sie ist</td>
+</tr>
+<tr>
+<td><code>verified</code></td>
+<td>Die Dienste haben die Gesundheitsprüfung von der neuen Platte aus bestanden; die alte Platte ist ein ehemaliger Datenträger</td>
+</tr>
+<tr>
+<td><code>falling-back</code></td>
+<td>Die Dienste sind durch die Gesundheitsprüfung gefallen; die Appliance kehrt zur alten Platte zurück</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>Die Daten liegen auf der alten Platte; die neue Platte trägt das Label <code>kp-data-next</code></td>
+</tr>
+</tbody>
+</table>
+<p>Nach einem Stromausfall macht die Appliance mit dem vermerkten Zustand weiter: vor <code>moved</code> von der alten Platte, mit erneutem Kopieren; ab <code>moved</code> von der neuen Platte. Die ehemaligen Platten stehen in <code>/var/lib/kamerplanter/disks/former-disks</code>.</p>
+<h2 id="ein-neues-system-mit-einem-vorhandenen-datentrager">Ein neues System mit einem vorhandenen Datenträger<a class="headerlink" href="#ein-neues-system-mit-einem-vorhandenen-datentrager" title="Permanent link">&para;</a></h2>
+<p>Installierst du die Systemplatte neu oder ersetzt die Maschine, schließe den Datenträger an und benenne ihn für den ersten Start als <strong>Credential</strong>. Deine Datei <code>kamerplanter.env</code> liegt auf dem Datenträger und kann ihn einem frischen System daher nicht nennen. Die frische Appliance verwendet dann Konfiguration, Secrets und Daten vom Datenträger und erzeugt nur Secrets, die der Datenträger noch nicht hält; Anmeldungen und verschlüsselte Felder funktionieren weiter.</p>
+<p>Benenne den Datenträger vor dem ersten Start. Sonst erzeugt der erste Start neue Secrets auf der Systemplatte, und der Datenträger wird danach abgelehnt, weil er eigene Daten hält. Eine unbenannte Platte wird nie verwendet, nur weil sie das Label <code>kp-data</code> trägt.</p>
+<h2 id="when-the-data-disk-is-missing">Wenn der Datenträger fehlt<a class="headerlink" href="#when-the-data-disk-is-missing" title="Permanent link">&para;</a></h2>
+<p>Ist ein Datenträger eingerichtet, aber nicht vorhanden, bleiben die Dienste angehalten. Die Appliance erzeugt keine Secrets und schreibt an seiner Stelle nichts auf die Systemplatte. Dasselbe gilt, wenn sich der Datenträger nicht entsperren lässt, das Label unter einer anderen UUID trägt oder sein Label mit einem zweiten Gerät teilt.</p>
+<p>Der Grund steht auf der Konsole über der Anmeldung und im Journal:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>systemctl<span class="w"> </span>status<span class="w"> </span>kamerplanter-data-disk.service
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>data disk kp-data is missing
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>attach it (file system UUID 0b9e6a52-4c1d-4f3e-9a57-2d1c8e7f6a10), then run: systemctl restart kamerplanter.target
+</span></code></pre></div>
+<p><code>kamerplanter-update status</code> meldet den Datenträger als nicht eingehängt (<code>not in place</code>). Stecke die Platte wieder an und führe dann <code>systemctl restart kamerplanter.target</code> aus, oder starte neu.</p>
+<p>Kann die Platte nicht zurückkommen (sie ist defekt oder weg), bleibt die Appliance angehalten, bis du sie wiederherstellst: Ist eine <a href="#recovering-after-a-lost-data-disk">Wiederherstellungs-Passphrase</a> gesetzt, holt <code>disks recover … --onto</code> sie ohne diese Platte zurück, auf die Systemplatte oder auf eine neue, leere Platte. Siehe <a href="#when-the-data-disk-of-this-appliance-is-lost">Wenn der Datenträger dieser Appliance verloren ist</a>.</p>
+<p>Ein fehlender Sicherungs-Datenträger hält nichts an: Die Datenbank-Kopie vor einem Update geht an den nächsten Ort.</p>
+<h2 id="recovering-after-a-lost-data-disk">Nach einem verlorenen Datenträger wiederherstellen<a class="headerlink" href="#recovering-after-a-lost-data-disk" title="Permanent link">&para;</a></h2>
+<p>Ein Datenträger kann ausfallen oder verloren gehen. Was er hält, geht mit ihm: deine Datei <code>kamerplanter.env</code>, die erzeugten Secrets in <code>secrets.env</code> und die Aufzeichnungen in <code>/var/lib/kamerplanter/pinned/</code>. Der Sicherungs-Datenträger hält nur die Datenbank-Kopien vor Updates, und eine Datenbank, die ohne ihre Secrets zurückgespielt wird, nützt wenig: Ihre verschlüsselten Felder bleiben unlesbar. Ohne Weiteres lässt sich eine Appliance, deren Datenträger verloren ist, daher nicht wieder so herstellen, wie sie war.</p>
+<p>Eine <strong>Wiederherstellungs-Passphrase</strong> ändert das. Sie ist das eine Secret, das die Appliance nie aufbewahrt und das eine Wiederherstellung braucht. Sobald sie gesetzt ist, hält die Appliance <a href="#recovery-copies-on-the-backup-disk">Kopien der Konfiguration, der Secrets und der Aufzeichnungen</a> auf dem Sicherungs-Datenträger, so verschlossen, dass die Passphrase allein sie öffnet. Ohne Sicherungs-Datenträger, oder zusätzlich, kannst du eine Datei zum Aufbewahren außerhalb der Appliance <a href="#exporting-a-recovery-file">exportieren</a>. <a href="#recovering-an-appliance"><code>disks recover</code></a> stellt eine Appliance daraus wieder her. Solange keine Passphrase gesetzt ist, zeigen <code>disks status</code> und <code>kamerplanter-update status</code>:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>recovery: no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)
+</span></code></pre></div>
+<p>und die Konsole zeigt <code>recovery: no passphrase set (see: disks recovery set)</code> über der Anmeldung.</p>
+<p>Sonst hängt nichts davon ab: Ohne Passphrase läuft, prüft und aktualisiert sich die Appliance genau wie bisher.</p>
+<h3 id="die-wiederherstellungs-passphrase-setzen">Die Wiederherstellungs-Passphrase setzen<a class="headerlink" href="#die-wiederherstellungs-passphrase-setzen" title="Permanent link">&para;</a></h3>
+<p>Als root, auf der Konsole oder über SSH:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recovery<span class="w"> </span><span class="nb">set</span>
+</span></code></pre></div>
+<p>Der Befehl fragt zweimal nach der Passphrase, ohne sie anzuzeigen. Sie braucht mindestens 12 und höchstens 1024 Zeichen und keine Steuerzeichen; nimm einen langen Satz aus mehreren Wörtern. Ohne Terminal, etwa aus einem Skript, liest der Befehl die Passphrase stattdessen als erste Zeile seiner Standardeingabe. Schreibe sie nie in eine Befehlszeile oder in eine Umgebungsvariable, wo andere Programme und die Shell-History sie lesen können; der Befehl nimmt sie aus keinem von beiden.</p>
+<p>Die Appliance erzeugt dann ein neues Schlüsselpaar und verschließt den privaten Schlüssel mit deiner Passphrase, im Standardformat des Werkzeugs <a href="https://age-encryption.org">age</a>, sodass <code>age -d</code> auf jeder Maschine ihn allein mit der Passphrase öffnet. Bevor sie etwas aufbewahrt, prüft sie, dass die Passphrase den Schlüssel wieder öffnet und dass der Schlüssel passt. Sie bewahrt den öffentlichen Schlüssel und den verschlossenen privaten Schlüssel in <code>/var/lib/kamerplanter/disks/recovery.env</code> auf der Systemplatte auf, nur für root lesbar, und nie die Passphrase oder den geöffneten Schlüssel. Verschließen und Prüfen dauern ein paar Sekunden und brauchen etwa 256 MiB Arbeitsspeicher.</p>
+<p>Ist ein Sicherungs-Datenträger eingerichtet, schreibt der Befehl danach die erste <a href="#recovery-copies-on-the-backup-disk">Wiederherstellungskopie</a>, <code>current.kpr</code>. Ohne einen, oder mit einem unverschlüsselten Sicherungs-Datenträger neben einem verschlüsselten Datenträger, sagt er, dass keine Kopie auf einen Sicherungs-Datenträger geht, und empfiehlt stattdessen einen außerhalb der Appliance aufbewahrten <a href="#exporting-a-recovery-file">Export</a>.</p>
+<h3 id="changing-the-passphrase">Die Passphrase ändern<a class="headerlink" href="#changing-the-passphrase" title="Permanent link">&para;</a></h3>
+<p>Führe <code>disks recovery set</code> noch einmal aus. Es fragt zuerst nach der aktuellen Passphrase:</p>
+<ul>
+<li><strong>Du hast sie:</strong> Gib sie ein, dann die neue (auf einem Terminal zweimal). Das Schlüsselpaar bleibt dasselbe; nur sein Verschluss ändert sich. Die Appliance schreibt den Kopf jeder ihrer Wiederherstellungskopien mit dem Schlüssel neu, den die neue Passphrase verschließt, lässt ihren Inhalt, wie er war, prüft jede und vermerkt erst dann die neue Passphrase. Danach öffnet sich jede Kopie auf dem Sicherungs-Datenträger mit der neuen Passphrase und nicht mehr mit der alten.</li>
+<li><strong>Du hast sie nicht:</strong> Drücke Enter auf der leeren Zeile. Der Befehl erklärt, was folgt, und fragt <code>Replace the recovery key? [y/N]</code>; antworte <code>y</code> und gib dann die neue Passphrase ein. Die Appliance erzeugt ein neues Schlüsselpaar, löscht ihre Wiederherstellungskopien unter dem alten Schlüssel (Kopien, die eine andere Installation auf der Platte hinterlassen hat, bleiben) und schreibt eine neue <code>current.kpr</code>. Die vorher angelegten Datenbank-Kopien verlieren ihre Wiederherstellungskopie. Eine Passphrase, die den Schlüssel nicht öffnet, zählt, als hättest du sie nicht.</li>
+</ul>
+<p>Ohne Terminal gib die Zeilen in dieser Reihenfolge über die Standardeingabe: die aktuelle Passphrase (oder eine leere Zeile), dann <code>y</code>, wenn du sie nicht hast, dann die neue Passphrase. Jede Änderung zählt die Schlüsselgeneration in <code>disks status</code> hoch, das von da an auch <code>exports made before … open with the earlier passphrase, set on …</code> sagt: Ein <a href="#exporting-a-recovery-file">Export</a> behält den Verschluss, mit dem er geschrieben wurde. Kann der Befehl eine Kopie nicht neu schreiben oder löschen, nennt er sie und endet mit Status 1; die Passphrase ist trotzdem geändert, und <code>disks status</code> kennzeichnet diese Kopie mit <code>opens with an earlier passphrase only</code>. Bricht er ab, bevor er die neue Passphrase vermerkt hat, öffnen sich die Kopien, die er schon neu geschrieben hat, nur noch mit der neuen: Führe ihn noch einmal aus, mit der früheren Passphrase als der aktuellen.</p>
+<h3 id="recovery-copies-on-the-backup-disk">Wiederherstellungskopien auf dem Sicherungs-Datenträger<a class="headerlink" href="#recovery-copies-on-the-backup-disk" title="Permanent link">&para;</a></h3>
+<p>Solange eine Wiederherstellungs-Passphrase gesetzt und ein Sicherungs-Datenträger eingerichtet ist, hält der Sicherungs-Datenträger in <code>recovery/</code> oben auf der Platte, neben <code>update-backup/</code>:</p>
+<ul>
+<li><code>current.kpr</code>, die Konfiguration in <code>/etc/kamerplanter/</code> (deine Datei <code>kamerplanter.env</code> und <code>secrets.env</code>) und die Aufzeichnungen in <code>/var/lib/kamerplanter/pinned/</code>, wie sie jetzt sind;</li>
+<li>eine <code>&lt;Kopie&gt;.kpr</code> neben jeder Datenbank-Kopie vor einem Update auf der Platte, mit demselben, wie es beim Anlegen der Kopie war, und dem Eintrag der Kopie mit ihren Prüfsummen, der sonst nur auf der Systemplatte liegt. Sie wird mit der Datenbank-Kopie gelöscht.</li>
+</ul>
+<p>Jede Wiederherstellungskopie ist an den öffentlichen Schlüssel der Wiederherstellungs-Passphrase verschlossen und trägt den mit der Passphrase verschlossenen privaten Schlüssel, sodass die Passphrase allein sie öffnet, auch auf einer anderen Maschine. Sie besteht aus einem kurzen Textkopf (welche Appliance sie wann geschrieben hat, neben welcher Datenbank-Kopie) und einer Datei im Format von <a href="https://age-encryption.org">age</a> danach: Die Zeile <code>WRAPPED</code> des Kopfs hält den verschlossenen privaten Schlüssel, den <code>age -d</code> mit der Passphrase öffnet, und dieser Schlüssel öffnet den Rest, ein tar-Archiv. Die Appliance schreibt den Inhalt einer Kopie nie unverschlossen in eine Datei und zeigt oder schreibt den öffentlichen Schlüssel nie aus.</p>
+<p><code>current.kpr</code> schreiben <code>disks recovery set</code>, jeder Start des Sicherungs-Datenträgers und jede Prüfung der Konfiguration, auch nach <code>systemctl restart kamerplanter.target</code>, jeweils nur, wenn sich die Konfiguration oder die Aufzeichnungen geändert haben, der Sicherungs-Datenträger ein anderer ist oder die Passphrase geändert wurde. Eine Kopie wird in einem Schritt ersetzt, nie halb geschrieben zurückgelassen. Mit einem verschlüsselten Datenträger bekommt ein unverschlüsselter Sicherungs-Datenträger keine Wiederherstellungskopie, wie er keine Datenbank-Kopie bekommt. Eine Kopie, die sich nicht schreiben lässt, hält nie einen Start oder ein Update auf: <code>disks status</code> und <code>kamerplanter-update status</code> zeigen, wann und warum die letzte fehlschlug und welche Datenbank-Kopie auf dem Sicherungs-Datenträger keine Wiederherstellungskopie daneben hat.</p>
+<p>Solange eine Passphrase gesetzt ist, bleibt die neueste Datenbank-Kopie auf dem Sicherungs-Datenträger über die übliche Frist hinaus erhalten, bis dort eine neuere angelegt wird, damit eine Wiederherstellung eine Datenbank hat (siehe <a href="../updates/#where-the-backup-goes">Updates und Rollback</a>). Kopien, die eine andere Installation auf der Platte hinterlassen hat, werden als solche gezeigt und nie geändert oder gelöscht, ebenso wenig eine Datenbank-Kopie neben einer davon.</p>
+<h3 id="exporting-a-recovery-file">Eine Wiederherstellungsdatei exportieren<a class="headerlink" href="#exporting-a-recovery-file" title="Permanent link">&para;</a></h3>
+<p>Ein <strong>Export</strong> ist eine Wiederherstellungsdatei zum Aufbewahren außerhalb der Appliance: die Konfiguration, die Secrets, die Aufzeichnungen und die Datenbank einer Datenbank-Kopie vor einem Update, in einer Datei, verschlossen wie eine Wiederherstellungskopie. Bewahre einen auf, wenn kein Sicherungs-Datenträger Wiederherstellungskopien hält (<code>disks status</code> empfiehlt ihn dann), und sonst als zweite Kopie neben ihnen. Schicke ihn als root direkt auf eine andere Maschine; der Befehl schreibt ihn nie in eine Datei auf der Appliance:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>ssh<span class="w"> </span>root@APPLIANCE<span class="w"> </span>/usr/libexec/kamerplanter/disks<span class="w"> </span>recovery<span class="w"> </span><span class="nb">export</span><span class="w"> </span>&gt;<span class="w"> </span>kamerplanter-2026-12-07.kpr
+</span></code></pre></div>
+<ul>
+<li><strong>Er braucht eine gesetzte Passphrase, fragt aber nicht nach ihr.</strong> Der Export ist an den öffentlichen Schlüssel der Wiederherstellungs-Passphrase verschlossen, mit dem von der Passphrase verschlossenen privaten Schlüssel in seinem Kopf, sodass die Passphrase allein ihn öffnet, auch auf einer anderen Maschine.</li>
+<li><strong>Er hält nur die Datenbank der neuesten Datenbank-Kopie vor einem Update</strong>, wo immer sie liegt (Sicherungs-Datenträger, Datenträger oder Systemplatte), unter denen, deren Prüfsummen noch stimmen; eine, bei der sie nicht stimmen, wird übersprungen und genannt. Es ist nicht die Datenbank, wie sie jetzt ist: Was sich seit dieser Kopie geändert hat, steht nicht im Export. Ohne jede Datenbank-Kopie wird der Befehl abgelehnt, denn Secrets, die ohne ihre Datenbank wiederhergestellt werden, sperren eine frische Datenbank aus; das nächste Update legt eine Kopie an.</li>
+<li><strong>Seine Größe</strong> ist etwa die der Datenbank-Kopie, denn nichts wird komprimiert. Der Befehl sagt, wie viele Bytes er liest, bevor er beginnt.</li>
+<li><strong>Er schreibt nur auf die Standardausgabe, nie auf ein Terminal.</strong> Nichts von der Konfiguration, den Secrets oder der Datenbank landet in einer Datei auf der Appliance, auch nicht kurz; nur eine kleine Liste dessen, was die Datei hält, ohne Secrets, liegt in einem temporären Verzeichnis, solange sie geschrieben wird. Auf einem Terminal lehnt der Befehl ab und schreibt nichts.</li>
+<li><strong>Die Dienste laufen weiter.</strong> Eine Datenbank-Kopie vor einem Update ändert sich nicht mehr, sobald sie angelegt ist. Solange der Export läuft, beginnt kein Update, keine Aufräumung und kein Wechsel des Datenträgers, und der Export beginnt nicht, solange eines davon läuft.</li>
+</ul>
+<p>Scheitert er unterwegs, sagt der Befehl das und endet mit Status 1: Lösche, was er geschrieben hat. Danach zeigt <code>disks status</code> <code>exported:</code> mit der Zeit und der Datenbank-Kopie, und <code>kamerplanter-update status</code> dasselbe (<code>exported</code> in <code>--json</code>). Nach einer <a href="#changing-the-passphrase">Änderung der Passphrase</a> ergänzt diese Zeile <code>opens with an earlier passphrase only</code>: Ein Export behält den Verschluss, mit dem er geschrieben wurde.</p>
+<p><strong>Wo du ihn aufbewahrst:</strong> außerhalb der Appliance und getrennt von der Passphrase, etwa auf einem verschlüsselten Laufwerk oder in einem Speicher, dem du vertraust. Wer beides hat, hat deine Secrets und deine Datenbank. Bewahre die Passphrase, mit der er geschrieben wurde, so lange auf wie den Export, oder exportiere nach einer Änderung neu.</p>
+<h3 id="checking-a-copy-or-an-export">Eine Kopie oder einen Export prüfen<a class="headerlink" href="#checking-a-copy-or-an-export" title="Permanent link">&para;</a></h3>
+<p><code>disks recovery verify</code> prüft, dass sich eine Wiederherstellungskopie oder ein Export mit deiner Passphrase öffnet und vollständig ist, und ändert nichts. Kopiere die Datei auf eine Appliance dieses oder eines späteren Release; root braucht es nicht:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recovery<span class="w"> </span>verify<span class="w"> </span>kamerplanter-2026-12-07.kpr
+</span></code></pre></div>
+<p>Es fragt einmal nach der Passphrase, ohne sie anzuzeigen; ohne Terminal liest es sie als erste Zeile der Standardeingabe. Es öffnet damit den Schlüssel im Kopf der Datei, entschlüsselt den Rest in eine Pipe und prüft im Vorbeifließen, dass die Datei vollständig ist und dass ihr Inhalt zu den Prüfsummen passt, die beim Schreiben vermerkt wurden. Nichts wird in eine Datei geschrieben. Danach sagt es, welche Art Datei es ist, wann und von welcher Appliance sie geschrieben wurde, die Schlüsselgeneration, das Release ihrer Daten und, bei einem Export, die Datenbank-Kopie darin. Eine falsche Passphrase, eine irgendwo geänderte oder abgeschnittene Datei oder ein Inhalt, der nicht passt, endet mit Status 1 und sagt, warum.</p>
+<p>Auf der Konsole der Appliance liest <code>disks recovery verify - &lt; DATEI</code> die Datei von der Standardeingabe und fragt auf dem Terminal nach der Passphrase; ohne Terminal wird das abgelehnt, nenne über SSH also die Datei. Die Prüfung erfasst Inhalt, Typ, Rechte, Eigentümer und Namen von allem; die erweiterten Attribute und die harten Links einer Datenbank-Kopie werden beim Wiederherstellen geprüft.</p>
+<h3 id="recovering-an-appliance">Eine Appliance wiederherstellen<a class="headerlink" href="#recovering-an-appliance" title="Permanent link">&para;</a></h3>
+<p><code>disks recover</code> setzt eine Wiederherstellungskopie oder einen Export an Ort und Stelle wieder ein: die Konfiguration, die Secrets, die Aufzeichnungen und die Datenbank der Datenbank-Kopie vor einem Update darin. Nutze es auf einer neuen Appliance, nachdem der Datenträger verloren ging, oder auf derselben, nachdem ihre Daten kaputt gingen. Als root, auf der Konsole oder über SSH:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="c1"># vom Sicherungs-Datenträger: die neueste Kopie neben einer Datenbank-Kopie, oder die genannte</span>
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recover<span class="w"> </span>--from-backup<span class="w"> </span><span class="o">[</span>--backup<span class="w"> </span>sha256:…<span class="o">]</span>
+</span><span id="__span-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="c1"># aus einem Export, der auf die Appliance kopiert wurde</span>
+</span><span id="__span-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recover<span class="w"> </span>--from-export<span class="w"> </span>kamerplanter-2026-12-07.kpr
+</span></code></pre></div>
+<p><strong>Bevor du beginnst, auf neuer Hardware:</strong> Installiere die Appliance wie gewohnt und lass sie einmal starten. Nutzt du einen Datenträger, benenne einen neuen, leeren wie unter <a href="#setting-up-a-disk">Eine Platte einrichten</a>; die Wiederherstellung geht auf ihn, und auf die Systemplatte, wenn kein Datenträger eingerichtet ist. Für <code>--from-backup</code> benenne auch den alten Sicherungs-Datenträger (<code>kamerplanter.backup-disk</code> oder <code>disks name backup …</code>) und gib seinen Schlüssel mit, wenn er <a href="#encryption">verschlüsselt</a> ist. Die neue Appliance braucht keine eigene Passphrase: Die Datei öffnet sich mit der, unter der sie geschrieben wurde.</p>
+<p><strong>Was er prüft, bevor er etwas ändert:</strong> Er fragt einmal nach der Passphrase, ohne sie anzuzeigen; ohne Terminal liest er sie als erste Zeile der Standardeingabe. Er lehnt ab und ändert nichts, solange ein Update, ein Umzug oder Wechsel des Datenträgers oder eine andere Wiederherstellung nicht abgeschlossen ist; wenn die Passphrase die Datei nicht öffnet, die Datei geändert oder abgeschnitten ist oder die Konfiguration oder die Datenbank-Kopie darin nicht zu ihrer vermerkten Prüfsumme passt; wenn die Datei keine Datenbank hält (ein <code>current.kpr</code> allein); wenn ihre Daten von einem neueren Release als dem laufenden sind, oder ohne <code>--force</code> von einem unbekannten; und wenn das Ziel keinen Platz für die Datenbank mit 10 % und 512 MiB Reserve hat. Er entpackt nur auf das eigene Dateisystem des Ziels, in ein Verzeichnis, das nur root lesen kann, und löscht es wieder, wenn er ablehnt oder du abbrichst. Vom Sicherungs-Datenträger stellt er die Konfiguration aus <code>current.kpr</code> wieder her, wenn sie neuer ist als die Kopie neben der Datenbank-Kopie und die Prüfung besteht, sonst die daneben.</p>
+<p><strong>Eine Appliance, die schon Daten hält:</strong> Hält die Datenbank dieser Appliance ein anderes Konto als das eingebaute Systemkonto oder eine Pflanze, lehnt der Befehl ab und nennt, was er fand; eine Datenbank, die er nicht fragen kann, gilt als eine mit Daten. <code>--force</code> überschreibt sie und behält dann das Ersetzte, bis die <a href="../updates/">Aufbewahrungsfrist</a> <code>UPDATE_BACKUP_KEEP_DAYS</code> abgelaufen ist.</p>
+<p><strong>Was verloren geht:</strong> Der Befehl sagt dann, was er wiederherstellt, und fragt <code>Continue? [y/N]</code>; ohne Terminal gib <code>yes</code> als Zeile nach der Passphrase. Lies die Zeile <code>lost</code>: Die Datenbank ist die der Datenbank-Kopie vor einem Update, also <strong>wird alles, was nach dem Nehmen dieser Kopie geschrieben wurde, nicht wiederhergestellt</strong>, etwa seitdem angelegte Pflanzen, Messwerte und Konten. Konfiguration und Secrets sind die der Kopie, die meist neuer ist. Die Wiederherstellungs-Passphrase selbst wird nicht wiederhergestellt (sie liegt auf der Systemplatte): <a href="#die-wiederherstellungs-passphrase-setzen">Setze sie danach neu</a>. In deiner wiederhergestellten <code>kamerplanter.env</code> sind Zeilen, die Platten der alten Appliance benannten, auskommentiert.</p>
+<p><strong>Das Einsetzen:</strong> Die Dienste halten an, die Appliance setzt das Wiederhergestellte ein, behält das Ersetzte auf derselben Platte und startet die Dienste darauf. Dann entscheidet dieselbe Gesundheitsprüfung wie nach einem Update: Besteht sie, ist die Wiederherstellung <strong>bestätigt</strong> (<code>verified</code>) und das Ersetzte wird gelöscht (oder nach <code>--force</code> behalten, siehe oben); fällt sie durch, <strong>kehrt die Appliance zu dem zurück, worauf sie vorher lief</strong>, und vermerkt die Wiederherstellung als <strong>fehlgeschlagen</strong> (<code>failed</code>). Ein Reset oder Stromausfall an jeder Stelle setzt beim nächsten Start dort fort oder kehrt von dort zurück. Solange eine Wiederherstellung nicht abgeschlossen ist, wird kein Update geholt oder aktiviert, eine Rückkehr zu einem früheren Release abgelehnt, auch mit <code>--force</code>, und die Datenbank-Kopien werden nicht aufgeräumt.</p>
+<p><strong>Sie prüfen:</strong> <code>disks status</code> zeigt eine Zeile wie</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>  recovered onto the data disk kp-data on 2026-12-07T10:02:11Z, from the pre-update backup of 5a5a5a5a5a5a taken 2026-12-01T03:00:12Z; healthy since 2026-12-07T10:06:40Z
+</span></code></pre></div>
+<p>und <code>kamerplanter-update status</code> dasselbe (<code>dataRecovery</code> in <code>--json</code>). Melde dich dann mit einem Konto an, das du hattest, und öffne einen Datensatz mit einem verschlüsselten Feld: Er lässt sich nur lesen, wenn die Secrets zur Datenbank passen. Ist die Wiederherstellung fehlgeschlagen, sagt der Status warum; die Appliance läuft wie zuvor, und du kannst es erneut versuchen.</p>
+<h3 id="when-the-data-disk-of-this-appliance-is-lost">Wenn der Datenträger dieser Appliance verloren ist<a class="headerlink" href="#when-the-data-disk-of-this-appliance-is-lost" title="Permanent link">&para;</a></h3>
+<p>Ist die Appliance selbst in Ordnung, ihr Datenträger aber <a href="#when-the-data-disk-is-missing">fehlt</a> und kommt nicht zurück, stellst du auf derselben Appliance wieder her, ohne diese Platte. Bei angehaltenen Diensten gibt es keine Datenbank, die sich fragen ließe, deshalb muss es dem Befehl ausdrücklich gesagt werden, mit <code>--onto</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="c1"># auf die Systemplatte; danach ist kein Datenträger eingerichtet</span>
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recover<span class="w"> </span>--from-export<span class="w"> </span>kamerplanter-2026-12-07.kpr<span class="w"> </span>--onto<span class="w"> </span>system
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="c1"># erst auf die Systemplatte, dann auf eine neue, leere Platte umgezogen</span>
+</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>recover<span class="w"> </span>--from-backup<span class="w"> </span>--onto<span class="w"> </span>/dev/disk/by-id/usb-NEW_DISK
+</span></code></pre></div>
+<p>Ohne <code>--onto</code> lehnt der Befehl ab, bevor er nach der Passphrase fragt, und sagt das. Mit <code>--onto</code>:</p>
+<ul>
+<li><strong>Auf die verlorene Platte wird nie geschrieben.</strong> Die Wiederherstellung geht auf die Systemplatte, also braucht die Systemplatte Platz für die Datenbank mit 10 % und 512 MiB Reserve. Während sie eingesetzt wird, vermerkt die Appliance gar keinen Datenträger. Ist sie bestätigt, wird die verlorene Platte zu einem <strong>ehemaligen Datenträger</strong>: Schließt du sie wieder an, bekommt sie das Label <code>kp-data-former</code> und wird nie als Datenträger genommen, zählt also nicht als zweites <code>kp-data</code>. Sonst wird nichts auf ihr geändert. Schlägt die Wiederherstellung stattdessen fehl, vermerkt die Appliance die verlorene Platte wieder als ihren Datenträger und bleibt angehalten, wie zuvor.</li>
+<li><strong>Die Datenbank wird nicht gefragt</strong>, ob sie Konten oder Pflanzen hält: Sie liegt auf der verlorenen Platte. Was darunter auf der Systemplatte liegt (eine alte Kopie aus der Zeit vor einem <a href="#moving-an-appliance-onto-a-data-disk">Umzug</a>), wird behalten, bis die Dienste die Gesundheitsprüfung bestanden haben, und dann gelöscht.</li>
+<li><strong><code>--onto PLATTE</code></strong> nennt eine leere Platte über ihren Pfad unter <code>/dev/disk/by-id/</code> oder <code>/dev/disk/by-uuid/</code>. Sie darf gar nichts halten (lösche sie vorher mit <code>wipefs -a</code>, wenn das, was sie hält, weg darf), muss Platz für die Daten haben und darf weder der Sicherungs-Datenträger noch die verlorene Platte sein. Ist die Wiederherstellung bestätigt, benennt die Appliance diese Platte als Datenträger und <a href="#moving-an-appliance-onto-a-data-disk">zieht</a> die Daten auf sie um, mit eigener Gesundheitsprüfung, wie bei jedem Datenträger, der auf einer Appliance mit Daten auf der Systemplatte benannt wird. Soll sie verschlüsselt werden, gib ihren Schlüssel wie bei jedem Datenträger mit (<a href="#encryption">Verschlüsselung</a>), bevor du beginnst.</li>
+<li><strong>Eine verschlüsselte verlorene Platte</strong> braucht zusätzlich <code>--unencrypted</code>: Ihre Daten landen unverschlüsselt auf der Systemplatte und bleiben mit <code>--onto PLATTE</code> dort, bis die Aufbewahrungsfrist des Umzugs abgelaufen ist. Der gespeicherte Schlüssel der verlorenen Platte wird gelöscht, sobald die Wiederherstellung bestätigt ist; behalte eine eigene Kopie, falls du die Platte noch einmal lesen willst.</li>
+<li><strong>Nichts anderes darf</strong> währenddessen <strong>einen Datenträger benennen</strong>: Ein Credential <code>kamerplanter.data-disk</code> würde die verlorene oder die neue Platte mitten in der Wiederherstellung wieder einrichten, deshalb lehnt der Befehl ab, bis es entfernt ist. <code>disks name</code> und <code>disks recovery export</code> werden abgelehnt, solange eine Wiederherstellung nicht abgeschlossen ist.</li>
+</ul>
+<p><code>disks status</code> zeigt die verlorene Platte (<code>past the lost data disk …</code>) und mit <code>--onto PLATTE</code>, wann diese Platte benannt ist und wie weit der Umzug ist; <code>kamerplanter-update status --json</code> zeigt <code>lostDisk</code> und <code>onto</code> in <code>dataRecovery</code>.</p>
+<h3 id="was-du-aufbewahrst-und-was-ohne-es-verloren-ist">Was du aufbewahrst, und was ohne es verloren ist<a class="headerlink" href="#was-du-aufbewahrst-und-was-ohne-es-verloren-ist" title="Permanent link">&para;</a></h3>
+<p>Bewahre dies außerhalb der Appliance auf, etwa in einem Passwort-Manager:</p>
+<ul>
+<li><strong>Die Wiederherstellungs-Passphrase.</strong> Die Appliance speichert sie nicht, und niemand kann sie zurücksetzen. Vergisst du sie, lässt sich nichts mehr öffnen, was mit ihr verschlossen ist, und die Appliance steht da wie ohne Passphrase.</li>
+<li><strong>Den Schlüssel eines verschlüsselten Sicherungs-Datenträgers</strong>, falls du einen <a href="#encryption">verschlüsselt</a> hast. Die Appliance bewahrt diesen Schlüssel auf der Systemplatte auf; auf neuer Hardware öffnet sich der Sicherungs-Datenträger nur mit deiner eigenen Kopie davon.</li>
+<li><strong>Einen <a href="#exporting-a-recovery-file">Export</a></strong>, getrennt von der Passphrase, und vor allem, wenn kein Sicherungs-Datenträger Wiederherstellungskopien hält. Exportiere nach jedem Update neu, damit er eine aktuelle Datenbank hält.</li>
+</ul>
+<p>Ohne Wiederherstellungs-Passphrase oder ohne einen Sicherungs-Datenträger, der die <a href="#recovery-copies-on-the-backup-disk">Wiederherstellungskopien</a> hält, oder einen außerhalb der Appliance aufbewahrten Export, nimmt ein verlorener Datenträger die Konfiguration, die Secrets und die Aufzeichnungen mit. Dir bleiben nur die Datenbank-Kopien vor Updates, und deren verschlüsselte Felder lassen sich ohne die Secrets nicht lesen.</p>
+<h2 id="ein-alteres-release-auf-einem-neueren-datentrager">Ein älteres Release auf einem neueren Datenträger<a class="headerlink" href="#ein-alteres-release-auf-einem-neueren-datentrager" title="Permanent link">&para;</a></h2>
+<p>Der Datenträger trägt eine Release-Markierung: das höchste Release, dessen Dienste auf ihm die Gesundheitsprüfung bestanden haben. Ein neueres Kamerplanter kann die Daten so migriert haben, dass ein älteres sie nicht lesen kann. Deshalb hält ein älteres Release, und jeder Entwicklungs-Build, die Dienste auf einem Datenträger angehalten, den ein neueres Release markiert hat. Eine Markierung, die sich nicht lesen lässt, lehnt jedes Release ab. Ein Rollback durch die Appliance ist davon nicht betroffen, denn er stellt die Markierung zusammen mit den Daten wieder her. Ein Rollback zu einem Release, das überhaupt keine Datenträger kennt, wird abgelehnt, solange ein Datenträger eingerichtet ist; siehe <a href="../updates/#returning-to-the-previous-release-yourself">Updates und Rollback</a>.</p>
+<p>Die Meldung nennt beide Releases, auf der Konsole, in <code>systemctl status kamerplanter-update-guard.service</code> und in den letzten Ereignissen von <code>kamerplanter-update status</code>. Kehre zum neueren Release zurück oder stelle eine Sicherung von davor wieder her. Um das ältere Release trotzdem auf dem Datenträger zu betreiben, auf das Risiko von Daten hin, die das neuere migriert hat, führe als root aus:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>kamerplanter-update<span class="w"> </span>allow-downgrade<span class="w"> </span>&lt;disk<span class="w"> </span>release&gt;<span class="w"> </span>&lt;running<span class="w"> </span>release&gt;
+</span></code></pre></div>
+<p>zum Beispiel <code>kamerplanter-update allow-downgrade 0.3.0 0.2.0</code>. Ein Entwicklungs-Build zeigt ein laufendes Release wie <code>dev</code>; übernimm beide Werte aus der Meldung. Im Terminal fragt das Kommando nach einer Bestätigung. Es gilt nur für dieses Paar von Releases, wird im Update-Protokoll festgehalten und startet die Dienste.</p>
+<h2 id="encryption">Verschlüsselung<a class="headerlink" href="#encryption" title="Permanent link">&para;</a></h2>
+<p>Ein Datenträger oder Sicherungs-Datenträger lässt sich beim Formatieren mit LUKS2 verschlüsseln. Gib einen Schlüssel für eine leere Platte mit, oder für eine, die mit <code>…_FORCE=1</code> formatiert wird. Eine unverschlüsselt eingerichtete Platte wird nachträglich nie verschlüsselt.</p>
+<p>Der Schlüssel kommt von dir oder deinem Provisioner; die Appliance erzeugt nie einen, und in <code>kamerplanter.env</code>, die auf dem Datenträger liegt, gibt es keine Einstellung dafür. Gib ihn mit als:</p>
+<ul>
+<li>System-Credential <code>kamerplanter.data-disk-key</code> oder <code>kamerplanter.backup-disk-key</code>, oder</li>
+<li>Datei dieses Namens in <code>/var/lib/kamerplanter/disks/keys/</code>, im Besitz von root mit Modus 0600.</li>
+</ul>
+<p>Übergib einen Schlüssel nie auf der Kernel-Kommandozeile (<code>systemd.set_credential=kamerplanter.data-disk-key:…</code>): Jeder Benutzer der Appliance kann die Kommandozeile lesen, und das Journal hält sie bei jedem Start fest. Die Appliance lehnt einen solchen Schlüssel ab, speichert ihn nicht und hält die Dienste angehalten, bis er von der Kommandozeile entfernt ist. Betrachte einen Schlüssel, der so übergeben wurde, als anderen bekannt.</p>
+<p>Ein Schlüssel hat 32 bis 8192 Bytes und wird Byte für Byte übernommen, einschließlich eines abschließenden Zeilenumbruchs.</p>
+<p>Ist die Platte eingerichtet, behält die Appliance den Schlüssel auf der Systemplatte in <code>/var/lib/kamerplanter/disks/keys/</code> (root, 0600, Verzeichnis 0700) und öffnet die Platte damit bei jedem Start. Die Kopien dieses Schlüssels, die sie bekommen hat, löscht sie: die Schlüsseldatei, das unverschlüsselte Credential in <code>/etc/credstore/</code> oder <code>/run/credstore/</code> und das verschlüsselte Credential in <code>/etc/credstore.encrypted/</code> oder <code>/run/credstore.encrypted/</code>, das sie zum Vergleich entschlüsselt. Eine Kopie, die einen anderen Schlüssel hält oder sich nicht entschlüsseln lässt, bleibt liegen, und das Journal sagt das; lösche sie selbst. Ein Credential aus der Firmware, etwa eine SMBIOS-Zeichenkette, kann sie nicht löschen; siehe <a href="#residual-risks">Verbleibende Risiken</a>. Der Schlüssel erscheint nie in einer Meldung, im Journal oder im Update-Protokoll. Ist die Platte nicht mehr eingerichtet, wird der gespeicherte Schlüssel gelöscht.</p>
+<p>Die Appliance verschlüsselt mit <code>aes-xts-plain64</code> und einem 512-Bit-Schlüssel und vermerkt beides. Bei jedem Öffnen prüft sie, dass der Container noch so verschlüsselt; ein Container, der das nicht tut, etwa einer, der mit <code>cipher_null</code> vorbereitet wurde und die Daten unverschlüsselt ablegt, hält die Dienste angehalten wie eine fremde Platte.</p>
+<p>Bewahre eine Kopie des Schlüssels außerhalb der Appliance auf: Ein neues System braucht ihn, um die Platte zu öffnen.</p>
+<p>Die Dienste bleiben angehalten, wenn:</p>
+<ul>
+<li>ein Schlüssel für eine unverschlüsselt eingerichtete Platte mitgegeben wird; entferne den Schlüssel</li>
+<li>eine verschlüsselte Platte keinen Schlüssel hat oder keinen, der sie öffnet</li>
+<li>für eine Platte, die formatiert werden soll, zwei verschiedene Schlüssel mitgegeben werden</li>
+<li>ein Sicherungs-Datenträger ohne Schlüssel benannt wird, während der Datenträger verschlüsselt ist</li>
+</ul>
+<p>Das Entsperren braucht Zeit: etwa 3 Sekunden auf 2 virtuellen CPUs, länger auf kleiner Hardware.</p>
+<div class="admonition warning">
+<p class="admonition-title">Wovor Verschlüsselung schützt</p>
+<p>Ein Schlüssel auf der Systemplatte schützt gegen den Verlust des Datenträgers allein, nicht gegen den Verlust der ganzen Maschine. Mit einem verschlüsselten Datenträger wird ein Sicherungs-Datenträger nur verwendet, wenn er ebenfalls verschlüsselt ist; ein unverschlüsselter wird übergangen, und die Datenbank-Kopie geht an den nächsten Ort.</p>
+</div>
+<h2 id="wohin-die-datenbank-kopie-vor-einem-update-geht">Wohin die Datenbank-Kopie vor einem Update geht<a class="headerlink" href="#wohin-die-datenbank-kopie-vor-einem-update-geht" title="Permanent link">&para;</a></h2>
+<p>Die Kopie geht auf den Sicherungs-Datenträger, sonst auf den Datenträger, sonst auf die Systemplatte. Fehlt ein Ort, ist er zu klein oder nicht verwendbar, nimmt der nächste die Kopie auf, und das Update-Protokoll nennt welchen und warum. Solange eine Wiederherstellungs-Passphrase gesetzt ist, bekommt eine Kopie auf dem Sicherungs-Datenträger eine <a href="#recovery-copies-on-the-backup-disk">Wiederherstellungskopie</a> daneben, und die neueste dort bleibt erhalten, bis eine neuere angelegt wird. Siehe <a href="../updates/#where-the-backup-goes">Updates und Rollback</a>.</p>
+<h2 id="provisioning">Provisionierung<a class="headerlink" href="#provisioning" title="Permanent link">&para;</a></h2>
+<p>Die Platten werden nie über Provisionierungsdaten von cloud-init benannt; für Einstellungen und Secrets aus cloud-init siehe <a href="../../references/provisioning/">Provisionierung</a>.</p>
+<p>Ein Provisioner, etwa ein Terraform-Modul, übergibt diese Werte als systemd-Credentials, zum Beispiel als SMBIOS-Typ-11-Zeichenketten einer VM. Benenne die Platten über einen Pfad unter <code>/dev/disk/by-id/</code> oder <code>/dev/disk/by-uuid/</code>, der im Gast stabil ist:</p>
+<table>
+<thead>
+<tr>
+<th>Credential</th>
+<th>Wert</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kamerplanter.data-disk</code></td>
+<td>Pfad des Datenträgers</td>
+</tr>
+<tr>
+<td><code>kamerplanter.data-disk-force</code></td>
+<td><code>1</code>, um einen Datenträger mit anderen Signaturen einmalig zu formatieren</td>
+</tr>
+<tr>
+<td><code>kamerplanter.data-disk-key</code></td>
+<td>Schlüssel des Datenträgers, 32 bis 8192 Bytes; macht eine leere Platte verschlüsselt</td>
+</tr>
+<tr>
+<td><code>kamerplanter.backup-disk</code></td>
+<td>Pfad des Sicherungs-Datenträgers</td>
+</tr>
+<tr>
+<td><code>kamerplanter.backup-disk-force</code></td>
+<td><code>1</code>, um einen Sicherungs-Datenträger mit anderen Signaturen einmalig zu formatieren</td>
+</tr>
+<tr>
+<td><code>kamerplanter.backup-disk-key</code></td>
+<td>Schlüssel des Sicherungs-Datenträgers</td>
+</tr>
+</tbody>
+</table>
+<p>Unter QEMU erscheint ein Datenträger mit der Seriennummer <code>kpdata</code> als <code>/dev/disk/by-id/virtio-kpdata</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>-drive<span class="w"> </span><span class="k">if</span><span class="o">=</span>none,id<span class="o">=</span>data,file<span class="o">=</span>data.qcow2,format<span class="o">=</span>qcow2<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>-device<span class="w"> </span>virtio-blk-pci,drive<span class="o">=</span>data,serial<span class="o">=</span>kpdata<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>-smbios<span class="w"> </span><span class="nv">type</span><span class="o">=</span><span class="m">11</span>,value<span class="o">=</span>io.systemd.credential:kamerplanter.data-disk<span class="o">=</span>/dev/disk/by-id/virtio-kpdata
+</span></code></pre></div>
+<p>Ein binärer Schlüssel geht base64-kodiert als <code>io.systemd.credential.binary:kamerplanter.data-disk-key=…</code> mit. Übergib einen Schlüssel nur so, als verschlüsseltes Credential oder als Datei; nie auf der Kernel-Kommandozeile.</p>
+<h2 id="retiring-a-disk">Eine Platte außer Dienst stellen<a class="headerlink" href="#retiring-a-disk" title="Permanent link">&para;</a></h2>
+<p>Gelöschte Dateien können auf dem Medium lesbar bleiben, auch die Kopie auf der Systemplatte nach einem Umzug. Lösche eine Platte sicher oder zerstöre sie, bevor sie aus der Hand gegeben wird.</p>
+<ul>
+<li>
+<p><strong>Sicherungs-Datenträger:</strong> Führe als root aus:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>retire<span class="w"> </span>backup
+</span></code></pre></div>
+<p>Das hängt den Sicherungs-Datenträger aus (und schließt ihn, wenn er verschlüsselt ist), während die Dienste weiterlaufen, und löscht dann seine Benennung in <code>/var/lib/kamerplanter/disks/naming.env</code>, seinen Eintrag <code>/var/lib/kamerplanter/disks/backup.env</code>, seinen gespeicherten Schlüssel und die Einträge des Update-Werkzeugs zu den Sicherungen vor einem Update, die auf ihm liegen. Mit jedem dieser Einträge löscht er auch ein Verzeichnis gleichen Namens in <code>/var/lib/kamerplanter/update/backup/</code> auf der Systemplatte, eine ältere Kopie, die dann kein Eintrag mehr nennt: Eine Rückkehr zu dieser Version, auch durch ein älteres Release, würde sonst diese Kopie anstelle der Sicherung auf der Platte wiederherstellen. Die nächste Sicherung vor einem Update geht an den nächsten Ort, der sie aufnehmen darf (<code>kamerplanter-update status</code> zeigt, welcher). Die Platte selbst bleibt, wie sie ist, ihre <a href="#recovery-copies-on-the-backup-disk">Wiederherstellungskopien</a> eingeschlossen, die sich mit deiner Wiederherstellungs-Passphrase öffnen; zieh sie ab oder lösche sie sicher, bevor sie aus der Hand gegeben wird. Sicherungen auf dieser Platte lassen sich nicht mehr wiederherstellen, und <code>kamerplanter-update rollback</code> zu einer Version, deren Sicherung auf ihr lag, wird danach abgelehnt.</p>
+<p>Der Befehl ändert nichts und sagt, warum, wenn:</p>
+<ul>
+<li>die Einstellung <code>BACKUP_DISK</code> in deiner Datei oder ein Credential <code>kamerplanter.backup-disk</code> die Platte noch benennt: in einem Credential-Speicher, aus der Firmware oder vom Hypervisor, oder gesetzt durch <code>LoadCredential=</code> oder <code>SetCredential=</code> (auch ihre Formen <code>…Encrypted=</code>) in einem Drop-in oder einer Unit-Datei von <code>kamerplanter-backup-disk.service</code> oder <code>kamerplanter-data-disk.service</code>. Entferne diese Benennung zuerst (lösche das Drop-in; damit der Befehl es sieht, ist kein <code>daemon-reload</code> nötig), sonst richtet der nächste Start die Platte wieder ein;</li>
+<li>ein Update noch nicht entschieden ist (<code>kamerplanter-update status</code>), da seine Rückkehr die Sicherung von davor wiederherstellen würde, oder eine andere Update-Aktion, die Sicherung vor einem Update oder ihre Gesundheitsprüfung läuft: Versuche es wieder, wenn sie fertig ist;</li>
+<li>die Kopie einer Sicherung der Platte auf der Systemplatte kein eigenes Verzeichnis ist (ein symbolischer Link, eine Datei oder auf einem anderen Dateisystem): Durch sie hindurch löscht der Befehl nie, entferne sie also von Hand;</li>
+<li>die Platte sich nicht aushängen lässt, weil etwas sie verwendet.</li>
+</ul>
+<p>Ist die Platte ausgehängt, lässt sich ihr verschlüsselter Container aber nicht schließen, sagt der Befehl das und bricht ab; bis du ihn erneut ausführst oder neu startest, behandelt das Update-Werkzeug den Sicherungs-Datenträger als fehlend. Bricht er später ab, nachdem er die Benennung gelöscht hat, sagt er das ebenfalls; führe ihn erneut aus, um ihn abzuschließen.</p>
+<p><strong>Schlüsselkopien, die er zurücklässt.</strong> Kopien eines Schlüssels für den Sicherungs-Datenträger, die der Befehl nicht löschen kann oder darf, bleiben, wo sie sind, und er nennt jede mit ihrem Pfad (nie mit ihrem Inhalt): eine Schlüsseldatei <code>/var/lib/kamerplanter/disks/keys/kamerplanter.backup-disk-key</code> oder ein Credential <code>kamerplanter.backup-disk-key</code> in <code>/etc/credstore*/</code>, <code>/run/credstore*/</code> oder <code>/usr/local/lib/credstore*/</code>, die sich vom gespeicherten Schlüssel unterscheiden (es kann der Schlüssel sein, den du für die nächste Platte bereitgelegt hast), und ein Credential in <code>/run/credentials/@system/</code>, das aus der Firmware oder vom Hypervisor kommt und erst verschwindet, wenn die VM es nicht mehr übergibt. Ein leerer Sicherungs-Datenträger, den du als Nächstes benennst, wird mit einem solchen Schlüssel verschlüsselt. Lösche jede, die nicht für die nächste Platte gedacht ist. Kopien, die dem gespeicherten Schlüssel gleichen, wurden schon beim Einrichten der Platte gelöscht.</p>
+</li>
+<li>
+<p><strong>Datenträger:</strong> Bringe die Daten zuerst auf die Systemplatte zurück, dann stelle die Platte außer Dienst:</p>
+<ol>
+<li>Stelle sicher, dass die Systemplatte Platz für die Daten und die Datenbank-Kopien vor Updates auf dem Datenträger hat, plus 10 % und 32 MiB; das Kommando zeigt beide Werte und lehnt ab, wenn es nicht passt.</li>
+<li>Entferne jede Benennung des Datenträgers außer der in <code>/var/lib/kamerplanter/disks/naming.env</code>: ein Credential <code>kamerplanter.data-disk</code> oder ein Drop-in, das eines setzt (das Kommando nennt jede und lehnt ab, bis sie weg ist).</li>
+<li>
+<p>Führe als root aus:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>move<span class="w"> </span>data<span class="w"> </span>system
+</span></code></pre></div>
+<p>Von einem verschlüsselten Datenträger füge <code>--unencrypted</code> hinzu: Die Systemplatte wird von der Appliance nicht verschlüsselt, und die Option sagt, dass du die Daten dort haben willst. Das ist ein <a href="#switching-the-data-disk">Wechsel des Datenträgers</a> auf die Systemplatte, mit seinen Prüfungen, seiner Übersicht und seinen Zuständen.
+    4. Warte, bis <code>/usr/libexec/kamerplanter/disks status</code> den Wechsel als <code>verified</code> zeigt (<code>kamerplanter-update status</code> zeigt ihn ebenfalls). Die alte Platte trägt dann das Label <code>kp-data-former</code>, und kein Datenträger ist eingerichtet.
+    5. Fahre herunter, entferne die Platte und lösche sie sicher oder zerstöre sie, bevor sie aus der Hand gegeben wird. Bis dahin wird sie nie wieder als Datenträger genommen.</p>
+</li>
+</ol>
+<p>Lösche <code>/var/lib/kamerplanter/disks/data.env</code> nicht, solange deine Daten auf der Platte liegen: Ohne diese Datei verwendet die Appliance die Platte nicht mehr und startet mit dem, was die Systemplatte hält.</p>
+</li>
+</ul>
+<h2 id="residual-risks">Verbleibende Risiken<a class="headerlink" href="#residual-risks" title="Permanent link">&para;</a></h2>
+<p>Die Appliance schließt, was sie kann, aber einige Risiken bleiben mit dem Entwurf oder mit der Hardware. Kenne sie, bevor du eine Platte und einen Schlüssel wählst.</p>
+<p><strong>Eine unverschlüsselte Platte lässt sich gegen eine gefälschte tauschen.</strong> Ein unverschlüsselter Datenträger oder Sicherungs-Datenträger wird nur an seinem Label und an der UUID seines Dateisystems erkannt. Beides sind einfache Werte, die jeder auf einen anderen Stick übertragen kann. Wer die Platte tauschen kann, während die Appliance aus ist, kann sie dazu bringen, seine eigene anzunehmen: Ein gefälschter Datenträger bringt dessen Secrets und Datenbank mit, und ein gefälschter Sicherungs-Datenträger erhält mit dem nächsten Update eine vollständige Kopie deiner Datenbank. Beim Prüfen und Einhängen einer solchen Platte liest der Kernel außerdem als root ein Dateisystem, das jemand anderes vorbereitet hat. Nur Verschlüsselung bindet eine Platte an dich, denn ein LUKS2-Container öffnet sich nur mit deinem Schlüssel. <strong>Was zu tun ist:</strong> <a href="#encryption">Verschlüssele</a> jede Platte, die sich abziehen lässt oder das Gelände verlassen kann, und stelle die Maschine so auf, dass andere nicht an ihre Anschlüsse kommen.</p>
+<p><strong>Ein Schlüssel aus der Firmware bleibt lesbar.</strong> Ein Schlüssel, der als SMBIOS-Typ-11-Credential übergeben wird, bleibt für root lesbar, solange die Appliance läuft, in den Firmware-Tabellen unter <code>/sys/firmware/dmi/</code> und in den System-Credentials unter <code>/run/credentials/</code>. Er liegt außerdem im Klartext in der VM-Konfiguration des Hypervisors und in den Dateien des Provisioners, etwa einer Terraform-Konfiguration und ihrem State. Keine dieser Kopien kann die Appliance löschen. <strong>Was zu tun ist:</strong> Beschränke, wer die VM-Konfiguration und den State des Provisioners lesen kann, und entferne das Credential aus der VM, sobald die Platte eingerichtet ist; die Appliance behält ihre eigene Kopie auf der Systemplatte.</p>
+<p><strong>Gelöschte Schlüssel und Kopien können auf Flash-Speicher bleiben.</strong> Die Appliance überschreibt den gespeicherten Schlüssel, die mitgegebenen Kopien davon sowie die Secrets und Aufzeichnungen der Kopie umgezogener Daten auf der Systemplatte, bevor sie sie löscht; den Rest dieser Kopie, die Datenbanken, löscht sie nur. Auf einer SSD, einem USB-Stick oder einem Copy-on-Write-Dateisystem können die alten Blöcke trotzdem lesbar bleiben, weil das Medium an anderer Stelle schreibt und die alten Blöcke erst später freigibt. <strong>Was zu tun ist:</strong> Folge <a href="#retiring-a-disk">Eine Platte außer Dienst stellen</a>; lösche ein Medium sicher oder zerstöre es, bevor es aus der Hand gegeben wird, die Systemplatte eingeschlossen.</p>
+<p><strong>Eine alte Kopie der verschlüsselten Platte wird angenommen.</strong> LUKS2, wie die Appliance es einrichtet, verschlüsselt, erkennt aber nicht, wenn der Inhalt als Ganzes ersetzt wird. Wer mit Zugang zur Hardware die verschlüsselte Platte früher kopiert hat, kann diese Kopie zurückschreiben. Sie öffnet sich mit dem gespeicherten Schlüssel, unter derselben UUID, und die Appliance verwendet die ältere Datenbank, die älteren Secrets und die ältere Release-Markierung darauf. <strong>Was zu tun ist:</strong> Halte die Maschine und ihre Platten unter Verschluss, und prüfe die Daten, nachdem die Appliance aus deinen Händen war.</p>
+<p><strong>Eine Platte wird an einer Datei auf ihr erkannt.</strong> Ob eine Platte das Ziel des letzten, nie abgeschlossenen Umzugs dieser Appliance ist, liest die Appliance aus der <code>move-id</code> darauf. Eine Platte, die ein solches Ziel war und danach anderswo verwendet wurde, ohne formatiert zu werden, behält diese Datei und wird geleert, wenn du sie hier erneut benennst. Auf einer unverschlüsselten Platte kann jeder, der beide IDs kennt, die Datei schreiben. Geht <code>/var/lib/kamerplanter/disks/appliance-id</code> verloren, gilt jedes frühere Ziel als das einer anderen Appliance, und nur das Erzwingen leert es. <strong>Was zu tun ist:</strong> Prüfe, was eine Platte hält, bevor du sie nach einem gescheiterten Umzug erneut benennst; formatiere eine Platte, bevor du sie anderswo verwendest.</p>
+<p><strong>Wer die Systemplatte hat, kann eine Wiederherstellungskopie fälschen.</strong> Eine Wiederherstellungskopie ist an einen öffentlichen Schlüssel verschlüsselt, und die Appliance hält diesen Schlüssel mit dem verschlossenen privaten Schlüssel auf der Systemplatte; age weist nicht nach, wer eine Datei geschrieben hat. Wer die Systemplatte lesen kann, kann eine Datei schreiben, die sich mit deiner Passphrase öffnet und seine eigene Konfiguration und seine Secrets hält. <strong>Was zu tun ist:</strong> Stelle nur aus Kopien auf einem Sicherungs-Datenträger und aus Exporten wieder her, die du sicher verwahrt hast, und sieh dir an, was eine Kopie hält, bevor du sie verwendest. <code>disks recovery verify</code> zeigt, dass eine Datei vollständig ist und sich mit deiner Passphrase öffnet, nicht, wer sie geschrieben hat.</p>
+<p><strong>Ein Export hält alles.</strong> Ein Export hält die Secrets und eine ganze Datenbank, verschlossen nur mit der Passphrase. <strong>Was zu tun ist:</strong> Bewahre ihn getrennt von der Passphrase auf, wo nur du ihn erreichst, und lösche einen Export, den du nicht mehr brauchst.</p>
+<p><strong>Sicherungs-Datenträger und Passphrase zusammen öffnen die Secrets.</strong> Wer den Sicherungs-Datenträger hat und deine Passphrase erfährt oder errät, kann die Konfiguration und die Secrets in seinen Kopien lesen. Der Verschluss macht das Durchprobieren von Passphrasen langsam, aber eine kurze oder verbreitete Passphrase lässt sich trotzdem erraten. <strong>Was zu tun ist:</strong> Nimm eine lange Passphrase aus mehreren Wörtern, die du nirgends sonst verwendest, und <a href="#encryption">verschlüssele</a> einen Sicherungs-Datenträger, der das Gelände verlassen kann.</p>
+<p><strong>Eine vergessene Passphrase lässt sich nicht wiederherstellen.</strong> Nichts auf der Appliance oder dem Sicherungs-Datenträger öffnet eine Kopie ohne sie. <strong>Was zu tun ist:</strong> Bewahre sie außerhalb der Appliance auf, etwa in einem Passwort-Manager. Ist sie verloren, <a href="#changing-the-passphrase">ändere sie ohne die aktuelle</a>: Die alten Kopien werden gelöscht und neue unter einem neuen Schlüssel geschrieben.</p>
+<p><strong>Der Schlüssel liegt auf der Systemplatte.</strong> Die Appliance hält den Schlüssel einer verschlüsselten Platte im Klartext auf der Systemplatte und bindet ihn nicht an das TPM; wer die ganze Maschine hat, oder die Systemplatte und den Datenträger, kann den Datenträger öffnen. Siehe <a href="#encryption">Wovor Verschlüsselung schützt</a>. <strong>Was zu tun ist:</strong> Betrachte die Systemplatte als Trägerin des Schlüssels; bewahre deine eigene Kopie des Schlüssels außerhalb der Appliance auf, und schütze die Maschine als Ganzes.</p>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Zurück zum Seitenanfang
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 nolte
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/nolte/kamerplanter-appliance" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tracking", "navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "search.suggest", "search.highlight", "toc.follow", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "In Zwischenablage kopiert", "clipboard.copy": "In Zwischenablage kopieren", "search.result.more.one": "1 weiteres Suchergebnis auf dieser Seite", "search.result.more.other": "# weitere Suchergebnisse auf dieser Seite", "search.result.none": "Keine Suchergebnisse", "search.result.one": "1 Suchergebnis", "search.result.other": "# Suchergebnisse", "search.result.placeholder": "Suchbegriff eingeben", "search.result.term.missing": "Es fehlt", "select.version": "Version ausw\u00e4hlen"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

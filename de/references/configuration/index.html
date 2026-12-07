@@ -1,0 +1,1200 @@
+
+<!doctype html>
+<html lang="de" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A bootable, self-updating appliance for Kamerplanter.">
+      
+      
+        <meta name="author" content="nolte">
+      
+      
+        <link rel="canonical" href="https://nolte.github.io/kamerplanter-appliance/de/references/configuration/">
+      
+      
+        <link rel="prev" href="../">
+      
+      
+        <link rel="next" href="../provisioning/">
+      
+      
+        
+          <link rel="alternate" href="../../../references/configuration/" hreflang="en">
+        
+          <link rel="alternate" href="./" hreflang="de">
+        
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Konfiguration - kamerplanter-appliance</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#konfiguration" class="md-skip">
+          Zum Inhalt
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Kopfzeile">
+    <a href="../../" title="kamerplanter-appliance" class="md-header__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            kamerplanter-appliance
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Konfiguration
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Sprache wechseln">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="../../../references/configuration/" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="de" class="md-select__link">
+              Deutsch
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Suche" placeholder="Suche" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Suche">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Zurücksetzen" aria-label="Zurücksetzen" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Suche wird initialisiert
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/nolte/kamerplanter-appliance" title="Zum Repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Hauptnavigation" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Startseite
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../getting-started/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Erste Schritte
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Referenzen
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../" title="kamerplanter-appliance" class="md-nav__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    kamerplanter-appliance
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/nolte/kamerplanter-appliance" title="Zum Repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Startseite
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../getting-started/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Erste Schritte
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Erste Schritte
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/updates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updates und Rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/data-disk/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datenträger und Sicherungs-Datenträger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Referenzen
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Referenzen
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Konfiguration
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Konfiguration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Inhaltsverzeichnis">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Inhaltsverzeichnis
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#die-appliance-uber-ihre-adresse-erreichen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Die Appliance über ihre Adresse erreichen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#erzeugte-secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Erzeugte Secrets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#updates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Updates
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#datentrager-und-sicherungs-datentrager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Datenträger und Sicherungs-Datenträger
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prufungen-vor-dem-start-der-dienste" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prüfungen vor dem Start der Dienste
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#werte-die-sich-nicht-andern-durfen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Werte, die sich nicht ändern dürfen
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../provisioning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provisionierung
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verify/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Einen Download prüfen
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../repositories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Zugehörige Repositorys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Inhaltsverzeichnis">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Inhaltsverzeichnis
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#die-appliance-uber-ihre-adresse-erreichen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Die Appliance über ihre Adresse erreichen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#erzeugte-secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Erzeugte Secrets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#updates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Updates
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#datentrager-und-sicherungs-datentrager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Datenträger und Sicherungs-Datenträger
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prufungen-vor-dem-start-der-dienste" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prüfungen vor dem Start der Dienste
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#werte-die-sich-nicht-andern-durfen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Werte, die sich nicht ändern dürfen
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/nolte/kamerplanter-appliance/edit/develop/docs/de/references/configuration.md" title="Seite editieren" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="konfiguration">Konfiguration<a class="headerlink" href="#konfiguration" title="Permanent link">&para;</a></h1>
+<p>Die Kamerplanter-Einstellungen stammen aus vier Schichten. Ein Wert in einer späteren Schicht gewinnt gegenüber demselben Schlüssel in einer früheren.</p>
+<table>
+<thead>
+<tr>
+<th>Schicht</th>
+<th>Datei</th>
+<th>Wer schreibt sie</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standardwerte</td>
+<td><code>/usr/share/kamerplanter/kamerplanter.env</code></td>
+<td>Das Image; jedes Update ersetzt sie</td>
+</tr>
+<tr>
+<td><a href="../provisioning/">Provisionierung</a></td>
+<td><code>/var/lib/kamerplanter/provisioning/provisioning.env</code>, danach <code>/var/lib/kamerplanter/provisioning/settings.env</code></td>
+<td>cloud-init, aus den Provisionierungsdaten; ohne sie leer</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td><code>/etc/kamerplanter/secrets.env</code></td>
+<td>Die Appliance, einmal je Schlüssel: erzeugt oder provisioniert</td>
+</tr>
+<tr>
+<td>Deine eigenen Werte</td>
+<td><code>/etc/kamerplanter/kamerplanter.env</code></td>
+<td>Du; bleibt über Updates und Rollbacks erhalten</td>
+</tr>
+</tbody>
+</table>
+<p>Mit einem <a href="../../getting-started/data-disk/">Datenträger</a> liegen <code>/etc/kamerplanter/</code> und <code>/var/lib/kamerplanter/pinned/</code> auf diesem; die Pfade bleiben dieselben. Die Provisionierungsschicht bleibt auf der Systemplatte.</p>
+<p>Jede Zeile ist <code>KEY=VALUE</code> und wird wörtlich übernommen: Anführungszeichen werden nicht entfernt, führende Leerzeichen und Zeilen mit <code>#</code> am Anfang werden übersprungen. Bei jedem Boot führt die Appliance die Schichten zusammen, prüft sie und schreibt das Ergebnis nach <code>/run/kamerplanter/</code>; die Dienste lesen nur dieses Ergebnis. Eine Änderung übernimmst du mit:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>systemctl<span class="w"> </span>restart<span class="w"> </span>kamerplanter.target
+</span></code></pre></div>
+<h2 id="die-appliance-uber-ihre-adresse-erreichen">Die Appliance über ihre Adresse erreichen<a class="headerlink" href="#die-appliance-uber-ihre-adresse-erreichen" title="Permanent link">&para;</a></h2>
+<p><code>CORS_ORIGINS</code> nennt die Herkünfte, von denen aus die Web-UI die API aufrufen darf, <code>FRONTEND_URL</code> die Adresse der Web-UI in Links, etwa in E-Mails. Setzt keine Schicht sie, leitet die Appliance sie bei jedem Boot und bei jedem <code>systemctl restart kamerplanter.target</code> aus ihrem statischen Hostnamen (<code>/etc/hostname</code>, wie die Provisionierung oder du ihn gesetzt hast) und ihren Adressen in diesem Moment ab, sobald das Netzwerk steht:</p>
+<table>
+<thead>
+<tr>
+<th>Einstellung</th>
+<th>Abgeleiteter Wert</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FRONTEND_URL</code></td>
+<td><code>http://&lt;Hostname&gt;:8080</code>, wenn der Hostname einen Punkt enthält, etwa <code>kamerplanter.example.org</code>, und nicht auf <code>.localdomain</code>, <code>.novalocal</code> oder <code>.localhost</code> endet, die Clients nicht auflösen, und auch nicht auf <code>.local</code>, ohne dass die Appliance ihn ankündigt (siehe unten; ein solcher <code>.local</code>-Name zählt als keiner); sonst <code>http://&lt;erste IPv4-Adresse&gt;:8080</code>; ohne IPv4-Adresse <code>http://&lt;Hostname&gt;:8080</code>; ohne beides <code>http://localhost:8080</code></td>
+</tr>
+<tr>
+<td><code>CORS_ORIGINS</code></td>
+<td>die Herkunft des geltenden <code>FRONTEND_URL</code>, auch eines selbst gesetzten, <code>http://&lt;Hostname&gt;:8080</code> (für einen Hostnamen auf <code>.local</code> nur, wenn die Appliance ihn ankündigt, für einen ohne Punkt oder auf <code>.localdomain</code>, <code>.novalocal</code> oder <code>.localhost</code> mit einer Warnung, siehe unten), <code>http://&lt;Hostname&gt;.local:8080</code> für einen Hostnamen ohne Punkt, wenn ein mDNS-Responder auf der Appliance diesen Namen ankündigt (siehe unten), <code>http://&lt;Adresse&gt;:8080</code> für jede globale IPv4- und IPv6-Adresse und <code>http://localhost:8080</code></td>
+</tr>
+</tbody>
+</table>
+<p>Ein Hostname <code>localhost</code> oder <code>localhost.localdomain</code> oder einer, der kein gültiger DNS-Name ist, etwa einer mit Leerraum darin, zählt als keiner; Leerraum um ihn herum zählt nicht. Den flüchtigen Hostnamen, den NetworkManager ohne statischen Hostnamen per DHCP bezieht, nutzt die Appliance nie; so kann ein DHCP-Server die Adresse in den Links nicht bestimmen. Außen vor bleiben die Adressen der Container-Netzwerke sowie temporäre, veraltete oder vorläufige IPv6-Adressen und solche, deren Duplikatprüfung fehlgeschlagen ist. <code>journalctl -b -u kamerplanter-config</code> nennt die abgeleiteten Werte und warnt, wenn <code>CORS_ORIGINS</code> abgeleitet wird und ein selbst gesetzter <code>FRONTEND_URL</code> keine Herkunft ergibt: einer, der nicht die Form <code>http[s]://Host[:Port][/...]</code> mit einem gültigen DNS-Namen, einer IPv4-Adresse oder einer IPv6-Adresse in eckigen Klammern und einem Port bis 65535 hat. Eine IP-Adresse kommt in der Form hinzu, die ein Browser sendet: eine IPv6-Adresse so gekürzt, wie ein Browser sie kürzt, etwa <code>[2001:db8::1]</code>, eine IPv4-Adresse als vier Dezimalzahlen, auch wenn sie hexadezimal, oktal oder mit weniger Teilen geschrieben ist; eine, die ein Browser ablehnt, etwa <code>999.1.1.1</code>, ergibt keine Herkunft. Ein solcher <code>FRONTEND_URL</code> wird trotzdem so weitergegeben, wie du ihn gesetzt hast, und die Dienste starten. Ein abgeleiteter Wert folgt dem Gerät: Ein neuer Hostname oder eine neue Adresse gilt ab dem nächsten Boot oder <code>systemctl restart kamerplanter.target</code>. Eine Adresse, die erst nach dem Netzwerkstart dazukommt, etwa eine IPv6-Adresse, deren Prüfung noch läuft, oder eine neue DHCP-Lease, ist bis dahin keine Herkunft; erreichst du die Web-UI über eine solche Adresse, setze <code>CORS_ORIGINS</code> selbst.</p>
+<p><code>http://&lt;Hostname&gt;.local:8080</code> leitet die Appliance nur ab, wenn ein mDNS-Responder auf ihr selbst, Avahi, in diesem Moment genau diesen Namen ankündigt. Das Image kommt ohne Avahi, daher wird diese Herkunft standardmäßig nicht abgeleitet: Jedes andere Gerät im Netzwerk könnte den Namen für sich beanspruchen, und eine Seite, die es ausliefert, darf die API nicht aufrufen. Mit Avahi sieht die Prüfung nur diesen Moment: Verliert die Appliance den Namen später an ein anderes Gerät, bleibt die Herkunft bis zum nächsten Boot oder <code>systemctl restart kamerplanter.target</code> bestehen, und mDNS selbst belegt nicht, wer für einen Namen antwortet; setze <code>CORS_ORIGINS</code> in einem Netzwerk, dem du nicht traust, selbst. Das mDNS von systemd-resolved zählt nicht, denn es zeigt nicht, welchen Namen es ankündigt. Fehlt die Herkunft deshalb, steht in <code>journalctl -b -u kamerplanter-config</code> eine Warnung, und die Dienste starten wie bisher. Öffnen die Browser einer Installation die Web-UI unter <code>http://&lt;Hostname&gt;.local:8080</code> und hat sie sich auf den abgeleiteten Wert verlassen, setze nach dem Update <code>CORS_ORIGINS</code> selbst und nenne darin auch jede andere Herkunft, die du nutzt, denn ein gesetzter Wert ersetzt die ganze abgeleitete Liste:</p>
+<div class="language-ini highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="na">CORS_ORIGINS</span><span class="o">=</span><span class="s">["http://kamerplanter.local:8080"]</span>
+</span></code></pre></div>
+<p>Ein statischer Hostname, der selbst auf <code>.local</code> endet, etwa <code>kamerplanter.local</code>, unterliegt derselben Prüfung: Er wird nur zum <code>FRONTEND_URL</code> und zur Herkunft, wenn Avahi auf der Appliance genau diesen Namen ankündigt. Sonst zählt er als keiner: <code>FRONTEND_URL</code> ist <code>http://&lt;erste IPv4-Adresse&gt;:8080</code> oder ohne sie <code>http://localhost:8080</code>, der Name ergibt keine Herkunft, in <code>journalctl -b -u kamerplanter-config</code> steht eine Warnung, und die Dienste starten. Hat eine Installation einen solchen Hostnamen, aber kein Avahi, und öffnen ihre Browser die Web-UI unter <code>http://kamerplanter.local:8080</code>, setze nach dem Update <code>FRONTEND_URL</code> und <code>CORS_ORIGINS</code> selbst:</p>
+<div class="language-ini highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="na">FRONTEND_URL</span><span class="o">=</span><span class="s">http://kamerplanter.local:8080</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="na">CORS_ORIGINS</span><span class="o">=</span><span class="s">["http://kamerplanter.local:8080"]</span>
+</span></code></pre></div>
+<p>Die Herkunft <code>http://&lt;Hostname&gt;:8080</code> eines Hostnamens ohne Punkt, etwa <code>kamerplanter</code>, ist eine bekannte Grenze. Für einen solchen Namen antwortet nicht die Appliance, sondern das Netzwerk des Browsers: das DNS eines Routers, oft mit den Hostnamen seiner DHCP-Clients gefüllt, LLMNR oder NetBIOS. Ein anderes Gerät, für das der Name beantwortet wird, kann eine Seite unter einer Herkunft ausliefern, die die API erlaubt. Die Herkunft bleibt, damit Browser, die die Web-UI unter diesem Namen öffnen, weiter funktionieren, und <code>journalctl -b -u kamerplanter-config</code> warnt davor, sobald <code>CORS_ORIGINS</code> abgeleitet wird. Dasselbe gilt für einen Hostnamen auf <code>.localdomain</code>, <code>.novalocal</code> oder <code>.localhost</code>, etwa <code>kamerplanter.localdomain</code>: Browser lösen ihn über ihr eigenes Netzwerk auf, einen auf <code>.localhost</code> zu ihrem eigenen Gerät, nie über die Appliance; seine Herkunft bleibt also, und das Journal warnt ebenso davor. Um sie auszulassen, setze <code>CORS_ORIGINS</code> selbst, etwa auf die Adressen, die du nutzt:</p>
+<div class="language-ini highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="na">CORS_ORIGINS</span><span class="o">=</span><span class="s">["http://192.168.1.20:8080","http://localhost:8080"]</span>
+</span></code></pre></div>
+<p>Ohne Netzwerkverbindung starten die Konfigurationsprüfung und mit ihr die Dienste erst, wenn das Warten auf das Netzwerk endet, standardmäßig nach bis zu etwa einer Minute, der Grenze von <code>NetworkManager-wait-online.service</code>. Dieses Warten ist vorbei, bevor die Frist eines Updates beginnt, gesund zu werden; es nimmt <code>UPDATE_HEALTH_TIMEOUT</code> also nichts weg.</p>
+<p>Um einen Wert festzulegen, etwa einen Namen hinter einem Reverse Proxy, trage ihn in deine Datei ein; einen Wert, den irgendeine Schicht setzt, auch einen leeren, übernimmt die Appliance unverändert und leitet für diesen Schlüssel nichts ab:</p>
+<div class="language-ini highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="na">CORS_ORIGINS</span><span class="o">=</span><span class="s">["https://kamerplanter.example.org"]</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="na">FRONTEND_URL</span><span class="o">=</span><span class="s">https://kamerplanter.example.org</span>
+</span></code></pre></div>
+<h2 id="erzeugte-secrets">Erzeugte Secrets<a class="headerlink" href="#erzeugte-secrets" title="Permanent link">&para;</a></h2>
+<p>Bei jedem Boot erzeugt die Appliance jedes verlangte Secret, das noch fehlt: <code>ARANGODB_PASSWORD</code>, <code>JWT_SECRET_KEY</code>, <code>FERNET_KEY</code>, <code>ERASURE_TOMBSTONE_SALT</code> und <code>LOG_PSEUDONYM_SALT</code>. Ein Secret, das ein späteres Release neu verlangt, entsteht beim ersten Boot dieses Releases. Ausgenommen sind die drei Werte unter <a href="#werte-die-sich-nicht-andern-durfen">Werte, die sich nicht ändern dürfen</a>: Ist ein Dienst einmal mit einem davon gestartet, wird er nicht neu erzeugt, sondern muss aus einem Backup kommen. Ein neuer <code>JWT_SECRET_KEY</code> beendet nur alle Sitzungen, ein neuer <code>LOG_PSEUDONYM_SALT</code> trennt nur die Zuordnung zu älteren Logzeilen.</p>
+<p>Willst du stattdessen einen eigenen Wert, trage ihn in <code>/etc/kamerplanter/kamerplanter.env</code> ein, am besten vor dem ersten Start. Um ihn schon vor dem ersten Boot mitzugeben, nutze die Provisionierungsdaten (<code>kamerplanter:</code> → <code>secrets:</code>) oder das System-Credential <code>kamerplanter.secret.&lt;KEY&gt;</code>; siehe <a href="../provisioning/#secrets">Provisionierung</a>.</p>
+<h2 id="updates">Updates<a class="headerlink" href="#updates" title="Permanent link">&para;</a></h2>
+<p><code>UPDATE_WINDOW</code>, <code>UPDATE_HEALTH_TIMEOUT</code> und <code>UPDATE_BACKUP_KEEP_DAYS</code> legen fest, wann Updates aktiviert und wie sie geprüft werden; siehe <a href="../../getting-started/updates/#einstellungen">Updates und Rollback</a>. Die Konfigurationsprüfung lehnt ein Fenster ab, das nicht <code>HH:MM</code> ist, und eine Frist oder Aufbewahrungsdauer, die keine ganze Zahl ist, eine Frist über 9999 Minuten oder eine Aufbewahrungsdauer mit mehr als sechs Stellen.</p>
+<h2 id="datentrager-und-sicherungs-datentrager">Datenträger und Sicherungs-Datenträger<a class="headerlink" href="#datentrager-und-sicherungs-datentrager" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Einstellung</th>
+<th>Standard</th>
+<th>Bedeutung</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DATA_DISK</code></td>
+<td>leer</td>
+<td>Der Datenträger, als Pfad unter <code>/dev/disk/by-id/</code> oder <code>/dev/disk/by-uuid/</code>; leer: keiner</td>
+</tr>
+<tr>
+<td><code>DATA_DISK_FORCE</code></td>
+<td><code>0</code></td>
+<td><code>1</code> formatiert einen benannten Datenträger, der ein anderes Dateisystem oder eine Partitionstabelle trägt, einmal je Gerät</td>
+</tr>
+<tr>
+<td><code>BACKUP_DISK</code></td>
+<td>leer</td>
+<td>Der Sicherungs-Datenträger, ebenso benannt</td>
+</tr>
+<tr>
+<td><code>BACKUP_DISK_FORCE</code></td>
+<td><code>0</code></td>
+<td><code>1</code> formatiert einen benannten Sicherungs-Datenträger, der ein anderes Dateisystem oder eine Partitionstabelle trägt, einmal je Gerät</td>
+</tr>
+</tbody>
+</table>
+<p>Diese vier Einstellungen gelten in deiner eigenen Datei nur, solange kein Datenträger eingerichtet ist. Ist einer eingerichtet, liegt diese Datei auf dem Datenträger; die Appliance ignoriert sie dann dort und sagt das in <code>systemctl status kamerplanter-data-disk</code>. In der <a href="../provisioning/#lifecycle-of-the-settings">Provisionierungsschicht</a> werden sie immer ignoriert. Setze sie stattdessen als root auf der Systemplatte:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>/usr/libexec/kamerplanter/disks<span class="w"> </span>name<span class="w"> </span>backup<span class="w"> </span>/dev/disk/by-id/ata-Example_SSD_ABC123
+</span></code></pre></div>
+<p>Das Kommando schreibt <code>/var/lib/kamerplanter/disks/naming.env</code>; hänge <code>force</code> an den Pfad an, um die Platte einmalig zu formatieren, obwohl sie andere Signaturen trägt, oder gib <code>none</code> statt eines Pfads an, um die Benennung zu entfernen.</p>
+<p>Ein Provisioner übergibt dasselbe als System-Credentials <code>kamerplanter.data-disk</code>, <code>kamerplanter.data-disk-force</code>, <code>kamerplanter.backup-disk</code> und <code>kamerplanter.backup-disk-force</code>. Der Schlüssel einer verschlüsselten Platte ist hier nie eine Einstellung, da diese Datei auf dem Datenträger liegt: Er kommt als Credential <code>kamerplanter.data-disk-key</code> oder <code>kamerplanter.backup-disk-key</code> oder als Datei dieses Namens in <code>/var/lib/kamerplanter/disks/keys/</code>. Die Konfigurationsprüfung lehnt eine Platte ab, die über eine andere Art von Pfad benannt ist. Siehe <a href="../../getting-started/data-disk/">Datenträger und Sicherungs-Datenträger</a>.</p>
+<h2 id="prufungen-vor-dem-start-der-dienste">Prüfungen vor dem Start der Dienste<a class="headerlink" href="#prufungen-vor-dem-start-der-dienste" title="Permanent link">&para;</a></h2>
+<p>Die Dienste bleiben gestoppt, mit einer Meldung in <code>systemctl status kamerplanter-config</code>, wenn:</p>
+<ul>
+<li><code>FERNET_KEY</code> kein gültiger Fernet-Schlüssel ist (44 Zeichen, URL-sicheres Base64)</li>
+<li><code>ERASURE_TOMBSTONE_SALT</code>, <code>LOG_PSEUDONYM_SALT</code> oder ein gesetztes <code>TENANT_EXPORT_SIGNING_SECRET</code> kürzer als 32 Zeichen ist</li>
+<li><code>JWT_SECRET_KEY</code> oder das Datenbankpasswort leer oder ein bekannter Standardwert ist</li>
+<li>ein <a href="../provisioning/">provisionierter</a> <code>JWT_SECRET_KEY</code> kürzer als 32 Zeichen oder ein provisioniertes Datenbankpasswort kürzer als 16 Zeichen ist, bevor die Dienste zum ersten Mal gestartet sind; steht ein so kurzer Wert in deiner Datei oder in <code>secrets.env</code> oder wird er einer schon gestarteten Installation provisioniert, gibt es nur eine Warnung, die den Schlüssel nennt, damit eine bestehende Installation weiter startet; ersetze ihn durch einen längeren (das Datenbankpasswort änderst du zuerst in der Datenbank und entfernst dann seinen Pin, wie die Warnung sagt)</li>
+<li><code>ARANGODB_USERNAME</code> einen anderen Wert als <code>root</code> hat: Das Datenbank-Image legt nur seinen Root-Nutzer an, und <code>ARANGO_ROOT_PASSWORD</code> wird immer aus <code>ARANGODB_PASSWORD</code> übernommen</li>
+<li>eine Zeile in einer der Dateien nicht <code>KEY=VALUE</code> ist</li>
+<li>sich einer der Werte unten geändert hat oder fehlt, nachdem ein Dienst damit gestartet ist</li>
+</ul>
+<h2 id="werte-die-sich-nicht-andern-durfen">Werte, die sich nicht ändern dürfen<a class="headerlink" href="#werte-die-sich-nicht-andern-durfen" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Wert</th>
+<th>Warum</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ERASURE_TOMBSTONE_SALT</code></td>
+<td>Schlüsselt die Nachweise gelöschter Konten; darf sich nie ändern</td>
+</tr>
+<tr>
+<td><code>FERNET_KEY</code></td>
+<td>Gespeicherte Zugangsdaten sind damit verschlüsselt und würden unlesbar</td>
+</tr>
+<tr>
+<td><code>ARANGODB_PASSWORD</code></td>
+<td>Die Datenbank behält das Passwort, mit dem sie angelegt wurde</td>
+</tr>
+</tbody>
+</table>
+<p>Unmittelbar bevor ein Dienst zum ersten Mal mit einem davon startet, wird eine mit scrypt daraus abgeleitete Aufzeichnung unter <code>/var/lib/kamerplanter/pinned/</code> festgehalten, in <code>ARANGODB_PASSWORD.kdf</code> usw.: das Datenbankpasswort vor dem Start von ArangoDB, die anderen beiden vor dem Start der API. Die Ableitung wird mit einem Schlüssel gesalzen, der einmal je Gerät erzeugt wird und neben den Aufzeichnungen liegt, in <code>/var/lib/kamerplanter/pinned/.key</code>; lösche ihn nie und kopiere ihn mit, wenn du das Verzeichnis kopierst (ein Glob <code>pinned/*</code> übergeht ihn), denn ohne ihn lässt sich keine Aufzeichnung prüfen und die Dienste bleiben gestoppt. Da der Schlüssel mit den Aufzeichnungen umzieht, funktioniert ein <a href="../../getting-started/data-disk/">Datenträger</a>, der auf einem anderen Gerät übernommen wird, weiter. Fehlt ein solcher Wert danach in <code>secrets.env</code>, wird er nicht neu erzeugt; stelle ihn aus deinem Backup wieder her. Um einen bewusst zu ändern, erledige zuerst, was sein Grund verlangt, beim Datenbankpasswort: in der Datenbank ändern, dann <code>ARANGODB_PASSWORD</code> in deiner Datei setzen, dann <code>/var/lib/kamerplanter/pinned/ARANGODB_PASSWORD.kdf</code> löschen und neu starten. Die Meldung zu einem geänderten Wert nennt die Dateien, die zu löschen sind. Eine Aufzeichnung, die die Prüfung entscheidet und ein symbolischer Link ins Leere ist, gilt als eine, die nicht übereinstimmt: Die Dienste bleiben gestoppt, und die Meldung nennt sie.</p>
+<p>Jede Aufzeichnung enthält die Kosten, mit denen sie abgeleitet wurde (scrypt mit N = 2^15, r = 8, p = 1: 32 MiB Speicher und einige Zehntelsekunden auf einem kleinen Gerät), und wird mit diesen Kosten geprüft, sodass ein späteres Release sie erhöhen kann. Die Prüfung bei jedem Start leitet eine Aufzeichnung je Wert ab, auf einem kleinen Gerät insgesamt etwa eine Sekunde. Wer die Aufzeichnungen ohne den Schlüssel liest, erfährt aus ihnen nichts. Wer das ganze Verzeichnis lesen kann, etwa auf einem abgezogenen, unverschlüsselten Datenträger, hat auch den Schlüssel und zahlt diese Kosten für jeden Wert, den er gegen eine Aufzeichnung probiert; lange erzeugte Werte bleiben außer Reichweite, ein kurzes, selbst gewähltes Passwort lässt sich aber weiterhin durch Probieren finden. Verwende lange Werte und einen <a href="../../getting-started/data-disk/#encryption">verschlüsselten Datenträger</a>, wo der Datenträger das Gerät verlassen kann.</p>
+<p>Frühere Releases haben andere Aufzeichnungen festgehalten: einen Hash ohne Schlüssel (SHA-256) in <code>/var/lib/kamerplanter/pinned/ARANGODB_PASSWORD</code> usw. und danach einen mit einem Schlüssel gebildeten Hash (HMAC-SHA256) in <code>ARANGODB_PASSWORD.hmac</code>. Auf einer aktualisierten Appliance wird eine solche Aufzeichnung wie bisher geprüft und die scrypt-Aufzeichnung daneben geschrieben, ohne die Dienste zu stoppen. Die älteren Aufzeichnungen werden beim ersten Start gelöscht, nachdem das Update seine Gesundheitsprüfung bestanden hat, damit das Release, zu dem ein automatischer Rollback zurückkehrt, sie noch vorfindet; ein abgebrochener Lauf hinterlässt Aufzeichnungen, die der nächste Start prüft und fertig überführt. Liegt eine ältere Aufzeichnung vor, entscheidet die älteste: Ein Wert, der nach einem Rollback auf einem früheren Release geändert wurde (wie dessen Dokumentation es beschreibt), wird beim Zurückkehren angenommen und die neueren Aufzeichnungen werden neu geschrieben. Lässt sich die scrypt-Aufzeichnung bei dieser Überführung nicht ableiten, warnt der Start und behält die ältere Aufzeichnung; sobald die scrypt-Aufzeichnung entscheidet, hält ein Wert, der sich nicht prüfen lässt, die Dienste mit einer Meldung gestoppt, die das sagt.</p>
+<p>Sind die älteren Aufzeichnungen gelöscht, verhindert ein früheres Release nicht mehr, dass ein fehlender Wert neu erzeugt wird, da es nur die Aufzeichnungen prüft, die es kennt. Deshalb lehnt <code>kamerplanter-update rollback</code> die Rückkehr zu einem solchen Release ab, solange ein Wert keine Aufzeichnung hat, die es liest (eine ohne Schlüssel bei einem Release von vor den Aufzeichnungen mit Schlüssel, eine ohne Schlüssel oder eine HMAC-Aufzeichnung bei einem Release von vor den scrypt-Aufzeichnungen), und <code>kamerplanter-update status</code> warnt davor in der Zeile <code>Warning:</code> (<code>rollbackRisk</code> mit <code>--json</code>). Dasselbe gilt, wenn sich das vorherige Release nicht prüfen lässt oder die Aufzeichnungen nicht, etwa bei einem Datenträger, der nicht eingehängt ist. Stelle sicher, dass <code>secrets.env</code> jeden Wert enthält, und kehre dann mit <code>kamerplanter-update rollback --force</code> zurück; dort hält jenes Release seine eigenen Hashes beim Start seiner Dienste neu fest, und das nächste Update prüft und überführt sie erneut.</p>
+<div class="admonition warning">
+<p class="admonition-title">Backups</p>
+<p>Sichere <code>/etc/kamerplanter/secrets.env</code> zusammen mit deinen Daten. Ohne den passenden <code>FERNET_KEY</code> und <code>ERASURE_TOMBSTONE_SALT</code> verlieren wiederhergestellte Daten ihre verschlüsselten Felder und Löschnachweise. Mit einem Datenträger liegen beide auf diesem; der Datenträger selbst ist keine Sicherung, und die Datenbank-Kopie vor einem Update auf einem Sicherungs-Datenträger enthält nur die Datenbanken, nicht die Secrets. Der Schlüssel einer verschlüsselten Platte liegt auf der Systemplatte; bewahre auch von ihm eine Kopie auf.</p>
+</div>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Zurück zum Seitenanfang
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 nolte
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/nolte/kamerplanter-appliance" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tracking", "navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "search.suggest", "search.highlight", "toc.follow", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "In Zwischenablage kopiert", "clipboard.copy": "In Zwischenablage kopieren", "search.result.more.one": "1 weiteres Suchergebnis auf dieser Seite", "search.result.more.other": "# weitere Suchergebnisse auf dieser Seite", "search.result.none": "Keine Suchergebnisse", "search.result.one": "1 Suchergebnis", "search.result.other": "# Suchergebnisse", "search.result.placeholder": "Suchbegriff eingeben", "search.result.term.missing": "Es fehlt", "select.version": "Version ausw\u00e4hlen"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

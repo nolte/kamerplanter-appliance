@@ -1,0 +1,1408 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A bootable, self-updating appliance for Kamerplanter.">
+      
+      
+        <meta name="author" content="nolte">
+      
+      
+        <link rel="canonical" href="https://nolte.github.io/kamerplanter-appliance/references/provisioning/">
+      
+      
+        <link rel="prev" href="../configuration/">
+      
+      
+        <link rel="next" href="../verify/">
+      
+      
+        
+          <link rel="alternate" href="./" hreflang="en">
+        
+          <link rel="alternate" href="../../de/references/provisioning/" hreflang="de">
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Provisioning - kamerplanter-appliance</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#provisioning" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="kamerplanter-appliance" class="md-header__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            kamerplanter-appliance
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Provisioning
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="green" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Select language">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="../../de/references/provisioning/" hreflang="de" class="md-select__link">
+              Deutsch
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/nolte/kamerplanter-appliance" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../getting-started/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Getting Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  References
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="kamerplanter-appliance" class="md-nav__button md-logo" aria-label="kamerplanter-appliance" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    kamerplanter-appliance
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/nolte/kamerplanter-appliance" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nolte/kamerplanter-appliance
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../getting-started/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/updates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updates and rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/data-disk/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data disk and backup disk
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    References
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    References
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provisioning
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provisioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sources
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Sources">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#seed-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Seed files
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-cloud-init-applies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What cloud-init applies
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What cloud-init applies">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#static-network" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Static network
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#kamerplanter-settings-and-secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Kamerplanter settings and secrets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lifecycle-of-the-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifecycle of the settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Secrets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#secrets-as-system-credentials" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Secrets as system credentials
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#after-the-first-boot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After the first boot
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#expected-cloud-init-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Expected cloud-init status
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verify/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verifying a download
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../repositories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Related repositories
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sources
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Sources">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#seed-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Seed files
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-cloud-init-applies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What cloud-init applies
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What cloud-init applies">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#static-network" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Static network
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#kamerplanter-settings-and-secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Kamerplanter settings and secrets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lifecycle-of-the-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifecycle of the settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Secrets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#secrets-as-system-credentials" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Secrets as system credentials
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#after-the-first-boot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After the first boot
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#expected-cloud-init-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Expected cloud-init status
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/nolte/kamerplanter-appliance/edit/develop/docs/en/references/provisioning.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="provisioning">Provisioning<a class="headerlink" href="#provisioning" title="Permanent link">&para;</a></h1>
+<p>Provisioning data sets up an appliance at boot without logging in: host name, network, an SSH key for root, and your own Kamerplanter settings and secrets. The appliance reads it with cloud-init. An automation such as a Terraform module uses the same interface.</p>
+<p>Without provisioning data cloud-init stays disabled, and the appliance behaves as before: it gets its address through DHCP and completes its first-boot setup.</p>
+<h2 id="sources">Sources<a class="headerlink" href="#sources" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NoCloud drive</td>
+<td>A drive labelled <code>CIDATA</code>, formatted vfat or ISO 9660: a virtual drive of the VM, or a USB stick on your own hardware</td>
+</tr>
+<tr>
+<td>Seed URL</td>
+<td><code>ds=nocloud;s=&lt;URL&gt;</code> on the kernel command line or as the SMBIOS system serial number; the URL serves <code>meta-data</code> and <code>user-data</code></td>
+</tr>
+<tr>
+<td>Seed files</td>
+<td>The same files under <code>/var/lib/cloud/seed/nocloud/</code> on the system disk, together with a file of your own in <code>/etc/cloud/cloud.cfg.d/</code>; see below</td>
+</tr>
+<tr>
+<td>Hetzner Cloud</td>
+<td>The metadata service of the provider; enter the user-data when you create the server</td>
+</tr>
+<tr>
+<td>OVHcloud</td>
+<td>The OpenStack metadata service, or the ConfigDrive that OpenStack and OVHcloud's "Bring Your Own Image" attach</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The appliance reads the Hetzner Cloud and OVHcloud sources, but they haven't been tested on a real server yet.</p>
+</div>
+<p>A NoCloud drive and the seed files hold these files:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>meta-data</code></td>
+<td><code>instance-id:</code> and <code>local-hostname:</code></td>
+</tr>
+<tr>
+<td><code>user-data</code></td>
+<td>The cloud-config, starting with the line <code>#cloud-config</code></td>
+</tr>
+<tr>
+<td><code>network-config</code></td>
+<td>Optional, a static network configuration</td>
+</tr>
+</tbody>
+</table>
+<p>A vfat drive, as an image file for a VM or written to a USB stick:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>truncate<span class="w"> </span>-s<span class="w"> </span>4M<span class="w"> </span>cidata.img
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>mkfs.vfat<span class="w"> </span>-n<span class="w"> </span>CIDATA<span class="w"> </span>cidata.img
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>mcopy<span class="w"> </span>-i<span class="w"> </span>cidata.img<span class="w"> </span>meta-data<span class="w"> </span>user-data<span class="w"> </span>network-config<span class="w"> </span>::/
+</span></code></pre></div>
+<p>A seed URL as the system serial number of a QEMU VM, the URL ending in <code>/</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>-smbios<span class="w"> </span><span class="s1">'type=1,serial=ds=nocloud;s=http://10.0.2.2:8099/'</span>
+</span></code></pre></div>
+<p>Whoever answers at a seed URL decides what the appliance runs as root, on every boot. Serve it over <code>https://</code> from a host you control, or over plain HTTP only inside a network you trust, and remove the URL once the appliance has started.</p>
+<h3 id="seed-files">Seed files<a class="headerlink" href="#seed-files" title="Permanent link">&para;</a></h3>
+<p>Seed files need a configuration file of your own in <code>/etc/cloud/cloud.cfg.d/</code>, for example <code>90-nocloud-seed.cfg</code>, with this single line:</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">datasource_list</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="w"> </span><span class="nv">NoCloud</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">None</span><span class="w"> </span><span class="p p-Indicator">]</span>
+</span></code></pre></div>
+<p>cloud-init chooses its source before <code>/var</code> is mounted. While it chooses among several sources, it doesn't find the seed files; with NoCloud as the only one, it reads them later. The image doesn't ship this file, because cloud-init would then run on every boot and no longer read the metadata services. Give the file a name that sorts after the image's <code>50-kamerplanter.cfg</code>, and keep the key on one line.</p>
+<h2 id="what-cloud-init-applies">What cloud-init applies<a class="headerlink" href="#what-cloud-init-applies" title="Permanent link">&para;</a></h2>
+<ul>
+<li>the host name</li>
+<li>the network configuration, such as a static IPv4 address, gateway, and DNS servers</li>
+<li>the SSH keys of <code>ssh_authorized_keys</code>, for root</li>
+</ul>
+<p>No default user is created, not even with <code>users: [ default ]</code>. SSH never accepts a password, also when the user-data sets <code>ssh_pwauth: true</code>. cloud-init doesn't grow partitions or file systems.</p>
+<p>The appliance generates its SSH host keys on its first boot and keeps them, also on a boot that cloud-init treats as a new instance: a boot on which a seed URL or the metadata service doesn't answer, or a changed <code>instance-id</code>. The next boot on which the source answers again returns to the first instance, and cloud-init doesn't set it up again. SSH clients therefore don't report a changed host key. A copy of an installed system disk, such as a snapshot that a second server is created from, keeps the host keys of the original like everything else on the disk; set up a second appliance from the image instead.</p>
+<h3 id="static-network">Static network<a class="headerlink" href="#static-network" title="Permanent link">&para;</a></h3>
+<p>Two forms of network-config version 2 are supported: each <code>ethernets</code> entry keyed by the name of the interface on the appliance, or matched by <code>match: macaddress:</code> together with <code>set-name:</code>. A <code>match:</code> without <code>set-name:</code> isn't supported; the connection never comes up, and the appliance stays on DHCP.</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nt">ethernets</span><span class="p">:</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nt">lan0</span><span class="p">:</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span><span class="nt">match</span><span class="p">:</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">      </span><span class="nt">macaddress</span><span class="p">:</span><span class="w"> </span><span class="s">"52:54:00:12:34:56"</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">    </span><span class="nt">set-name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lan0</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">    </span><span class="nt">dhcp4</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">    </span><span class="nt">addresses</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">192.168.1.50/24</span><span class="p p-Indicator">]</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">    </span><span class="nt">routes</span><span class="p">:</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">default</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="w">        </span><span class="nt">via</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">192.168.1.1</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="w">    </span><span class="nt">nameservers</span><span class="p">:</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="w">      </span><span class="nt">addresses</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">192.168.1.1</span><span class="p p-Indicator">]</span>
+</span></code></pre></div>
+<p>Whether the network configuration that Proxmox VE generates for its cloud-init drive works hasn't been tested yet. To be sure, supply your own network-config in one of the two forms above.</p>
+<h2 id="kamerplanter-settings-and-secrets">Kamerplanter settings and secrets<a class="headerlink" href="#kamerplanter-settings-and-secrets" title="Permanent link">&para;</a></h2>
+<p>Put your settings under <code>kamerplanter:</code> → <code>settings:</code> and your secrets under <code>kamerplanter:</code> → <code>secrets:</code>:</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1">#cloud-config</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nt">hostname</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">kamerplanter</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nt">ssh_authorized_keys</span><span class="p">:</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample you@example</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="nt">kamerplanter</span><span class="p">:</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">  </span><span class="nt">settings</span><span class="p">:</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">    </span><span class="nt">FRONTEND_URL</span><span class="p">:</span><span class="w"> </span><span class="s">"http://kamerplanter.local:8080"</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">    </span><span class="nt">CORS_ORIGINS</span><span class="p">:</span><span class="w"> </span><span class="s">'["http://kamerplanter.local:8080"]'</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="w">    </span><span class="nt">UPDATE_WINDOW</span><span class="p">:</span><span class="w"> </span><span class="s">"04:15"</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="w">  </span><span class="nt">secrets</span><span class="p">:</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="w">    </span><span class="nt">JWT_SECRET_KEY</span><span class="p">:</span><span class="w"> </span><span class="s">"4f0c7d9e2b1a8c6e5d3f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d"</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="nt">write_files</span><span class="p">:</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/var/lib/kamerplanter/provisioning/provisioning.env</span>
+</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="w">    </span><span class="nt">permissions</span><span class="p">:</span><span class="w"> </span><span class="s">'0600'</span>
+</span><span id="__span-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="w">    </span><span class="nt">content</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">|</span>
+</span><span id="__span-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a><span class="w">      </span><span class="no">REGISTRATION_MODE=invite_only</span>
+</span></code></pre></div>
+<p>Each entry under <code>settings:</code> becomes one <code>KEY=VALUE</code> line. A number or <code>true</code>/<code>false</code> is written as its text, an empty value as <code>KEY=</code>. Quote every value: <code>UPDATE_WINDOW: 22:30</code> without quotes is the number 1350 in YAML, and a value in brackets is a list. A list, a map, or a value over several lines keeps the services stopped. Every value under <code>secrets:</code> has to be quoted text.</p>
+<p>Instead of the map, or in addition to it, <code>write_files</code> can write <code>/var/lib/kamerplanter/provisioning/provisioning.env</code> in the format of <a href="../configuration/">your own file</a>. For a key that both set, the map wins. Neither ever writes <code>/etc/kamerplanter/kamerplanter.env</code>.</p>
+<p><code>write_files</code> runs once per instance, on the first boot with a new <code>instance-id</code>. An entry with <code>defer: true</code> applies only from the next boot. A boot on which the source doesn't answer, such as a seed URL that is down, doesn't write your files again, and neither does the boot on which it answers again: cloud-init remembers which instances it has set up, so your edits to <code>provisioning.env</code> stay.</p>
+<p>The host name works differently. A host name changed on the appliance, for example with <code>hostnamectl set-hostname</code>, stays as long as the source answers on every boot, and also through a boot on which it doesn't answer. But that boot, which falls back to the datasource <code>None</code>, records the changed name as the one cloud-init set last, and the next boot on which the source answers again finds the host name of the provisioning data differing from that record and sets it again: the local change is lost. To change the host name lastingly, change it in the provisioning data, under <code>hostname:</code> in the user-data or <code>local-hostname:</code> in the meta-data.</p>
+<h2 id="lifecycle-of-the-settings">Lifecycle of the settings<a class="headerlink" href="#lifecycle-of-the-settings" title="Permanent link">&para;</a></h2>
+<p>The settings form the provisioning layer, between the image's defaults and <code>secrets.env</code>; your own file wins over them. See <a href="../configuration/">Configuration</a>.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Written</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/var/lib/kamerplanter/provisioning/provisioning.env</code></td>
+<td>By <code>write_files</code>, once per instance; you may edit it in place</td>
+</tr>
+<tr>
+<td><code>/var/lib/kamerplanter/provisioning/settings.env</code></td>
+<td>From <code>kamerplanter:</code> → <code>settings:</code>, on every boot with provisioning data; your edits are lost</td>
+</tr>
+</tbody>
+</table>
+<p>Both lie on the system disk, also with a <a href="../../getting-started/data-disk/">data disk</a>, readable by root only. On every boot with provisioning data, <code>settings.env</code> is renewed from the map, an empty map included, so a changed value applies after the next boot. On a boot without provisioning data it stays as it is: the settings stay in effect after you detach the source. They apply from the first start of the services; a provisioned <code>UPDATE_WINDOW</code> sets the maintenance window from the first boot.</p>
+<p>A provisioned value is checked like a value of your file. An invalid one keeps the services stopped, and the message names the provisioning layer:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>systemctl<span class="w"> </span>status<span class="w"> </span>kamerplanter-config
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>Kamerplanter configuration is invalid; the services stay stopped:
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>  - UPDATE_WINDOW is not a time of day as HH:MM (the window starts at 03:00 until it is fixed) (set in the provisioning layer (kamerplanter: -&gt; settings: of the provisioning data, in /var/lib/kamerplanter/provisioning/settings.env))
+</span></code></pre></div>
+<p>Fix it in the provisioning data and reboot, or set it in <code>/etc/kamerplanter/kamerplanter.env</code>, which wins, and run <code>systemctl restart kamerplanter.target</code>.</p>
+<p>Two kinds of keys are treated differently in the provisioning layer:</p>
+<ul>
+<li><code>DATA_DISK</code>, <code>BACKUP_DISK</code>, <code>DATA_DISK_FORCE</code>, and <code>BACKUP_DISK_FORCE</code> are ignored, with a message. Name a disk with <code>disks name</code> or as a system credential; see <a href="../../getting-started/data-disk/#setting-up-a-disk">Data disk and backup disk</a>.</li>
+<li>A generated secret, such as <code>FERNET_KEY</code>, under <code>settings:</code> is passed through with a warning that names the key. It stays in the provisioning layer in plain text; put it under <code>secrets:</code> instead.</li>
+</ul>
+<h2 id="secrets">Secrets<a class="headerlink" href="#secrets" title="Permanent link">&para;</a></h2>
+<p>The appliance takes <code>kamerplanter:</code> → <code>secrets:</code> into <code>/etc/kamerplanter/secrets.env</code> once per instance, on the first boot on which it can write that file. It fills only keys the file doesn't hold yet. When the file holds a different value, also on an adopted data disk, that value is kept; a warning names the key, never the value, and the services start as usual. A secret never appears in the provisioning layer, the journal, the console, or the output of a command. Once taken over, it's kept like a <a href="../configuration/#generated-secrets">generated secret</a>; back it up the same way.</p>
+<p>The appliance takes over these keys only:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Rule beyond 1 to 4096 printable ASCII characters on one line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ARANGODB_PASSWORD</code></td>
+<td>At least 16 characters, not a known default</td>
+</tr>
+<tr>
+<td><code>JWT_SECRET_KEY</code></td>
+<td>At least 32 characters, not the upstream placeholder</td>
+</tr>
+<tr>
+<td><code>FERNET_KEY</code></td>
+<td>A Fernet key: 44 characters, URL-safe base64</td>
+</tr>
+<tr>
+<td><code>ERASURE_TOMBSTONE_SALT</code></td>
+<td>At least 32 characters</td>
+</tr>
+<tr>
+<td><code>LOG_PSEUDONYM_SALT</code></td>
+<td>At least 32 characters</td>
+</tr>
+<tr>
+<td><code>TENANT_EXPORT_SIGNING_SECRET</code></td>
+<td>At least 32 characters</td>
+</tr>
+</tbody>
+</table>
+<p>Any other key, or a value that breaks a rule, keeps the services stopped, and nothing provisioned is written. Fix the provisioning data and reboot.</p>
+<p><code>ERASURE_TOMBSTONE_SALT</code>, <code>FERNET_KEY</code>, and <code>ARANGODB_PASSWORD</code> <a href="../configuration/#values-that-must-not-change">must not change</a> once a service has started with them. A provisioned value of one of them restores a missing key only when it matches the value Kamerplanter started with; otherwise the services stay stopped until you restore the key from your backup.</p>
+<p>The appliance has no command that rotates secrets. To change one later, set it in <code>/etc/kamerplanter/kamerplanter.env</code>; changing the map of the same instance has no effect.</p>
+<h2 id="secrets-as-system-credentials">Secrets as system credentials<a class="headerlink" href="#secrets-as-system-credentials" title="Permanent link">&para;</a></h2>
+<p>On Proxmox VE and any other QEMU guest, a secret can also come as the system credential <code>kamerplanter.secret.&lt;KEY&gt;</code>, one per key, for example as an SMBIOS type 11 string:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>-smbios<span class="w"> </span><span class="nv">type</span><span class="o">=</span><span class="m">11</span>,value<span class="o">=</span>io.systemd.credential:kamerplanter.secret.JWT_SECRET_KEY<span class="o">=</span>4f0c7d9e2b1a8c6e5d3f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d
+</span></code></pre></div>
+<p>On Proxmox VE, add the same as <code>args:</code> to the VM configuration:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>args: -smbios type=11,value=io.systemd.credential:kamerplanter.secret.JWT_SECRET_KEY=4f0c7d9e2b1a8c6e5d3f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d
+</span></code></pre></div>
+<p>Only <code>root@pam</code> may set <code>args</code>.</p>
+<p>Don't pass a secret with <code>systemd.set_credential=</code> on the kernel command line: every local user and every container can read <code>/proc/cmdline</code>.</p>
+<p>A credential is read on every boot and fills a key that <code>secrets.env</code> doesn't hold, under the same keys and rules as the map. When a credential and the map supply the same missing key, the credential wins.</p>
+<div class="admonition warning">
+<p class="admonition-title">Credentials stay readable</p>
+<p>An SMBIOS credential stays readable for root as long as the appliance runs, in <code>/sys/firmware/dmi/tables/</code> and in <code>/run/credentials/@system/</code>. It also lies in plain text in the VM configuration. Remove it from the VM once the secret is taken over.</p>
+</div>
+<h2 id="protection">Protection<a class="headerlink" href="#protection" title="Permanent link">&para;</a></h2>
+<p><strong>cloud-init's copies are deleted.</strong> cloud-init stores the user-data, and every secret in it, again on each boot while the source is attached. On every boot, after the settings are renewed and the secrets taken over, the appliance deletes <code>user-data.txt</code>, <code>user-data.txt.i</code>, <code>cloud-config.txt</code>, and <code>obj.pkl</code> in each directory under <code>/var/lib/cloud/instances/</code>, and <code>combined-cloud-config.json</code> and <code>instance-data-sensitive.json</code> in <code>/run/cloud-init/</code>. Before that, it replaces each provisioned secret with <code>REDACTED</code> in what's there and in cloud-init's logs <code>/var/log/cloud-init*.log</code>, rotated ones included; a compressed log that holds a secret is deleted. The copies go last, so a boot that ends early leaves them, and the next boot finds the secrets in them even when the source is gone. They're also kept, unchanged, when the appliance can't finish: when jq is missing or can't take the secrets out of a copy or out of the combined cloud-config, when a file with a secret can't be rewritten, when <code>/var/lib/cloud</code>, <code>/var/lib/cloud/instances</code>, an instance directory in it, <code>/run/cloud-init</code>, or one of the copies is a symbolic link, or, when there's something to scrub, when <code>/var/lib/cloud/data</code> or the status or result in it, <code>/var/log</code>, or one of cloud-init's logs is one; the appliance doesn't follow a link, and names each one, also one that takes the place of such a directory while the appliance scrubs it. A directory on another file system isn't entered either: an instance directory on one keeps the copies like a link in its place, any other one under <code>/var/lib/cloud</code> (the seed directory apart) or <code>/run/cloud-init</code> does when there's something to scrub, and each is named. When the search of one of these places fails, such as on a directory that can't be read, the copies are kept as well, and the place is named; the same holds for a directory whose file system can't be determined, which is named as that. Among the seed files, neither keeps the copies: there the appliance only warns. A copy that can't be deleted is named, and the others are deleted. In each case the unit fails and names the cause, the services keep running, and the next boot tries again. Until the cause is fixed, the copies and the logs keep the secrets in plain text, readable only by root: the appliance makes cloud-init's logs readable by root alone on every boot, whether the scrub finishes or not. The copies are kept whole on purpose: a redacted copy would no longer let a later boot learn the secrets and scrub the logs. The secrets are learned from every copy that can be read; when no copy of an instance can be read, or the instance holds only <code>obj.pkl</code>, which isn't read, cloud-init's logs are deleted instead and the error messages in cloud-init's status are replaced with <code>REDACTED</code>; a log that can't be deleted then is named, the copies are kept, and the unit fails. A value shorter than 8 characters isn't searched for; the message names its key. cloud-init's record of the instance is kept, so once-per-instance steps don't run again. The result is in:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>systemctl<span class="w"> </span>status<span class="w"> </span>kamerplanter-cloud-init-scrub
+</span></code></pre></div>
+<p>Seed files under <code>/var/lib/cloud/seed/</code> are your source, not a copy, and are left alone. When they hold a secret, the appliance warns. The directory is readable for root only.</p>
+<p>The appliance can only replace secrets it found in the user-data that cloud-init read. When the user-data isn't valid YAML, for example because a secret starting with <code>*</code>, <code>&amp;</code>, or <code>@</code> isn't quoted, cloud-init reads none of it and can quote the faulty line in its log and in the journal, where it stays. Quote every secret.</p>
+<p><strong>Only root reaches the metadata service.</strong> The address <code>169.254.169.254</code> hands out the provisioning data, secrets included, to whoever asks. Only root reaches it, from before the first container starts. Other local users and the containers don't, and the containers reach no other link-local address (<code>169.254.0.0/16</code>) either. Replies to a client that itself has a link-local address still reach it. The appliance masks <code>nftables.service</code>, whose reload and stop would remove these rules, and loads them again every minute, so that they are back within a minute when something else removes or changes them. A host firewall run through <code>nftables.service</code> is therefore not available; after the update that introduces the mask, a device on which it was enabled no longer loads <code>/etc/sysconfig/nftables.conf</code>.</p>
+<h2 id="after-the-first-boot">After the first boot<a class="headerlink" href="#after-the-first-boot" title="Permanent link">&para;</a></h2>
+<p>Provisioning data lies in plain text until you delete it; on Hetzner Cloud and OVHcloud the provider keeps it for the life of the server. Once the appliance has started:</p>
+<ol>
+<li>Detach the NoCloud drive, or delete the seed files and your file in <code>/etc/cloud/cloud.cfg.d/</code>. The settings and secrets stay in effect.</li>
+<li>Delete provisioning data that holds secrets, such as snippets on Proxmox VE, and remove secret credentials from the VM configuration.</li>
+</ol>
+<h2 id="expected-cloud-init-status">Expected cloud-init status<a class="headerlink" href="#expected-cloud-init-status" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>cloud-init<span class="w"> </span>status
+</span></code></pre></div>
+<p>reports <code>degraded done</code> and exits with code 2. The cause is the key <code>kamerplanter:</code>, which cloud-init doesn't know. This isn't an error; no unit or check of the appliance treats it as one.</p>
+<div class="admonition warning">
+<p class="admonition-title">Stay within this interface</p>
+<p>The root file system is immutable and is replaced by every update. cloud-init features beyond this page, such as modules that install packages or write under <code>/usr</code>, can interfere with updates and rollbacks.</p>
+</div>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 nolte
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/nolte/kamerplanter-appliance" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking", "navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "search.suggest", "search.highlight", "toc.follow", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
