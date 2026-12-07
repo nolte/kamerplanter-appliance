@@ -32,6 +32,9 @@
 #            the data was moved onto a data disk, decide whether the
 #            services are healthy from it, and return to the copy on the
 #            system disk when they are not
+# Run by `disks recovery export` (/usr/libexec/kamerplanter/disks):
+#   export-source  the newest recorded pre-update backup that may be
+#            restored, for the export (cmd_export_source)
 #
 # State in /var/lib/kamerplanter/update/:
 #   good        digest of the last version that passed its health check
@@ -603,6 +606,53 @@ recovery_orphans() {
     done <<<"$copies"
 }
 
+# cmd_export_source: for `disks recovery export` (spec/distribution-
+# requirements/ E20a), which runs it as root and holds the lock of the update
+# actions while it streams the export; this takes no lock and changes
+# nothing. Prints, as KEY=VALUE lines for recovery_export_write in
+# /usr/lib/kamerplanter/env.sh, the newest recorded pre-update backup (by
+# TAKEN) at any location that may be restored now (backup_problem: it can be
+# read, is a directory of its own, and matches the checksum recorded when it
+# was taken): BACKUP (its name), DIR, DATA_RELEASE (recovery_data_release),
+# RELEASE (the running release), its record as BACKUP_LOCATION,
+# BACKUP_DISK_UUID, BACKUP_SHA256, BACKUP_SHA256_FULL, BACKUP_TAKEN and
+# BACKUP_TO, and VOLUMES. Says on stderr why each newer one is skipped.
+# Fails, saying why, when none may be exported: an export always holds a
+# database (OQ-5 of the plan of #232).
+cmd_export_source() {
+    local rec d taken entries=() problem
+    for rec in "$backups"/*; do
+        [ -f "$rec" ] && [ ! -L "$rec" ] || continue
+        d=${rec##*/}
+        backup_name_ok "$d" || continue
+        taken=$(record_field TAKEN "$rec")
+        taken=${taken//[^0-9TZ:-]/}
+        entries+=("${taken:-0000-00-00T00:00:00Z} $d")
+    done
+    if [ ${#entries[@]} -eq 0 ]; then
+        echo "no pre-update backup is recorded on this appliance" >&2
+        return 1
+    fi
+    mapfile -t entries < <(printf '%s\n' "${entries[@]}" | LC_ALL=C sort -r)
+    for rec in "${entries[@]}"; do
+        d=${rec#* }
+        problem=$(backup_problem "$d")
+        if [ -n "$problem" ]; then
+            echo "the pre-update backup of $(short "$d") is not exported: $problem" >&2
+            continue
+        fi
+        rec=$backups/$d
+        printf 'BACKUP=%s\nDIR=%s\nDATA_RELEASE=%s\nRELEASE=%s\n' \
+            "$d" "$(backup_dir "$d")" "$(recovery_data_release "$d")" "$(running_release)"
+        printf 'BACKUP_LOCATION=%s\nBACKUP_DISK_UUID=%s\nBACKUP_SHA256=%s\nBACKUP_SHA256_FULL=%s\nBACKUP_TAKEN=%s\nBACKUP_TO=%s\nVOLUMES=%s\n' \
+            "$(record_field LOCATION "$rec")" "$(record_field UUID "$rec")" "$(record_field SHA256 "$rec")" \
+            "$(record_field SHA256_FULL "$rec")" "$(record_field TAKEN "$rec")" "$(record_field TO "$rec")" "${data_volumes[*]}"
+        return 0
+    done
+    echo "no recorded pre-update backup can be read whole now" >&2
+    return 1
+}
+
 # console_message FILE: replaces the console message FILE with what stdin
 # delivers. The new text is written to a temporary file of its own, beside
 # FILE and hidden (agetty reads only *.issue), so that runs at the same time,
@@ -975,7 +1025,7 @@ cmd_status() {
     fi
     # The recovery passphrase (E19): whether it is set, or why its record
     # cannot be used; with one set, its copies on the backup disk (E20,
-    # recovery_json). The export is not written by this release.
+    # recovery_json), and the last export (E20a).
     local recovery recovery_set=false recovery_problem=''
     if [ -e "$recovery_record" ] || [ -L "$recovery_record" ]; then
         recovery_problem=$(recovery_record_problem "$recovery_record")
@@ -1021,7 +1071,7 @@ cmd_status() {
         printf '%s\n' "$doc"
         return
     fi
-    jq -r --arg notice "$recovery_notice" '
+    jq -r --arg notice "$recovery_notice" --arg hint "$recovery_export_hint" '
         def v(s): if s == null then "none" else "\(s.version // "unversioned") (\(s.digest[7:19]))" end;
         "Update source:  \(.source // "none")",
         "Running:        \(v(.booted))",
@@ -1076,8 +1126,11 @@ cmd_status() {
             else $notice end),
         (.recovery | select(.passphrase) |
             "  key:          generation \(.generation // "unknown")",
-            (select(.previousSet) | "  earlier:      files kept off the appliance from before \(.set) open with the earlier passphrase, set on \(.previousSet)"),
-            (if .noCopies then "  copies:       none on a backup disk now: \(.noCopies); an export kept off the appliance is needed instead"
+            (select(.previousSet) | "  earlier:      exports made before \(.set) open with the earlier passphrase, set on \(.previousSet)"),
+            (select(.exported) | "  exported:     \(.exported.time), with the pre-update backup of "
+                + (if .exported.backup then .exported.backup[7:19] else "an unknown version" end)
+                + (if .exported.earlierPassphrase then "; opens with an earlier passphrase only" else "" end)),
+            (if .noCopies then "  copies:       none on a backup disk now: \(.noCopies); \($hint)"
              else "  copies:       in \(.copiesIn)" end),
             (select(.lastFailure) | "  failed:       \(.lastFailure.time // "at an unknown time"): \(.lastFailure.reason)"),
             (.copies[] | "  copy:         \(.file)" + (
@@ -1095,11 +1148,13 @@ cmd_status() {
 # recovery_json: the recovery object of cmd_status while a recovery
 # passphrase is set: when (set), the key's generation, when the earlier
 # passphrase was set (previousSet), where the copies are (copiesIn) or why
-# the backup disk takes none (noCopies, an export is needed instead), the
+# the backup disk takes none (noCopies; the text recommends an export), the
 # last copy that failed (lastFailure), each copy on the backup disk (copies:
 # file, kind, backup, generation, created, own, earlierPassphrase, problem),
 # the backups on the backup disk without one (withoutCopy), the backup kept
-# for a recovery past its period (kept). Never the public key.
+# for a recovery past its period (kept), and the last export (exported:
+# time, backup, generation, earlierPassphrase; null when none was written).
+# Never the public key.
 recovery_json() {
     local generation list='' without=() rec d no_copies dir_problem copies_in=''
     generation=$(record_field GENERATION "$recovery_record")
@@ -1123,7 +1178,9 @@ recovery_json() {
     jq -cn --arg set "$(record_field SET "$recovery_record")" --argjson gen "$generation" \
         --arg previous "$(record_field PREVIOUS_SET "$recovery_record")" --arg in "$copies_in" --arg none "$no_copies" \
         --arg failed "$(record_field CURRENT_FAILED "$recovery_record")" --arg why "$(record_field CURRENT_PROBLEM "$recovery_record")" \
-        --arg list "$list" --arg without "${without[*]-}" --arg kept "$(recovery_hold "$backups")" '
+        --arg list "$list" --arg without "${without[*]-}" --arg kept "$(recovery_hold "$backups")" \
+        --arg exported "$(record_field EXPORTED "$recovery_record")" --arg exported_backup "$(record_field EXPORTED_BACKUP "$recovery_record")" \
+        --arg exported_gen "$(record_field EXPORTED_GENERATION "$recovery_record")" '
         def n: if . == "" then null else . end;
         {passphrase: true, set: ($set | n), generation: (if $gen > 0 then $gen else null end), previousSet: ($previous | n),
          copiesIn: ($in | n), noCopies: ($none | n),
@@ -1134,7 +1191,11 @@ recovery_json() {
               own: (.[5] == "yes"), problem: (.[6:] | join("|") | n)}
              | . + {earlierPassphrase: (.problem == null and .own and .generation != null and .generation < $gen)})),
          withoutCopy: ($without | split(" ") | map(select(. != ""))), kept: ($kept | n),
-         exported: null, problem: null}'
+         exported: (if $exported == "" then null
+             else {time: $exported, backup: ($exported_backup | n),
+                   generation: (if ($exported_gen | test("^[0-9]{1,9}$")) then ($exported_gen | tonumber) else null end)}
+                 | . + {earlierPassphrase: (.generation != null and $gen > 0 and .generation < $gen)} end),
+         problem: null}'
 }
 
 # backup_list: the pre-update backups as JSON for cmd_status: those the
@@ -1766,7 +1827,7 @@ cleanup() {
 
 case ${1-status} in
     allow-downgrade) [ "$(id -u)" = 0 ] || die "allow-downgrade must be run as root"; refresh ;;
-    status | fetch | apply | apply-now | rollback | guard | health | issue) refresh ;;
+    status | fetch | apply | apply-now | rollback | guard | health | issue | export-source) refresh ;;
 esac
 case ${1-status} in
     status) shift || true; cmd_status "$@" ;;
@@ -1796,5 +1857,6 @@ case ${1-status} in
     guard) cmd_guard ;;
     health) cmd_health ;;
     issue) write_issue ;;
+    export-source) cmd_export_source ;;
     *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -182,7 +182,9 @@ expect "header: a copy, its fields in order, and where the stream starts" \
     "$(recovery_header_parse <"$work/good" | paste -sd'|')"
 expect "header: what follows LENGTH is the stream" "binary" "$(tail -c +"$((n + 1))" "$work/good" | head -c 6)"
 expect "header: a backup copy names its backup" "0|LENGTH=$(hdr backup 1 "" "" "" "$D" | wc -c)" "$(hdr backup 1 "" "" "" "$D" | parsed)"
-expect "header: an export, of a release unknown" "0|LENGTH=$(hdr export 3 "" "" "" "" unknown | wc -c)" "$(hdr export 3 "" "" "" "" unknown | parsed)"
+expect "header: an export names the backup it holds, of a release unknown" "0|LENGTH=$(hdr export 3 "" "" "" "$D" unknown | wc -c)" \
+    "$(hdr export 3 "" "" "" "$D" unknown | parsed)"
+expect "header: an export without its backup" "1|PROBLEM=KIND export names no backup" "$(hdr export 3 "" "" "" "" unknown | parsed)"
 expect "header: empty" "1|PROBLEM=it does not begin with the line KAMERPLANTER-RECOVERY 1" "$(printf '' | parsed)"
 expect "header: another format line" "1|PROBLEM=it does not begin with the line KAMERPLANTER-RECOVERY 1" \
     "$(hdr | sed '1s/.*/KAMERPLANTER-RECOVERY 2/' | parsed)"
@@ -319,12 +321,12 @@ expect "refresh: the copy gone, written anew" "0|yes" "$(refresh)|$(exists "$dir
 before=$(sum)
 printf 'KAMERPLANTER_DOMAIN=again\n' >"$recovery_etc/kamerplanter.env"
 expect "refresh: no backup disk mounted: nothing written, an export is needed" \
-    "0|$before|no recovery copy on a backup disk: the backup disk kp-backup is missing or not mounted; an export kept off the appliance is needed instead" \
+    "0|$before|no recovery copy on a backup disk: the backup disk kp-backup is missing or not mounted; keep an export off the appliance instead (disks recovery export > FILE)" \
     "$(BACKUP_GONE=1 refresh)|$(sum)|$(tail -n1 "$work/f.out")"
 expect "refresh: another disk mounted: nothing written" "0|$before" "$(BACKUP_UUID=$OTHER_ID refresh)|$(sum)"
 mv "$records/backup.env" "$work/f-backup.env"
 expect "refresh: no backup disk set up: nothing written" \
-    "0|$before|no recovery copy on a backup disk: no backup disk kp-backup is set up; an export kept off the appliance is needed instead" \
+    "0|$before|no recovery copy on a backup disk: no backup disk kp-backup is set up; keep an export off the appliance instead (disks recovery export > FILE)" \
     "$(refresh)|$(sum)|$(tail -n1 "$work/f.out")"
 mv "$work/f-backup.env" "$records/backup.env"
 printf 'ENCRYPTION=luks2\nUUID=x\n' >"$data_disk_record"
@@ -535,7 +537,7 @@ expect "change: no current passphrase, no confirmation: refused" "1|the recovery
     "$(set_on "$r" $'\nno\n'"$NEWPASS"$'\n')|$(tail -n1 "$r.out")|$(cmp -s "$r/disks/recovery.env" "$work/r9-record" && echo same)|$(names "$rd")"
 # With the current passphrase: the same key, wrapped with the new one.
 expect "change: with the current passphrase" \
-    "0|the recovery passphrase is changed; it is not stored on the appliance: keep it safe, off the appliance; files kept off the appliance from before open with the earlier passphrase" \
+    "0|the recovery passphrase is changed; it is not stored on the appliance: keep it safe, off the appliance; exports made before open with the earlier passphrase" \
     "$(set_on "$r" "$PASS"$'\n'"$NEWPASS"$'\n')|$(tail -n1 "$r.out")"
 rf() { record_field "$1" "$r/disks/recovery.env"; }
 expect "change: the record: the same public key, generation 2, when the earlier passphrase was set" "$recipient|2|$SET_BEFORE|changed|2" \
@@ -552,8 +554,8 @@ expect "change: the payloads byte for byte as they were" "$pc|$pd" "$(payload "$
 expect "change: another appliance's copy as it was, nothing else in recovery/" "same|current.kpr $D.kpr $E.kpr" \
     "$(cmp -s "$rd/$E.kpr" "$work/r9-other" && echo same)|$(names "$rd")"
 expect "change: logged" "recovery-changed" "$(jq -r .event "$r/disks/log.jsonl" | grep -x recovery-changed)"
-expect "change: the status says what it means for files kept off the appliance" \
-    "  key generation 2|  files kept off the appliance from before $(rf SET) open with the earlier passphrase, set on $SET_BEFORE" \
+expect "change: the status says what it means for exports" \
+    "  key generation 2|  exports made before $(rf SET) open with the earlier passphrase, set on $SET_BEFORE" \
     "$(details "$r" | head -n2 | paste -sd'|')"
 expect "change: no copy under the earlier passphrase" "" "$(details "$r" | grep 'opens with an earlier passphrase only')"
 # A copy the change did not reach: the status names it.
@@ -587,7 +589,7 @@ prepared "$b"
 bd=$b/backup/recovery
 cp -p "$bd/$E.kpr" "$work/rb-other"
 expect "replace: without the current passphrase, confirmed" \
-    "0|the recovery passphrase is changed; it is not stored on the appliance: keep it safe, off the appliance; files kept off the appliance from before open with the earlier passphrase" \
+    "0|the recovery passphrase is changed; it is not stored on the appliance: keep it safe, off the appliance; exports made before open with the earlier passphrase" \
     "$(set_on "$b" $'\nyes\n'"$NEWPASS"$'\n')|$(tail -n1 "$b.out")"
 bf() { record_field "$1" "$b/disks/recovery.env"; }
 recipient2=$(bf RECIPIENT)

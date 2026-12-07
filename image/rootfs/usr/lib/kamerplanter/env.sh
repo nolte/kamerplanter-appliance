@@ -1130,8 +1130,8 @@ recovery_status() {
 #                 kept on the system disk only; written by the update tool's
 #                 guard after the backup, deleted with it (backup_delete)
 #
-# A recovery file (*.kpr; the export of a later change of #232 is one too)
-# is a plaintext header, then an age stream encrypted to the public key:
+# A recovery file (*.kpr; the export below is one too) is a plaintext
+# header, then an age stream encrypted to the public key:
 #
 #   KAMERPLANTER-RECOVERY 1
 #   FORMAT=1
@@ -1141,7 +1141,8 @@ recovery_status() {
 #   WRAPPED=<the identity wrapped with the passphrase, as in recovery_record>
 #   APPLIANCE_ID=<the ID of the appliance that wrote it>
 #   CREATED=<UTC time>
-#   BACKUP=<the digest D of the backup beside it, or empty>
+#   BACKUP=<the digest D of the backup beside it (backup) or in it (export);
+#          empty for a copy>
 #   DATA_RELEASE=<the release of the data, or unknown>
 #   <an empty line>
 #   <age v1, binary, to the X25519 public key>
@@ -1181,6 +1182,11 @@ recovery_manifest_keys=(FORMAT KIND SCHEME APPLIANCE_ID CREATED BACKUP DATA_RELE
 # take the memory of the appliance to open.
 recovery_kdf_min=10
 recovery_kdf_max=22
+# The check of a recovery file's payload as it streams past (recovery_check
+# below), and what the statuses recommend while no backup disk takes a copy.
+recovery_check_helper=/usr/lib/kamerplanter/recovery-check.py
+# shellcheck disable=SC2034 # read by disks and kamerplanter-update
+recovery_export_hint='keep an export off the appliance instead (disks recovery export > FILE)'
 
 # recovery_dir: the directory of the copies at the top of the backup disk.
 recovery_dir() { printf '%s/recovery' "$backup_disk_mount"; }
@@ -1324,7 +1330,8 @@ recovery_header_text() {
 # KAMERPLANTER-RECOVERY 1 first, more than recovery_header_max bytes, a line
 # that is not KEY=VALUE in printable ASCII, a key twice, unknown or missing,
 # a value recovery_value_problem refuses, or a KIND that does not go with
-# BACKUP (a backup copy names its backup; a copy and an export do not).
+# BACKUP (a backup copy names the backup beside it, an export the backup it
+# holds; a copy names none).
 recovery_header_parse() {
     local LC_ALL=C line total key value k problem re='^([A-Z_]+)=([ -~]*)$'
     local -A seen=()
@@ -1358,7 +1365,7 @@ recovery_header_parse() {
         if [ -z "${seen[$k]+set}" ]; then echo "PROBLEM=its header lacks $k"; return 1; fi
     done
     case ${seen[KIND]} in
-        backup) [ -n "${seen[BACKUP]}" ] || { echo "PROBLEM=KIND backup names no backup"; return 1; } ;;
+        backup | export) [ -n "${seen[BACKUP]}" ] || { echo "PROBLEM=KIND ${seen[KIND]} names no backup"; return 1; } ;;
         *) [ -z "${seen[BACKUP]}" ] || { echo "PROBLEM=KIND ${seen[KIND]} names a backup"; return 1; } ;;
     esac
     for k in "${recovery_header_keys[@]}"; do printf '%s=%s\n' "$k" "${seen[$k]}"; done
@@ -1393,11 +1400,14 @@ recovery_manifest_problem() {
     done
 }
 
-# recovery_payload MANIFEST_DIR: the payload of a copy on stdout, a tar
-# stream: MANIFEST_DIR/manifest.env first, then /etc/kamerplanter as etc/
-# and the pins as pinned/ (recovery_sources). Fails when tar does.
+# recovery_payload MANIFEST_DIR [BACKUP_DIR]: the payload of a recovery file
+# on stdout, a tar stream: MANIFEST_DIR/manifest.env first, then
+# /etc/kamerplanter as etc/ and the pins as pinned/ (recovery_sources), and
+# with BACKUP_DIR (an export) everything in that pre-update backup as
+# backup/, with the extended attributes, the ACLs and the SELinux labels
+# where this tar carries them (recovery_tar_meta). Fails when tar does.
 recovery_payload() {
-    local sources root name args=(-C "$1" manifest.env) xform=()
+    local sources root name args=(-C "$1" manifest.env) xform=() meta=()
     sources=$(recovery_sources) || return 1
     while read -r root name; do
         name=${name#./}
@@ -1407,8 +1417,28 @@ recovery_payload() {
             *) xform+=("--transform=flags=rhS;s,^$name,pinned,") ;;
         esac
     done <<<"$sources"
+    if [ -n "${2-}" ]; then
+        # The directory of the backup itself becomes backup/, each entry in
+        # it backup/NAME; tar names them ./ and ./NAME below -C.
+        args+=(-C "$2" .)
+        xform+=('--transform=flags=rhS;s,^\./,backup/,;s,^\.$,backup,')
+        mapfile -t meta < <(recovery_tar_meta)
+    fi
     LC_ALL=C tar --create --file=- --format=pax --sort=name --numeric-owner \
-        --pax-option=delete=atime,delete=ctime "${xform[@]}" "${args[@]}"
+        --pax-option=delete=atime,delete=ctime ${meta[@]+"${meta[@]}"} "${xform[@]}" "${args[@]}"
+}
+
+# recovery_tar_meta: the options of tar that carry the extended attributes
+# (of every namespace), the ACLs and the SELinux labels of what an export
+# holds, one per line, each only when this tar supports it: a tar built
+# without SELinux refuses --selinux as a usage error.
+recovery_tar_meta() {
+    local flag
+    for flag in --xattrs --acls --selinux; do
+        tar --create --file=/dev/null --files-from=/dev/null "$flag" >/dev/null 2>&1 || continue
+        printf '%s\n' "$flag"
+        if [ "$flag" = --xattrs ]; then printf '%s\n' '--xattrs-include=*'; fi
+    done
 }
 
 # recovery_write NAME KIND BACKUP DATA_RELEASE APPLIANCE_ID [LINE...]: writes
@@ -1607,4 +1637,141 @@ recovery_hold() {
         if [ -z "$newest" ] || [[ $taken > $when ]]; then newest=${rec##*/} when=$taken; fi
     done
     printf '%s' "$newest"
+}
+
+# ---------------------------------------------------------------------------
+# The export and the check of a recovery file (spec/distribution-
+# requirements/ E20a, project/requirements/data-disk-recovery.md R4, R10).
+# An export is a recovery file of KIND export that `disks recovery export`
+# writes to its standard output, never to a file on the appliance, so that it
+# is kept off it: the header as above, its BACKUP the pre-update backup it
+# holds; its payload manifest.env (with that backup's record, as a backup
+# copy has it), etc/, pinned/, and backup/: everything in that backup (the
+# volumes and data-disk-release), owners as numbers, with the extended
+# attributes, the ACLs and the SELinux labels where tar carries them
+# (recovery_payload). Only the manifest, which holds no secret, lies in a
+# temporary directory (0700) while it is written. An export always holds a
+# database: secrets restored without one lock a fresh database out (B5 and
+# OQ-5 of the plan of #232).
+#
+# `disks recovery verify` checks a copy or an export end to end without
+# changing anything: the identity wrapped in the file's own header, opened
+# with the passphrase, decrypts its payload into a pipe only, and
+# recovery-check.py beside this file reads the tar stream from that pipe and
+# computes, as it passes, the checksums backup_checksums legacy computes over
+# the trees it holds: CONFIG_SHA256 of etc/ and pinned/ (recovery_digest),
+# and for an export the SHA256 its backup was recorded with
+# (spec/update-and-rollback/ D10) over backup/. age authenticates the whole
+# stream, so a file changed or cut short anywhere fails. The backup's
+# SHA256_FULL also covers the extended attributes and the hard links, which
+# only a tree on a disk shows: a recovery checks it once it unpacked the
+# export, before anything is placed.
+
+# recovery_export_write ID RELEASE SOURCE: writes an export to stdout: the
+# header (KIND export, by this appliance's ID, BACKUP and DATA_RELEASE from
+# SOURCE), then the age stream to the public key of recovery_record, its
+# payload the manifest, etc/, pinned/ and the backup in SOURCE's DIR. SOURCE
+# is what `kamerplanter-update export-source` prints: BACKUP, DIR,
+# DATA_RELEASE, RELEASE and the lines of the backup's record. RELEASE is the
+# release that writes it. Needs no passphrase; the public key goes to age
+# through a pipe only. Fails, saying why on stderr, when anything cannot be
+# read, encrypted or written: what reached stdout by then is of no use.
+recovery_export_write() (
+    set -o pipefail
+    umask 077
+    id=$1 release=$2 source=$3
+    say() { echo "$*" >&2; exit 1; }
+    [ -z "$(recovery_record_problem "$recovery_record")" ] || say "the recovery record cannot be used"
+    recipient=$(record_field RECIPIENT "$recovery_record")
+    wrapped=$(record_field WRAPPED "$recovery_record")
+    generation=$(record_field GENERATION "$recovery_record")
+    backup=$(recovery_field BACKUP <<<"$source")
+    backup_dir=$(recovery_field DIR <<<"$source")
+    [ -n "$backup_dir" ] && [ -d "$backup_dir" ] && [ ! -L "$backup_dir" ] || say "the pre-update backup ${backup_dir:-named} is not a directory"
+    created=$(date -u +%FT%TZ)
+    header=$(recovery_header_text export "$generation" "$wrapped" "$id" "$created" "$backup" \
+        "$(recovery_field DATA_RELEASE <<<"$source")")
+    parsed=$(recovery_header_parse <<<"$header"$'\n') || say "its header is not taken: ${parsed#PROBLEM=}"
+    digest=$(recovery_digest) || say "the configuration in $recovery_etc or the pins in $recovery_pins could not be read"
+    work=$(mktemp -d) || say "no temporary directory"
+    trap 'rm -rf -- "$work"' EXIT
+    {
+        for k in "${recovery_manifest_keys[@]}"; do printf '%s=%s\n' "$k" "$(recovery_field "$k" <<<"$parsed")"; done
+        printf 'CONFIG_SHA256=%s\nRELEASE=%s\n' "$digest" "$release"
+        for k in BACKUP_LOCATION BACKUP_DISK_UUID BACKUP_SHA256 BACKUP_SHA256_FULL BACKUP_TAKEN BACKUP_TO VOLUMES; do
+            printf '%s=%s\n' "$k" "$(recovery_field "$k" <<<"$source")"
+        done
+        printf 'WRITTEN_BY=export\n'
+    } >"$work/manifest.env" || say "the manifest could not be written"
+    printf '%s\n\n' "$header" || say "standard output cannot be written"
+    # age's messages are dropped: one about its recipient might quote the
+    # public key. tar's own messages (a file it could not read) stay.
+    recovery_payload "$work" "$backup_dir" | age -e -R <(printf '%s\n' "$recipient") 2>/dev/null ||
+        say "the export could not be read, encrypted or written whole"
+)
+
+# recovery_check_args KIND: the arguments of recovery-check.py for a
+# recovery file of KIND, one per line: etc/ and pinned/ counted into the
+# checksum "config" as recovery_digest counts /etc/kamerplanter and the
+# pins, and for an export backup/ into "backup" as backup_checksums counts
+# the directory of a backup (".": its content, not the directory itself).
+recovery_check_args() {
+    printf '%s\n' "config:etc=./${recovery_etc##*/}" "config:pinned=./${recovery_pins##*/}"
+    if [ "$1" = export ]; then printf '%s\n' "backup:backup=."; fi
+}
+
+# recovery_check IDENTITY KIND: reads the age stream of a recovery file of
+# KIND (what follows its header) from stdin, decrypts it with IDENTITY,
+# which goes to age through a pipe only, into recovery-check.py, and prints
+# what that reports (lines "M <line of the manifest>", "SUM <name> <hex>",
+# "FILES <name> <count> <bytes>", "PROBLEM <why>"), then "AGE <status>" and
+# "CHECK <status>". Writes nothing anywhere; recovery_check_problem decides.
+recovery_check() (
+    set +e
+    mapfile -t args < <(recovery_check_args "$2")
+    age -d -i <(printf '%s\n' "$1") 2>/dev/null | python3 -I "$recovery_check_helper" "${args[@]}"
+    printf 'AGE %s\nCHECK %s\n' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}"
+)
+
+# recovery_check_problem HEADER REPORT: why a recovery file whose header
+# recovery_header_parse read as HEADER, and whose payload recovery_check
+# reported as REPORT, does not hold what it says; empty when it does: age
+# decrypted and authenticated the whole stream, recovery-check.py found the
+# manifest first and only the members of the file's KIND, the manifest
+# confirms the header (recovery_manifest_problem), and CONFIG_SHA256 and, for
+# an export, the backup's SHA256 are what the content checks to. Pure.
+recovery_check_problem() {
+    local age_rc check_rc problem manifest want got
+    age_rc=$(sed -n 's/^AGE //p' <<<"$2" | tail -n1)
+    check_rc=$(sed -n 's/^CHECK //p' <<<"$2" | tail -n1)
+    problem=$(sed -n 's/^PROBLEM //p' <<<"$2" | head -n1)
+    # A check that stopped early leaves age writing into a closed pipe
+    # (status 141); age failing on its own comes first.
+    if [ -n "$problem" ] && { [ "$age_rc" = 0 ] || [ "$age_rc" = 141 ]; }; then
+        echo "$problem"
+        return
+    fi
+    if [ "$age_rc" != 0 ]; then
+        echo "its encrypted part does not open with the key wrapped in its header, or was changed or cut short"
+        return
+    fi
+    if [ "$check_rc" != 0 ] || [ -n "$problem" ]; then
+        echo "${problem:-its content could not be checked}"
+        return
+    fi
+    manifest=$(sed -n 's/^M //p' <<<"$2")
+    problem=$(recovery_manifest_problem "$1" "$manifest")
+    if [ -n "$problem" ]; then echo "$problem"; return; fi
+    want=$(recovery_field CONFIG_SHA256 <<<"$manifest")
+    got=$(sed -n 's/^SUM config //p' <<<"$2")
+    if [ -z "$want" ] || [ "$want" != "$got" ]; then
+        echo "the configuration and the pins in it do not match the checksum its manifest records"
+        return
+    fi
+    [ "$(recovery_field KIND <<<"$1")" = export ] || return 0
+    want=$(recovery_field BACKUP_SHA256 <<<"$manifest")
+    got=$(sed -n 's/^SUM backup //p' <<<"$2")
+    if [ -z "$want" ] || [ "$want" != "$got" ]; then
+        echo "the pre-update backup in it does not match the checksum recorded when it was taken"
+    fi
 }

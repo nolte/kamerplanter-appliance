@@ -25,6 +25,14 @@
 #                        (the current one is asked for first), on the
 #                        terminal or line by line from standard input; never
 #                        taken from an argument (see Recovery)
+#   disks recovery export > FILE
+#                        as root: write an export, the configuration, the
+#                        secrets, the pins and the newest pre-update backup,
+#                        encrypted, to standard output, to keep FILE off the
+#                        appliance; needs no passphrase (see Recovery)
+#   disks recovery verify FILE | disks recovery verify -
+#                        check a copy or an export with the passphrase, end
+#                        to end, changing nothing (see Recovery)
 #
 # Run by the update tool (/usr/bin/kamerplanter-update), not by the user:
 #   disks move healthy | unhealthy REASON | missing REASON
@@ -309,8 +317,8 @@
 # changed, the backup disk is another one, or the key's generation is
 # another. Only onto a backup disk the update tool would take a backup on:
 # set up, mounted under its identity, and encrypted when the data disk is
-# (E16); else nothing is written, and the status says that an export kept
-# off the appliance is needed instead. A copy that cannot be written stops
+# (E16); else nothing is written, and the status recommends an export kept
+# off the appliance instead (below). A copy that cannot be written stops
 # nothing: it is logged, recorded in recovery.env and shown by the status.
 # The guard of the update tool writes the copy beside each pre-update backup
 # on the backup disk (recovery/D.kpr), and its cleanup deletes it with the
@@ -328,8 +336,36 @@
 # change finishes it. Without the current passphrase, after a confirmation,
 # a new key replaces the old one: every copy of this appliance is deleted,
 # the pre-update backups taken before lose theirs, and a new current.kpr is
-# written. Files kept off the appliance are not touched: they open with the
-# passphrase of their time, which the status says.
+# written. Exports are not touched: they open with the passphrase of their
+# time, which the status says.
+#
+# `disks recovery export` (E20a, R4) writes an export to its standard output,
+# which must not be a terminal: one recovery file of KIND export (the format
+# and its writer are in /usr/lib/kamerplanter/env.sh, recovery_export_write)
+# with the configuration, the secrets and the pins as they are now, and the
+# newest recorded pre-update backup at any location that may be restored
+# (kamerplanter-update export-source), so that `ssh root@APPLIANCE disks
+# recovery export > FILE` keeps it off the appliance and nothing of it is
+# written there in the clear. It needs no passphrase: it encrypts to the
+# public key, and carries the wrapped identity like a copy. Without such a
+# backup it is refused: secrets without their database lock a fresh one out.
+# It holds the recovery lock and the lock of the update actions while it
+# streams, and starts only while neither the guard nor the health check runs,
+# so the backup it reads is neither deleted, nor written, nor moved meanwhile;
+# no service stops, since the backup is finished and recorded. It is offered
+# whether or not a backup disk takes copies; the statuses recommend it while
+# none does, and show the last one (EXPORTED in recovery.env, with the
+# backup and the key's generation it was written under).
+#
+# `disks recovery verify FILE` checks a copy or an export end to end and
+# changes nothing: it asks for the passphrase once (on the terminal when
+# standard input is one, else as the first line of standard input), opens
+# the identity wrapped in the file's own header with it, decrypts the rest
+# into a pipe only, and checks the manifest and every checksum the content
+# can be checked against as it streams past (recovery_check in env.sh); then
+# it says what the file holds. With FILE "-" the file comes on standard
+# input, and the passphrase is asked for on the terminal (/dev/tty); without
+# a terminal that is refused, and the file is to be named instead.
 set -euo pipefail
 umask 077
 
@@ -4532,24 +4568,36 @@ cmd_status() {
 
 # recovery_details: for disks status, while a recovery passphrase is set,
 # the lines below "recovery:": the key's generation and what a change of the
-# passphrase means for files kept off the appliance, where the copies are or
-# why there are none (an export needed instead), the last copy that failed,
-# each copy on the backup disk (the configuration now, or beside which
-# pre-update backup; another appliance's; one under an earlier passphrase;
-# one that cannot be read), and each pre-update backup on the backup disk
-# without its copy. Never a value of the record other than times.
+# passphrase means for exports, the last export (when, with which backup,
+# and whether it opens with an earlier passphrase only), where the copies are
+# or why there are none (an export recommended instead), the last copy that
+# failed, each copy on the backup disk (the configuration now, or beside
+# which pre-update backup; another appliance's; one under an earlier
+# passphrase; one that cannot be read), and each pre-update backup on the
+# backup disk without its copy. Never a value of the record other than
+# times, generations and the names of backups.
 recovery_details() {
-    local generation previous problem copies name kind gen created backup own why rec d
+    local generation previous problem copies name kind gen created backup own why rec d exported
     recovery_ready || return 0
     generation=$(record_field GENERATION "$recovery_record")
     previous=$(record_field PREVIOUS_SET "$recovery_record")
     echo "  key generation $generation"
     if [ -n "$previous" ]; then
-        echo "  files kept off the appliance from before $(record_field SET "$recovery_record") open with the earlier passphrase, set on $previous"
+        echo "  exports made before $(record_field SET "$recovery_record") open with the earlier passphrase, set on $previous"
+    fi
+    exported=$(record_field EXPORTED "$recovery_record")
+    if [ -n "$exported" ]; then
+        backup=$(record_field EXPORTED_BACKUP "$recovery_record")
+        gen=$(record_field EXPORTED_GENERATION "$recovery_record")
+        printf '  exported: %s, with the pre-update backup of %s' "$exported" "${backup:7:12}"
+        if [[ $gen =~ ^[0-9]{1,9}$ ]] && [[ $generation =~ ^[0-9]{1,9}$ ]] && [ "$gen" -lt "$generation" ]; then
+            printf '; opens with an earlier passphrase only'
+        fi
+        echo
     fi
     problem=$(recovery_disk_problem "$records/data.env" "$records/backup.env")
     if [ -n "$problem" ]; then
-        echo "  copies: none on a backup disk now: $problem; an export kept off the appliance is needed instead"
+        echo "  copies: none on a backup disk now: $problem; $recovery_export_hint"
         return 0
     fi
     problem=$(recovery_dir_problem)
@@ -4841,7 +4889,7 @@ cmd_retire() {
     echo "the next pre-update backup goes to the next location that may take it (see: kamerplanter-update status)"
     # E20: the recovery copies stay on the disk with the backups.
     if [ -e "$recovery_record" ] || [ -L "$recovery_record" ]; then
-        echo "the recovery copies in recovery/ on the disk are left on it with the backups; without a backup disk, an export kept off the appliance is needed instead"
+        echo "the recovery copies in recovery/ on the disk are left on it with the backups; without a backup disk, $recovery_export_hint"
     fi
     # Paths only: a copy left may be the key staged for the next disk.
     copies=$(key_copies)
@@ -4867,8 +4915,8 @@ recovery_failed() {
 # Recovery) when what it holds changed, the backup disk is another one, or
 # the key's generation is another, or it is not there; WHY (set, start,
 # refresh, change) goes into its manifest. Nothing at all without a recovery
-# record (R2). Without a usable backup disk nothing is written, and it says
-# that an export is needed instead; with the data disk not in place neither,
+# record (R2). Without a usable backup disk nothing is written, and it
+# recommends an export instead; with the data disk not in place neither,
 # since the system disk underneath holds no configuration of its own. Fails
 # when a copy should have been written and was not (recovery_failed). The
 # caller holds recovery_lock.
@@ -4882,7 +4930,7 @@ recovery_refresh() {
     fi
     problem=$(recovery_disk_problem "$records/data.env" "$records/backup.env")
     if [ -n "$problem" ]; then
-        echo "no recovery copy on a backup disk: $problem; an export kept off the appliance is needed instead"
+        echo "no recovery copy on a backup disk: $problem; $recovery_export_hint"
         return 0
     fi
     if ! data_disk_placed; then
@@ -4996,7 +5044,7 @@ recovery_change() {
     fi
     current=''
     if [ -z "$identity" ]; then
-        echo "without the current passphrase the recovery key cannot be kept: a new key replaces it, every recovery copy of this appliance on the backup disk is deleted, and a new copy of the configuration as it is now is written; the pre-update backups taken before lose their copy, and files kept off the appliance open with the earlier passphrase only" >&2
+        echo "without the current passphrase the recovery key cannot be kept: a new key replaces it, every recovery copy of this appliance on the backup disk is deleted, and a new copy of the configuration as it is now is written; the pre-update backups taken before lose their copy, and exports made before open with the earlier passphrase only" >&2
         if [ -t 0 ]; then
             IFS= read -r -p "Replace the recovery key? [y/N] " answer || true
         else
@@ -5071,10 +5119,170 @@ recovery_change() {
         echo "the recovery passphrase is changed; these copies in $dir could not be rewritten or deleted, and open with the earlier passphrase only: ${left[*]}" >&2
         exit 1
     fi
-    echo "the recovery passphrase is changed; it is not stored on the appliance: keep it safe, off the appliance; files kept off the appliance from before open with the earlier passphrase"
+    echo "the recovery passphrase is changed; it is not stored on the appliance: keep it safe, off the appliance; exports made before open with the earlier passphrase"
 }
 
-# cmd_recovery set | refresh: as root.
+# recovery_export: `disks recovery export` (see Recovery), as root. The
+# export goes to the standard output the command was given, which must not
+# be a terminal; from the first check on, everything else the command prints
+# goes to stderr, so that nothing but the export reaches that output. Exits
+# 1, having written nothing to it, when it is refused; exits 1 as well when
+# the export fails on the way, and says that what was written is of no use.
+recovery_export() {
+    local problem source d dir bytes generation id
+    if [ -t 1 ]; then
+        echo "standard output is a terminal: an export is a binary file to keep off the appliance; send it there, for example ssh root@APPLIANCE /usr/libexec/kamerplanter/disks recovery export > kamerplanter.kpr; nothing is written" >&2
+        exit 1
+    fi
+    exec 3>&1 1>&2
+    if [ ! -e "$recovery_record" ] && [ ! -L "$recovery_record" ]; then
+        echo "no recovery passphrase is set: an export is encrypted to its key; set one first (disks recovery set); nothing is written"
+        exit 1
+    fi
+    problem=$(recovery_record_problem "$recovery_record")
+    if [ -n "$problem" ]; then
+        echo "the recovery record cannot be used: $problem; nothing is written"
+        exit 1
+    fi
+    exec 7>"$recovery_lock"
+    flock -n 7 || { echo "another disks recovery command is running; try again once it is done; nothing is written"; exit 1; }
+    # The lock of the update actions while the export streams: no cleanup
+    # deletes the backup, no switch or retirement moves or forgets it, and
+    # neither the guard nor the health check runs (update_quiet). The disk
+    # service's lock, which update_quiet takes as well, is not held on: it
+    # would keep the disk units from starting or stopping meanwhile.
+    update_quiet "export the recovery file"
+    exec 9>&-
+    if ! data_disk_placed; then
+        echo "the data disk kp-data is not in place, so the configuration and the pins on it cannot be read; nothing is written"
+        exit 1
+    fi
+    if ! source=$("$update_tool" export-source 3>&-); then
+        echo "no pre-update backup can be exported (see above), so nothing is written: an export holds the database of one, since the secrets restored without it lock a fresh database out; the next update takes a backup before the new version first starts"
+        exit 1
+    fi
+    d=$(recovery_field BACKUP <<<"$source")
+    dir=$(recovery_field DIR <<<"$source")
+    if ! backup_name_ok "$d" || [ -z "$dir" ]; then
+        echo "the update tool named no pre-update backup to export; nothing is written"
+        exit 1
+    fi
+    if ! id=$(appliance_id_ensure); then
+        echo "the ID of this appliance could not be recorded in $records/appliance-id; nothing is written"
+        exit 1
+    fi
+    generation=$(record_field GENERATION "$recovery_record")
+    bytes=$(du -sb -- "$dir" 2>/dev/null | cut -f1) || bytes=
+    echo "exporting the configuration, the secrets, the pins and the pre-update backup of ${d:7:12}, taken $(recovery_field BACKUP_TAKEN <<<"$source") on $(backup_where "$(recovery_field BACKUP_LOCATION <<<"$source")")${bytes:+ ($bytes bytes before encryption)}, to standard output, encrypted under generation $generation of the recovery key"
+    if ! recovery_export_write "$id" "$(recovery_field RELEASE <<<"$source")" "$source" >&3; then
+        exec 3>&-
+        log_event recovery-export-failed "an export with the pre-update backup of ${d:7:12} could not be written whole to standard output"
+        echo "the export failed: what reached standard output is incomplete and of no use; delete it"
+        exit 1
+    fi
+    exec 3>&-
+    record_set "$recovery_record" EXPORTED="$(now)" EXPORTED_BACKUP="$d" EXPORTED_GENERATION="$generation" ||
+        echo "the export is written, but $recovery_record could not record it"
+    log_event recovery-export "an export with the configuration, the secrets, the pins and the pre-update backup of ${d:7:12} was written to standard output, under generation $generation of the recovery key"
+    echo "the export is written: keep it off the appliance and apart from the passphrase, and check it with disks recovery verify FILE"
+}
+
+# recovery_verify FILE: `disks recovery verify FILE|-` (see Recovery). Reads
+# the header of FILE (- for standard input), asks for the passphrase once,
+# opens the identity wrapped in that header with it, and checks the rest end
+# to end through a pipe (recovery_check and recovery_check_problem in
+# /usr/lib/kamerplanter/env.sh); then says what the file holds. Writes
+# nothing anywhere, and needs no root. Exits 1, saying why, when the file
+# cannot be read, the passphrase does not open it, or it does not check.
+recovery_verify() {
+    local file=$1 name h report problem pass='' identity='' from='' kind manifest backup release n b
+    if [ "$file" = - ]; then
+        name="the file on standard input"
+        if [ -t 0 ]; then
+            echo "standard input is a terminal: give the recovery file on it (disks recovery verify - < FILE), or name it" >&2
+            exit 1
+        fi
+        if ! { exec 4</dev/tty; } 2>/dev/null; then
+            echo "with the recovery file on standard input the passphrase is asked for on the terminal, and there is none: name the file instead (disks recovery verify FILE), with the passphrase as the first line of standard input; nothing is checked" >&2
+            exit 1
+        fi
+        h=$(recovery_header_parse) || { echo "$name is no recovery file this release reads: ${h#PROBLEM=}" >&2; exit 1; }
+        IFS= read -rs -p "Recovery passphrase of the file: " pass <&4 || true
+        echo >&2
+        exec 4<&-
+    else
+        name=$file
+        if [ -d "$file" ] || [ ! -r "$file" ]; then
+            echo "$file cannot be read as a file" >&2
+            exit 1
+        fi
+        if [ -f "$file" ]; then
+            h=$(recovery_header_parse <"$file") || { echo "$name is no recovery file this release reads: ${h#PROBLEM=}" >&2; exit 1; }
+            from=$(($(recovery_field LENGTH <<<"$h") + 1))
+        else
+            # A pipe (a process substitution): read once, the header first.
+            exec 5<"$file"
+            h=$(recovery_header_parse <&5) || { echo "$name is no recovery file this release reads: ${h#PROBLEM=}" >&2; exit 1; }
+        fi
+        if [ -t 0 ]; then
+            IFS= read -rs -p "Recovery passphrase of the file: " pass || true
+            echo >&2
+        else
+            IFS= read -r pass || true
+            pass=${pass%$'\r'}
+        fi
+    fi
+    if [ -z "$pass" ]; then
+        echo "no passphrase given; nothing is checked" >&2
+        exit 1
+    fi
+    kind=$(recovery_field KIND <<<"$h")
+    echo "opening the key wrapped in the file with the passphrase: a few seconds, and about 256 MiB of memory" >&2
+    if ! identity=$(recovery_unwrap "$pass" "$(recovery_field WRAPPED <<<"$h")" 2>/dev/null) || [ -z "$identity" ]; then
+        pass=''
+        echo "the passphrase does not open the key wrapped in $name; nothing is checked" >&2
+        exit 1
+    fi
+    pass=''
+    echo "decrypting and checking it as it streams past, writing nothing" >&2
+    if [ -n "$from" ]; then
+        report=$(tail -c +"$from" -- "$file" | recovery_check "$identity" "$kind") || true
+    elif [ "$file" = - ]; then
+        report=$(recovery_check "$identity" "$kind") || true
+    else
+        report=$(recovery_check "$identity" "$kind" <&5) || true
+    fi
+    identity=''
+    problem=$(recovery_check_problem "$h" "$report")
+    if [ -n "$problem" ]; then
+        echo "$name does not check: $problem; nothing is changed" >&2
+        exit 1
+    fi
+    manifest=$(sed -n 's/^M //p' <<<"$report")
+    echo "$name checks: it opens with the passphrase, and what it holds matches its checksums; nothing is changed"
+    case $kind in
+        export) echo "  kind:          an export: the configuration, the secrets, the pins and the database of a pre-update backup" ;;
+        backup) echo "  kind:          a copy beside a pre-update backup: the configuration, the secrets and the pins at that backup" ;;
+        *) echo "  kind:          a copy of the configuration, the secrets and the pins" ;;
+    esac
+    release=$(recovery_field RELEASE <<<"$manifest")
+    echo "  written:       $(recovery_field CREATED <<<"$manifest")${release:+ by release $release}, on the appliance $(recovery_field APPLIANCE_ID <<<"$manifest")"
+    echo "  key:           generation $(recovery_field GENERATION <<<"$h")"
+    read -r n b <<<"$(sed -n 's/^FILES config //p' <<<"$report")"
+    echo "  configuration: ${n:-0} files, ${b:-0} bytes"
+    echo "  data release:  $(recovery_field DATA_RELEASE <<<"$manifest")"
+    [ "$kind" != copy ] || return 0
+    backup=$(recovery_field BACKUP <<<"$manifest")
+    printf '  backup:        of %s, taken %s' "${backup:7:12}" "$(recovery_field BACKUP_TAKEN <<<"$manifest")"
+    if [ "$kind" = export ]; then
+        read -r n b <<<"$(sed -n 's/^FILES backup //p' <<<"$report")"
+        printf '; %s files, %s bytes, matching the checksum recorded when it was taken\n' "${n:-0}" "${b:-0}"
+    else
+        printf '; the backup itself lies beside this copy on the backup disk\n'
+    fi
+}
+
+# cmd_recovery set | refresh | export | verify FILE: as root, but verify.
 #   set      sets the recovery passphrase (see Recovery): reads it
 #            (recovery_read_passphrase), wraps a new random age identity
 #            with it, checks it (recovery_new_key), and only then writes
@@ -5086,16 +5294,26 @@ recovery_change() {
 #   refresh  current.kpr when it changed (recovery_refresh), after the
 #            configuration check; nothing at all without a recovery record.
 #            Waits up to 120 seconds for another recovery command.
+#   export   an export to standard output (recovery_export).
+#   verify   checks a copy or an export, changing nothing (recovery_verify);
+#            any user may run it.
 cmd_recovery() {
     case ${1-} in
-        set | refresh) [ $# -eq 1 ] || usage ;;
+        set | refresh | export) [ $# -eq 1 ] || usage ;;
+        verify) [ $# -eq 2 ] || usage ;;
         *) usage ;;
     esac
-    [ "$(id -u)" = 0 ] || { echo "disks recovery $1 must be run as root" >&2; exit 1; }
+    if [ "$1" != verify ]; then
+        [ "$(id -u)" = 0 ] || { echo "disks recovery $1 must be run as root" >&2; exit 1; }
+    fi
     # shellcheck source=image/rootfs/usr/lib/kamerplanter/env.sh
     . /usr/lib/kamerplanter/env.sh
     local pass='' key problem
     label=recovery
+    case $1 in
+        export) recovery_export; return 0 ;;
+        verify) recovery_verify "$2"; return 0 ;;
+    esac
     if [ "$1" = refresh ]; then
         # R2: without a passphrase, not even a lock file.
         [ -e "$recovery_record" ] || [ -L "$recovery_record" ] || return 0
@@ -5124,14 +5342,14 @@ cmd_recovery() {
     fi
     key=''
     log_event recovery-set "a recovery passphrase is set in $recovery_record (scheme $recovery_scheme, generation 1); the passphrase is not stored"
-    # The copy on the backup disk (R3); without a usable one it says that an
-    # export is needed instead.
+    # The copy on the backup disk (R3); without a usable one it recommends an
+    # export instead.
     recovery_refresh set || true
     "$update_tool" issue >/dev/null 2>&1 || true
     echo "the recovery passphrase is set; it is not stored on the appliance: keep it safe, off the appliance, since nothing encrypted to its key can be opened without it"
 }
 
-usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 main() {
     case ${1-} in

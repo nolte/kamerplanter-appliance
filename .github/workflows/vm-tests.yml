@@ -690,8 +690,10 @@ jobs:
   # release on what the switch left there (d16-system). recovery sets the
   # recovery passphrase (r1, #232) on the appliance of backup, after the
   # notice its absence shows, checks its copies on the backup disk and
-  # changes it; recovery-older then boots a release before the copies (the
-  # variant pre-recovery, its scripts fetched below) on those disks (r7). A
+  # changes it; export writes an export over SSH without the backup disk and
+  # checks it with verify (x1); recovery-older then boots a release before the
+  # copies (the variant pre-recovery, its scripts fetched below) on those
+  # disks (r7). A
   # chain stays within the job's 120 minutes: the switch chain waits out one
   # health check of 4 minutes (d11).
   data-disk:
@@ -736,10 +738,11 @@ jobs:
             steps: build none data system system-older
             dev-disk: false
           # The recovery passphrase and its copies (#232): r1 on the
-          # appliance of d8, r7 on its disks.
+          # appliance of d8, the export x1 on it without the backup disk, r7
+          # on its disks.
           - name: recovery
             id: recovery
-            steps: build none data replace backup recovery recovery-older
+            steps: build none data replace backup recovery export recovery-older
             dev-disk: false
     steps:
       # The consent again, right after the build (#180); the comment above
@@ -904,6 +907,7 @@ jobs:
             .build/boot/*.disk.log
             .build/boot/*.status.txt
             .build/boot/*.switch-log.txt
+            .build/boot/x1-*.txt
           if-no-files-found: warn
           retention-days: 14
 
