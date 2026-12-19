@@ -4,7 +4,7 @@
 # about a day, so the base comes from the project's mirror of
 # quay.io/fedora/fedora-bootc:46 (.github/workflows/base-image-mirror.yml),
 # which keeps every digest it has seen; the digest is the upstream one.
-FROM ghcr.io/nolte/kamerplanter-appliance-base:46@sha256:f94b5286fb9b93ae209cec43c0c208a71582070c55052bf8b887fbaa49743013
+FROM ghcr.io/nolte/kamerplanter-appliance-base:46@sha256:7b68bd3cde729389a30bad05ab012d35cd51d605ec8a1d1330e3b800ad0a5bf4
 
 # OCI labels (spec/project/dockerfile-best-practices/ in nolte/claude-shared).
 # VERSION is the release version; bootc shows it as the version of a
