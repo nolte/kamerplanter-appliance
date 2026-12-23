@@ -62,9 +62,10 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 # Every age, age-keygen and python3 the code under test runs is one of these:
-# each notes its arguments in calls.log and its environment in env.log, then runs the
-# real one. With BREAK_ROUND_TRIP set, age -e -R encrypts to another, fresh key,
-# so that the round trip fails (U3).
+# each notes its arguments in calls.log and its environment in env.log, age also
+# its post-quantum settings in pqc.log, then runs the real one. With
+# BREAK_ROUND_TRIP set, age -e -R encrypts to another, fresh key, so that the
+# round trip fails (U3).
 mkdir -p "$work/bin"
 for tool in age age-keygen python3; do
     case $tool in
@@ -78,6 +79,9 @@ for tool in age age-keygen python3; do
 # their notes must not interleave inside a line.
 printf 'ARGV %s%s\n' "$tool" "\$(printf ' %s' "\$@")" >>"$work/calls.log"
 env | sed 's/^/ENV /' >>"$work/env.log"
+if [ "$tool" = age ]; then
+    printf '%s %s %s\n' "\${1-}" "\${AGE_PQC_REQUIRED-unset}" "\${AGE_PQC_WARNINGS-unset}" >>"$work/pqc.log"
+fi
 if [ "$tool" = age ] && [ -n "\${BREAK_ROUND_TRIP-}" ] && [ "\${1-}" = -e ] && [ "\${2-}" = -R ]; then
     exec "$real" -e -R <("$real_keygen" 2>/dev/null | "$real_keygen" -y)
 fi
@@ -130,7 +134,7 @@ expect "public key: a hybrid one" yes "$(key_ok "age1pq1$hybrid_body")"
 expect "public key: a hybrid one, a character short" no "$(key_ok "age1pq1${hybrid_body%q}")"
 expect "public key: a hybrid one, a character long" no "$(key_ok "age1pq1${hybrid_body}q")"
 expect "public key: a hybrid one, a character outside Bech32 (b)" no "$(key_ok "age1pq1b${hybrid_body%q}")"
-expect "public key: a hybrid one, a line end after it" no "$(key_ok "age1pq1$hybrid_body"$'\n')"
+expect "public key: a hybrid one, its last character a line end" no "$(key_ok "age1pq1${hybrid_body%q}"$'\n')"
 expect "public key: another type at the length of a hybrid one" no "$(key_ok "age1pz1$hybrid_body")"
 expect "public key: the prefix of a hybrid one at the length of X25519" no "$(key_ok "age1pq1${hybrid_body:0:55}")"
 expect "public key: too short" no "$(recovery_recipient_ok age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8 && echo yes || echo no)"
@@ -180,6 +184,11 @@ expect "argv: the helper wrapped with age -p" yes "$(grep -qxF "ARGV python3 -I 
 expect "argv: and unwrapped with age -d" yes "$(grep -qxF "ARGV python3 -I $helper age -d" "$work/calls.log" && echo yes)"
 expect "argv: the key generated as X25519 by name, no other generated" "ARGV age-keygen -pq=false" \
     "$(grep '^ARGV age-keygen' "$work/calls.log" | grep -vx 'ARGV age-keygen -y' | sort -u)"
+# age's post-quantum settings (env.sh) reach every age, the direct calls and
+# those of the helper, and its warning about X25519 keys does not show.
+pqc='ALLOW_INSECURE SILENCE_I_KNOW_ITS_NOT_SAFE'
+expect "age: every call with the post-quantum settings of env.sh" "-d $pqc|-e $pqc|-p $pqc" "$(sort -u "$work/pqc.log" | paste -sd'|')"
+expect "set: no warning of age in what it says" "" "$(grep -F 'age: warning' "$ok/out")"
 leaks() {  # leaks: the files below work that hold the passphrase or an age identity
     grep -rlaF -e "$PASS" -e AGE-SECRET-KEY "$work" | sed "s|^$work/||" | sort | paste -sd' '
 }

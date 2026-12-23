@@ -611,6 +611,8 @@ expect "hybrid: a key wrapped with the passphrase" age1pq1 "${hybrid_recipient:0
 # an X25519 key above.
 new_sandbox
 recipient=$hybrid_recipient wrapped=$hybrid key_record "$SB/var/lib/kamerplanter/disks/recovery.env"
+held=$(record_field RECIPIENT "$SB/var/lib/kamerplanter/disks/recovery.env")
+expect "hybrid: the record of the cleanup holds a hybrid key" "age1pq1|1959" "${held:0:7}|${#held}"
 cleanup_layout
 tool fetch >/dev/null
 expect "hybrid: the cleanup keeps B as the newest on the backup disk" "b c|b c current.kpr f|b" "$(left)"

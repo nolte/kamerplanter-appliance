@@ -979,6 +979,20 @@ recovery_passphrase_min=12
 recovery_passphrase_max=1024
 recovery_notice='no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)'
 
+# What age does with a key that is not post-quantum (X25519), set here instead
+# of left to age's defaults, for every age the scripts run, directly or
+# through age-passphrase.py. Since 1.4.0 age warns on stderr when it encrypts
+# to such a key or decrypts with one; the administrator cannot act on that,
+# since this release generates X25519 on purpose (recovery_wrap). And age
+# announces a default that refuses to encrypt to such a key (its
+# ALLOW_ONLY_DECRYPT), which would end the copies and exports of every
+# appliance whose record holds one. age comes unpinned from Fedora, so either
+# could change with any build. Records with an X25519 key need this also once
+# new keys are hybrid (#256). age 1.3 reads neither variable; age refuses a
+# value it does not know, and then the build fails (image/Containerfile).
+export AGE_PQC_REQUIRED=ALLOW_INSECURE
+export AGE_PQC_WARNINGS=SILENCE_I_KNOW_ITS_NOT_SAFE
+
 # recovery_passphrase_problem PASSPHRASE [AGAIN]: why PASSPHRASE is not taken
 # as a recovery passphrase; empty when it is. AGAIN, when given, is the
 # second entry, which must be the same. A control character is refused: the
