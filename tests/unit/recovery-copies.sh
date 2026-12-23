@@ -27,8 +27,8 @@
 #       this appliance's copies deleted), a change interrupted before the
 #       record and run again, a copy the change did not reach; no
 #       passphrase, identity or public key in an argument, output or file
-# Needs age and age-keygen (ci.yml installs them), python3, jq and getfattr;
-# no root, no disk and no VM. Every wrap or unwrap runs age's scrypt (about
+# Needs age and age-keygen 1.3 or newer (ci.yml installs them), python3, jq and
+# getfattr; no root, no disk and no VM. Every wrap or unwrap runs age's scrypt (about
 # 256 MiB and a second).
 #
 # Usage: tests/unit/recovery-copies.sh
@@ -41,6 +41,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/image/rootfs/usr/libexec/kamerplanter/disks"
 # shellcheck source=tests/unit/lib/sandbox.sh
 . "$root/tests/unit/lib/sandbox.sh"
+# shellcheck source=tests/unit/lib/age.sh
+. "$root/tests/unit/lib/age.sh"
 set +e
 
 failures=0
@@ -56,13 +58,10 @@ yes_no() { if "$@"; then echo yes; else echo no; fi; }
 names() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | paste -sd' '; }  # names DIR: what DIR holds, sorted
 exists() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 
+age_ready || exit 1
 real_age=$(command -v age)
 real_keygen=$(command -v age-keygen)
 real_python=$(command -v python3)
-if [ -z "$real_age" ] || [ -z "$real_keygen" ] || [ -z "$real_python" ]; then
-    echo "FAIL  age, age-keygen and python3 are needed (ci.yml installs age)"
-    exit 1
-fi
 # Every call of env.sh's age_passphrase in this file runs the helper of the tree.
 age_passphrase_helper=$root/image/rootfs/usr/lib/kamerplanter/age-passphrase.py
 # The passphrases of the cases.
@@ -604,12 +603,42 @@ expect "replace: logged" "recovery-replaced" "$(jq -r .event "$b/disks/log.jsonl
 expect "replace: the status names the backup without a copy" "  the pre-update backup of ${D:7:12} on the backup disk has no copy beside it" \
     "$(details "$b" | grep -F 'has no copy beside it')"
 
+# --- #255: a hybrid key, which a later release sets and this one reads ---
+hybrid=$(hybrid_wrap "$PASS")
+hybrid_recipient=$(recovery_recipient "$PASS" "$hybrid")
+expect "hybrid: a key wrapped with the passphrase" age1pq1 "${hybrid_recipient:0:7}"
+# The hold (recovery_hold): the newest backup survives the cleanup, as with
+# an X25519 key above.
+new_sandbox
+recipient=$hybrid_recipient wrapped=$hybrid key_record "$SB/var/lib/kamerplanter/disks/recovery.env"
+held=$(record_field RECIPIENT "$SB/var/lib/kamerplanter/disks/recovery.env")
+expect "hybrid: the record of the cleanup holds a hybrid key" "age1pq1|1959" "${held:0:7}|${#held}"
+cleanup_layout
+tool fetch >/dev/null
+expect "hybrid: the cleanup keeps B as the newest on the backup disk" "b c|b c current.kpr f|b" "$(left)"
+# The copies: written by the refresh and beside a backup, then their headers
+# rewritten by a change of the passphrase, the key staying the hybrid one.
+y=$work/hybrid
+recipient=$hybrid_recipient wrapped=$hybrid prepared "$y"
+yd=$y/backup/recovery
+yf() { record_field "$1" "$y/disks/recovery.env"; }
+expect "hybrid: the copies written" "current.kpr $D.kpr $E.kpr" "$(names "$yd")"
+for name in current.kpr "$D.kpr"; do
+    expect "hybrid: $name opens with the passphrase" yes "$(opens "$PASS" "$yd/$name" >/dev/null 2>&1 && echo yes || echo no)"
+done
+expect "hybrid: the passphrase changed with the current one, the key kept, generation 2" "0|same|2" \
+    "$(set_on "$y" "$PASS"$'\n'"$NEWPASS"$'\n')|$([ "$(yf RECIPIENT)" = "$hybrid_recipient" ] && echo same)|$(yf GENERATION)"
+for name in current.kpr "$D.kpr"; do
+    expect "hybrid: $name opens with the new passphrase, not with the earlier one" "yes|no" \
+        "$(opens "$NEWPASS" "$yd/$name" >/dev/null 2>&1 && echo yes || echo no)|$(opens "$PASS" "$yd/$name" >/dev/null 2>&1 && echo yes || echo no)"
+done
+
 # No passphrase, no identity and no public key in an argument of any command
 # run, in an output or in a file; the public keys only in the records.
 expect "secrets: no passphrase or identity in any file, output or argument" "" \
     "$(grep -rlaF -e "$PASS" -e "$NEWPASS" -e AGE-SECRET-KEY "$work" | sed "s|^$work/||" | sort | paste -sd' ')"
 expect "secrets: the public keys only in the records" "" \
-    "$(grep -rlaF -e "$recipient" -e "$recipient2" "$work" | grep -v -e '/recovery\.env$' -e '/r9-record$' | sed "s|^$work/||" | sort | paste -sd' ')"
+    "$(grep -rlaF -e "$recipient" -e "$recipient2" -e "$hybrid_recipient" "$work" | grep -v -e '/recovery\.env$' -e '/r9-record$' | sed "s|^$work/||" | sort | paste -sd' ')"
 expect "secrets: age ran with no key in its arguments" yes \
     "$(grep -q '^ARGV age ' "$work/calls.log" && ! grep -q 'age1' "$work/calls.log" && echo yes)"
 

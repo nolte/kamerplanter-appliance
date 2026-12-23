@@ -56,21 +56,51 @@ RUN python3 -I -c 'import hashlib; n = 1 << 15; r = 8; p = 1; assert len(hashlib
 # The recovery passphrase (E19) goes to age only through a pseudo-terminal
 # (/usr/lib/kamerplanter/age-passphrase.py, age_passphrase in
 # /usr/lib/kamerplanter/env.sh): age reads a passphrase from its terminal
-# alone. The build fails unless age and tar run, and a new identity wrapped
-# with a passphrase through that path opens with it to an identity whose
-# public key a test message encrypted to decrypts with, and does not open
-# with another passphrase: the functions `disks recovery set` runs. Nothing
-# of it is written to a file; the build log shows the versions and the
-# installed size of both packages (the image grows by it, F5, F6).
-RUN bash -euo pipefail -c '. /usr/lib/kamerplanter/env.sh \
-    && age --version && age-keygen --version && tar --version | sed -n 1p \
-    && rpm -q --qf "%{NAME} %{VERSION}-%{RELEASE}: %{SIZE} bytes installed\n" age tar \
-    && pass="build-check-passphrase" \
-    && wrapped=$(recovery_wrap "$pass") \
-    && recipient=$(recovery_recipient "$pass" "$wrapped") \
-    && recovery_round_trip "$pass" "$wrapped" "$recipient" \
-    && ! recovery_recipient "another-passphrase" "$wrapped" >/dev/null 2>&1 \
-    && echo "age: a wrapped identity opens with its passphrase only, through age-passphrase.py"'
+# alone. The build fails, naming the step, unless age and tar run and two
+# identities wrapped with a passphrase through that path can be used: each
+# opens with it to an identity whose public key a test message encrypted to
+# decrypts with, and does not open with another passphrase.
+#   X25519   as recovery_wrap makes it for `disks recovery set`; the build
+#            fails when it is of another type. age comes unpinned from Fedora,
+#            and age-keygen's default type changed with 1.4.0 (#255).
+#   hybrid   post-quantum, wrapped as a later release will write it: this
+#            release only reads it.
+# age runs with the post-quantum settings of env.sh (AGE_PQC_REQUIRED,
+# AGE_PQC_WARNINGS). The build also fails when age says anything on stderr
+# while it encrypts the test message: a later age that ignores or renames
+# them is noticed here, not by an administrator.
+# Nothing of it is written to a file; the build log shows the versions, the
+# installed size of both packages (the image grows by it, F5, F6), the
+# lengths of the public and the wrapped keys, and, when the test message
+# fails the build, what age said. age-keygen's stderr is dropped: it holds
+# the public key.
+RUN bash -euo pipefail -c '. /usr/lib/kamerplanter/env.sh; \
+    fail() { echo "recovery key check failed: $1" >&2; exit 1; }; \
+    pass="build-check-passphrase"; \
+    check_key() { \
+        local length problem recipient said; \
+        length=$(recovery_unwrap "$pass" "$2" | age-keygen -y 2>/dev/null | tr -d "\n" | wc -c) \
+            || fail "$1: the wrapped key does not open with its passphrase to an age identity"; \
+        echo "age: $1: public key of $length characters, wrapped key of ${#2}"; \
+        problem=$(recovery_wrapped_problem "$2"); \
+        [ -z "$problem" ] || fail "$1: recovery_wrapped_problem says: $problem"; \
+        recipient=$(recovery_recipient "$pass" "$2") || fail "$1: recovery_recipient does not take the public key"; \
+        [[ $recipient =~ $3 ]] || fail "$1: the key generated is of another type"; \
+        said=$(recovery_round_trip "$pass" "$2" "$recipient" 2>&1) \
+            || fail "$1: a test message does not decrypt (recovery_round_trip): $said"; \
+        [ -z "$said" ] || fail "$1: age is not silent when it encrypts to the key (AGE_PQC_* in env.sh): $said"; \
+        ! recovery_recipient "another-passphrase" "$2" >/dev/null 2>&1 || fail "$1: another passphrase opens the wrapped key"; \
+    }; \
+    age --version || fail "age does not run"; \
+    age-keygen --version || fail "age-keygen does not run"; \
+    tar --version | sed -n 1p || fail "tar does not run"; \
+    rpm -q --qf "%{NAME} %{VERSION}-%{RELEASE}: %{SIZE} bytes installed\n" age tar || fail "rpm does not know age and tar"; \
+    wrapped=$(recovery_wrap "$pass") || fail "X25519: recovery_wrap could not generate and wrap a key"; \
+    check_key X25519 "$wrapped" "^age1[^1]{58}$"; \
+    wrapped=$({ printf "%s\n" "$pass"; age-keygen -pq 2>/dev/null | grep -v "^#"; } | age_passphrase -p | base64 -w0) \
+        || fail "hybrid: a key could not be generated and wrapped"; \
+    check_key hybrid "$wrapped" "^age1pq1"; \
+    echo "age: a wrapped identity of either type opens with its passphrase only, through age-passphrase.py"'
 
 # The public half of the shared key that signs released system images.
 # Updates are verified against it (spec/update-and-rollback/ B3); a build
