@@ -18,8 +18,8 @@
 #       passphrase or a confirmation (the change itself, U9, is in
 #       tests/unit/recovery-copies.sh)
 #   U4  R2: the notice without a record, in the three places; nothing written
-# Needs age and age-keygen (ci.yml installs them), python3 and jq; no root,
-# no disk and no VM. Every wrap or unwrap runs age's scrypt (about 256 MiB
+# Needs age and age-keygen 1.3 or newer (ci.yml installs them), python3 and jq;
+# no root, no disk and no VM. Every wrap or unwrap runs age's scrypt (about 256 MiB
 # and a second).
 #
 # Usage: tests/unit/recovery.sh
@@ -32,6 +32,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/image/rootfs/usr/libexec/kamerplanter/disks"
 # shellcheck source=tests/unit/lib/sandbox.sh
 . "$root/tests/unit/lib/sandbox.sh"
+# shellcheck source=tests/unit/lib/age.sh
+. "$root/tests/unit/lib/age.sh"
 set +e
 
 failures=0
@@ -44,13 +46,10 @@ expect() {  # expect NAME EXPECTED ACTUAL
     fi
 }
 
+age_ready || exit 1
 real_age=$(command -v age)
 real_keygen=$(command -v age-keygen)
 real_python=$(command -v python3)
-if [ -z "$real_age" ] || [ -z "$real_keygen" ] || [ -z "$real_python" ]; then
-    echo "FAIL  age, age-keygen and python3 are needed (ci.yml installs age)"
-    exit 1
-fi
 echo "age $("$real_age" --version 2>&1)"
 helper=$root/image/rootfs/usr/lib/kamerplanter/age-passphrase.py
 # Every call of env.sh's age_passphrase in this file runs the helper of the tree.
@@ -63,9 +62,10 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 # Every age, age-keygen and python3 the code under test runs is one of these:
-# each notes its arguments in calls.log and its environment in env.log, then runs the
-# real one. With BREAK_ROUND_TRIP set, age -e -R encrypts to another, fresh key,
-# so that the round trip fails (U3).
+# each notes its arguments in calls.log and its environment in env.log, age also
+# its post-quantum settings in pqc.log, then runs the real one. With
+# BREAK_ROUND_TRIP set, age -e -R encrypts to another, fresh key, so that the
+# round trip fails (U3).
 mkdir -p "$work/bin"
 for tool in age age-keygen python3; do
     case $tool in
@@ -79,6 +79,9 @@ for tool in age age-keygen python3; do
 # their notes must not interleave inside a line.
 printf 'ARGV %s%s\n' "$tool" "\$(printf ' %s' "\$@")" >>"$work/calls.log"
 env | sed 's/^/ENV /' >>"$work/env.log"
+if [ "$tool" = age ]; then
+    printf '%s %s %s\n' "\${1-}" "\${AGE_PQC_REQUIRED-unset}" "\${AGE_PQC_WARNINGS-unset}" >>"$work/pqc.log"
+fi
 if [ "$tool" = age ] && [ -n "\${BREAK_ROUND_TRIP-}" ] && [ "\${1-}" = -e ] && [ "\${2-}" = -R ]; then
     exec "$real" -e -R <("$real_keygen" 2>/dev/null | "$real_keygen" -y)
 fi
@@ -124,6 +127,16 @@ expect "passphrase: a short one is refused before the second entry is compared" 
     "$(recovery_passphrase_problem short other)"
 expect "public key: a real one" yes "$(recovery_recipient_ok age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p && echo yes)"
 expect "public key: a character outside Bech32 (b)" no "$(recovery_recipient_ok age1bl3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p && echo yes || echo no)"
+# A hybrid key (#255), each near miss one step away from the synthetic one.
+hybrid_body=$(printf 'q%.0s' {1..1952})
+key_ok() { if recovery_recipient_ok "$1"; then echo yes; else echo no; fi; }
+expect "public key: a hybrid one" yes "$(key_ok "age1pq1$hybrid_body")"
+expect "public key: a hybrid one, a character short" no "$(key_ok "age1pq1${hybrid_body%q}")"
+expect "public key: a hybrid one, a character long" no "$(key_ok "age1pq1${hybrid_body}q")"
+expect "public key: a hybrid one, a character outside Bech32 (b)" no "$(key_ok "age1pq1b${hybrid_body%q}")"
+expect "public key: a hybrid one, its last character a line end" no "$(key_ok "age1pq1${hybrid_body%q}"$'\n')"
+expect "public key: another type at the length of a hybrid one" no "$(key_ok "age1pz1$hybrid_body")"
+expect "public key: the prefix of a hybrid one at the length of X25519" no "$(key_ok "age1pq1${hybrid_body:0:55}")"
 expect "public key: too short" no "$(recovery_recipient_ok age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8 && echo yes || echo no)"
 
 # --- U1, U2, U3: a passphrase set ---
@@ -141,6 +154,7 @@ expect "record: usable" "" "$(recovery_record_problem "$rec")"
 recipient=$(field RECIPIENT "$ok")
 wrapped=$(field WRAPPED "$ok")
 expect "record: an age public key" yes "$(recovery_recipient_ok "$recipient" && echo yes)"
+expect "record: the public key is X25519 (#255)" yes "$([[ $recipient =~ ^age1[^1]{58}$ ]] && echo yes)"
 expect "record: logged without a secret" "recovery-set" "$(jq -r .event "$ok/disks/log.jsonl" 2>&1)"
 # U1: a plain age file of age's passphrase format, which stock age opens with
 # the passphrase alone (here through the helper, which only types it).
@@ -153,6 +167,8 @@ unwrapped_key() {  # unwrapped_key PASSPHRASE: the public key of what stock age 
 expect "unwrap: with the passphrase, the identity of the public key recorded" "$recipient" "$(unwrapped_key "$PASS")"
 expect "unwrap: it holds one age identity" 1 \
     "$({ printf '%s\n' "$PASS"; base64 -d <<<"$wrapped"; } | python3 -I "$helper" age -d 2>/dev/null | grep -c '^AGE-SECRET-KEY-1')"
+expect "unwrap: and nothing beside it" 1 \
+    "$({ printf '%s\n' "$PASS"; base64 -d <<<"$wrapped"; } | python3 -I "$helper" age -d 2>/dev/null | wc -l)"
 expect "unwrap: another passphrase opens nothing" "1|" \
     "$({ printf '%s\n' "$WRONG"; base64 -d <<<"$wrapped"; } | python3 -I "$helper" age -d >"$work/wrong.out" 2>/dev/null; echo "$?|$(cat "$work/wrong.out")")"
 expect "unwrap: the passphrase with the line end of a terminal (CR) opens it" "$recipient" "$(unwrapped_key "$PASS"$'\r')"
@@ -166,6 +182,13 @@ expect "helper: no passphrase line" 2 "$(printf '' | python3 -I "$helper" age -d
 # them, in the output, or in any file (the sandbox, TMPDIR in it, the logs).
 expect "argv: the helper wrapped with age -p" yes "$(grep -qxF "ARGV python3 -I $helper age -p" "$work/calls.log" && echo yes)"
 expect "argv: and unwrapped with age -d" yes "$(grep -qxF "ARGV python3 -I $helper age -d" "$work/calls.log" && echo yes)"
+expect "argv: the key generated as X25519 by name, no other generated" "ARGV age-keygen -pq=false" \
+    "$(grep '^ARGV age-keygen' "$work/calls.log" | grep -vx 'ARGV age-keygen -y' | sort -u)"
+# age's post-quantum settings (env.sh) reach every age, the direct calls and
+# those of the helper, and its warning about X25519 keys does not show.
+pqc='ALLOW_INSECURE SILENCE_I_KNOW_ITS_NOT_SAFE'
+expect "age: every call with the post-quantum settings of env.sh" "-d $pqc|-e $pqc|-p $pqc" "$(sort -u "$work/pqc.log" | paste -sd'|')"
+expect "set: no warning of age in what it says" "" "$(grep -F 'age: warning' "$ok/out")"
 leaks() {  # leaks: the files below work that hold the passphrase or an age identity
     grep -rlaF -e "$PASS" -e AGE-SECRET-KEY "$work" | sed "s|^$work/||" | sort | paste -sd' '
 }
@@ -226,6 +249,27 @@ expect "record problem: no public key" "$work/rec.env holds no public key" "$(pr
 expect "record problem: no wrapped key" "$work/rec.env holds no wrapped key" "$(problem_of "${good/WRAPPED=/WRAPPED=!}")"
 ln -sfn "$rec" "$work/link.env"
 expect "record problem: a symbolic link" "$work/link.env is not a regular file" "$(recovery_record_problem "$work/link.env")"
+
+# --- #255: the keys this release reads and does not write ---
+# A hybrid key, as a later release wraps it: after a rollback to this one,
+# its record is as usable as one set here.
+hybrid=$(hybrid_wrap "$PASS")
+hybrid_recipient=$(recovery_recipient "$PASS" "$hybrid")
+expect "hybrid: opens with the passphrase to a hybrid public key of 1959 characters" "age1pq1|1959" \
+    "${hybrid_recipient:0:7}|${#hybrid_recipient}"
+expect "hybrid: opens with no other passphrase" "1|" "$(r=$(recovery_recipient "$WRONG" "$hybrid" 2>/dev/null); echo "$?|$r")"
+expect "hybrid: round trip" 0 "$(recovery_round_trip "$PASS" "$hybrid" "$hybrid_recipient"; echo "$?")"
+expect "hybrid: the wrapped key is taken from a file" "" "$(recovery_wrapped_problem "$hybrid")"
+printf 'SCHEME=%s\nRECIPIENT=%s\nWRAPPED=%s\nSET=2026-01-01T00:00:00Z\nGENERATION=1\n' \
+    "$recovery_scheme" "$hybrid_recipient" "$hybrid" >"$work/hybrid.env"
+expect "hybrid: the record is usable, the passphrase set" "|ready|passphrase set on 2026-01-01T00:00:00Z" \
+    "$(recovery_record=$work/hybrid.env; recovery_record_problem "$recovery_record"; echo "|$(recovery_ready && echo ready)|$(recovery_status)")"
+# v0.1.0 wrapped age-keygen's whole output, its comments included.
+commented=$({ printf '%s\n' "$PASS"; age-keygen -pq=false 2>/dev/null; } | age_passphrase -p | base64 -w0)
+commented_recipient=$(recovery_recipient "$PASS" "$commented")
+expect "v0.1.0: a key wrapped with its comments is still read" "62|0|" \
+    "${#commented_recipient}|$(recovery_round_trip "$PASS" "$commented" "$commented_recipient"; echo "$?")|$(recovery_wrapped_problem "$commented")"
+expect "secrets: none in any file after the other keys" "" "$(leaks)"
 
 # --- U4: R2, the notice while no passphrase is set ---
 notice='no passphrase set; the configuration, secrets and pins cannot be recovered when the data disk is lost (set one: disks recovery set)'

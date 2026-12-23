@@ -35,8 +35,8 @@
 #     and requested past it without asking the database; `disks name` and
 #     `disks recovery export` refused while a recovery is unsettled
 #   - no passphrase, identity or public key in an argument, output or file
-# Needs age and age-keygen (ci.yml installs them), python3, jq, getfattr,
-# flock and GNU tar; no root, no disk and no VM. Every unwrap runs age's
+# Needs age and age-keygen 1.3 or newer (ci.yml installs them), python3, jq,
+# getfattr, flock and GNU tar; no root, no disk and no VM. Every unwrap runs age's
 # scrypt (about 256 MiB and a second).
 #
 # Usage: tests/unit/recover.sh
@@ -47,6 +47,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/image/rootfs/usr/lib/kamerplanter/env.sh"
 # shellcheck source=image/rootfs/usr/libexec/kamerplanter/disks
 . "$root/image/rootfs/usr/libexec/kamerplanter/disks"
+# shellcheck source=tests/unit/lib/age.sh
+. "$root/tests/unit/lib/age.sh"
 set +e
 
 failures=0
@@ -64,13 +66,7 @@ starts() {  # starts NAME PREFIX ACTUAL
 exists() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 has() { if grep -qF -- "$1" "$2" 2>/dev/null; then echo yes; else echo no; fi; }  # has TEXT FILE
 
-real_age=$(command -v age)
-real_keygen=$(command -v age-keygen)
-real_python=$(command -v python3)
-if [ -z "$real_age" ] || [ -z "$real_keygen" ] || [ -z "$real_python" ]; then
-    echo "FAIL  age, age-keygen and python3 are needed (ci.yml installs age)"
-    exit 1
-fi
+age_ready || exit 1
 # Every call of env.sh's age_passphrase in this file runs the helper of the
 # tree.
 age_passphrase_helper=$root/image/rootfs/usr/lib/kamerplanter/age-passphrase.py
@@ -578,6 +574,22 @@ expect "export: placed by the unit" "placed|FIXTURE_SETTING=from-the-source|pin-
 expect "export: a second recovery is refused while the first is not settled" "1|yes" \
     "$(recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export.kpr")|$(said "$R" 'a recovery is placed already')"
 
+# From an export whose key is hybrid, which a later release sets and this one
+# reads (#255).
+hybrid=$(hybrid_wrap "$PASS")
+hybrid_recipient=$(recovery_recipient "$PASS" "$hybrid")
+(
+    stubs
+    recipient=$hybrid_recipient wrapped=$hybrid source_appliance "$work/hybrid-source" >"$work/hybrid-source.lines"
+    recovery_export_write "$ID" 1.1.0 "$(cat "$work/hybrid-source.lines")" >"$work/export-hybrid.kpr"
+)
+R=$work/r1h
+rc=$(recover_on "$R" "$PASS"$'\nyes' --from-export "$work/export-hybrid.kpr")
+on "$R" recover_run system >/dev/null
+expect "export with a hybrid key: requested, then placed by the unit" \
+    "age1pq1|1|placed|FIXTURE_SETTING=from-the-source|pin-from-the-source|db-from-the-source|vk-from-the-source" \
+    "${hybrid_recipient:0:7}|$rc|$(state_of "$R")|$(on "$R" words_sys)"
+
 # From the backup disk: the database beside the copy, the configuration of
 # the newest current.kpr (OQ-7).
 R=$work/r2
@@ -913,7 +925,7 @@ done
 expect "secrets: no passphrase in any file, output or argument" "" "$(grep -rlaF -e "$PASS" -e "$WRONG" "$work" 2>/dev/null)"
 expect "secrets: no identity in any file, output or argument" "" "$(grep -rlaF AGE-SECRET-KEY "$work" 2>/dev/null)"
 expect "secrets: the public key only in the recovery records" "" \
-    "$(grep -rlaF "$recipient" "$work" 2>/dev/null | grep -v '/disks/recovery\.env$')"
+    "$(grep -rlaF -e "$recipient" -e "$hybrid_recipient" "$work" 2>/dev/null | grep -v '/disks/recovery\.env$')"
 expect "secrets: no key in an argument" no "$(has age1 "$work/calls.log")"
 expect "secrets: age decrypted with an identity from a pipe" yes "$(grep -Eq '^ARGV age -d -i /dev/fd/[0-9]+$' "$work/calls.log" && echo yes)"
 expect "secrets: age only with a passphrase on its terminal, or a key from a pipe" "" \
