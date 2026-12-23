@@ -1033,15 +1033,36 @@ recovery_read_passphrase() {
 # the passphrase on a pseudo-terminal, where the helper types it.
 age_passphrase() { python3 -I "$age_passphrase_helper" age "$@"; }
 
-# recovery_recipient_ok VALUE: whether VALUE is an age public key (X25519:
-# age1 and 58 characters of Bech32).
-recovery_recipient_ok() { [[ $1 =~ ^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$ ]]; }
+# recovery_recipient_ok VALUE: whether VALUE is an age public key of one of
+# the two types this release reads, each at its exact length:
+#   X25519   age1 and 58 characters of Bech32: 62
+#   hybrid   (ML-KEM-768 and X25519, post-quantum) age1pq1 and 1952: 1959.
+#            Its 1184 + 32 bytes are 1946 characters of five bits, and the
+#            checksum 6. Computed from the format; the build prints the
+#            length it measures (image/Containerfile).
+# The character 1 is not in Bech32's set, so no key passes for both.
+recovery_recipient_ok() {
+    [[ $1 =~ ^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$ ]] ||
+        { [ "${#1}" = 1959 ] && [[ $1 =~ ^age1pq1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]+$ ]]; }
+}
 
 # recovery_wrap PASSPHRASE: prints a new random age identity wrapped with
 # PASSPHRASE: the age file (scrypt recipient) in base64 on one line. The
 # identity goes from age-keygen into the pipe to age only.
+#
+# The key is X25519, asked for by name: age-keygen generates a hybrid key by
+# default since 1.4.0. The first release, v0.1.0, takes a record with a
+# hybrid key for broken; after a rollback to it, its cleanup would no longer
+# hold the newest backup on the backup disk (recovery_hold) and would delete
+# it. So this release reads both types and still writes X25519; a later one
+# generates hybrid keys (#255).
+#
+# Only the line of the private key is wrapped, not the comments age-keygen
+# writes above it: one repeats the public key, and with a hybrid one the
+# wrapped key would exceed what recovery_wrapped_problem takes. Records set
+# by v0.1.0 hold the comments, which age skips.
 recovery_wrap() {
-    { printf '%s\n' "$1"; age-keygen 2>/dev/null; } | age_passphrase -p | base64 -w0
+    { printf '%s\n' "$1"; age-keygen -pq=false 2>/dev/null | grep -v '^#'; } | age_passphrase -p | base64 -w0
 }
 
 # recovery_unwrap PASSPHRASE WRAPPED: writes the identity that WRAPPED
@@ -1146,7 +1167,8 @@ recovery_status() {
 #          empty for a copy>
 #   DATA_RELEASE=<the release of the data, or unknown>
 #   <an empty line>
-#   <age v1, binary, to the X25519 public key>
+#   <age v1, binary, to the public key of recovery_record (X25519, or hybrid
+#   in a file of a later release; recovery_recipient_ok)>
 #
 # Each file carries the wrapped identity, so it opens with the passphrase
 # alone, also on another machine and with stock age, by hand: the header's
@@ -1576,7 +1598,7 @@ recovery_copy_own() {
 }
 
 # recovery_manifest IDENTITY FILE: the manifest of the recovery file FILE,
-# decrypted with the age identity IDENTITY (the text age-keygen writes),
+# decrypted with the age identity IDENTITY (the text recovery_unwrap prints),
 # which goes to age through a pipe only: never to a file or an argument.
 # Fails, saying why on stderr, when the header is not taken, the payload
 # does not open with IDENTITY, its first member is not manifest.env, or the

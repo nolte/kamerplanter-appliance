@@ -28,8 +28,8 @@
 #     the export recommended while no backup disk takes copies
 #   - no passphrase, identity or public key in an argument, output or file,
 #     and the configuration and the backup nowhere in the clear
-# Needs age and age-keygen (ci.yml installs them), python3, jq, getfattr,
-# setsid and GNU tar; no root, no disk and no VM. Every wrap or unwrap runs
+# Needs age and age-keygen 1.3 or newer (ci.yml installs them), python3, jq,
+# getfattr, setsid and GNU tar; no root, no disk and no VM. Every wrap or unwrap runs
 # age's scrypt (about 256 MiB and a second).
 #
 # Usage: tests/unit/recovery-export.sh
@@ -44,6 +44,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/tests/unit/lib/sandbox.sh"
 # shellcheck source=tests/unit/lib/search.sh
 . "$root/tests/unit/lib/search.sh"
+# shellcheck source=tests/unit/lib/age.sh
+. "$root/tests/unit/lib/age.sh"
 set +e
 
 failures=0
@@ -58,13 +60,8 @@ expect() {  # expect NAME EXPECTED ACTUAL
 exists() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 has() { if grep -qF -- "$1" "$2" 2>/dev/null; then echo yes; else echo no; fi; }  # has TEXT FILE
 
-real_age=$(command -v age)
-real_keygen=$(command -v age-keygen)
+age_ready || exit 1
 real_python=$(command -v python3)
-if [ -z "$real_age" ] || [ -z "$real_keygen" ] || [ -z "$real_python" ]; then
-    echo "FAIL  age, age-keygen and python3 are needed (ci.yml installs age)"
-    exit 1
-fi
 # Every call of env.sh's age_passphrase and recovery_check in this file runs
 # the helpers of the tree.
 age_passphrase_helper=$root/image/rootfs/usr/lib/kamerplanter/age-passphrase.py
@@ -477,11 +474,24 @@ expect "update status: the last export, the export recommended" \
     "$(grep -e '^  exported:' -e '^  copies:' "$SB/out" | paste -sd'|')"
 expect "update status: never the public key" no "$(has "$recipient" "$SB/out")"
 
+# --- #255: a hybrid key, which a later release sets and this one reads ---
+hybrid=$(hybrid_wrap "$PASS")
+hybrid_recipient=$(recovery_recipient "$PASS" "$hybrid")
+expect "hybrid: a key wrapped with the passphrase" age1pq1 "${hybrid_recipient:0:7}"
+y=$work/hybrid
+recipient=$hybrid_recipient wrapped=$hybrid machine "$y"
+expect "hybrid: exported, the wrapped key in the header" "0|yes" \
+    "$(export_on "$y")|$([ "$(field_of WRAPPED "$y.kpr")" = "$hybrid" ] && echo yes)"
+expect "hybrid: the export checks" "0|$y.kpr checks: it opens with the passphrase, and what it holds matches its checksums; nothing is changed" \
+    "$(verify_on "$PASS"$'\n' "$y.kpr")|$(head -n1 "$work/v.out")"
+expect "hybrid: not with a wrong passphrase" "1|the passphrase does not open the key wrapped in $y.kpr; nothing is checked" \
+    "$(verify_on "$WRONG"$'\n' "$y.kpr")|$(last_err)"
+
 # --- secrets ---
 expect "secrets: no passphrase or identity in any file, output or argument" "" \
     "$(grep -rlaF -e "$PASS" -e "$WRONG" -e AGE-SECRET-KEY "$work" | sed "s|^$work/||" | sort | paste -sd' ')"
 expect "secrets: the public key only in the records" "" \
-    "$(grep -rlaF -e "$recipient" "$work" | grep -v '/recovery\.env$' | sed "s|^$work/||" | sort | paste -sd' ')"
+    "$(grep -rlaF -e "$recipient" -e "$hybrid_recipient" "$work" | grep -v '/recovery\.env$' | sed "s|^$work/||" | sort | paste -sd' ')"
 expect "secrets: age ran with no key in its arguments" yes \
     "$(grep -q '^ARGV age -e ' "$work/calls.log" && grep -q '^ARGV age -d ' "$work/calls.log" && ! grep -q 'age1' "$work/calls.log" && echo yes)"
 expect "secrets: the configuration in the clear only where it lives" "" \

@@ -66,10 +66,26 @@ jobs:
       # What the image's scripts use besides bash: PyYAML (scrub-cloud-init
       # reads cloud-init's copies with it, as cloud-init does), and the
       # compressors the scrub tests build rotated logs with; getfattr and
-      # setfacl (attr, acl) for the checksum of the pre-update backup; age
-      # (age, age-keygen) for the recovery passphrase (tests/unit/recovery.sh).
+      # setfacl (attr, acl) for the checksum of the pre-update backup.
       - name: Install the tools the tests use
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-yaml xz-utils bzip2 jq attr acl age
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-yaml xz-utils bzip2 jq attr acl
+
+      # age (age, age-keygen) for the recovery passphrase
+      # (tests/unit/recovery*.sh, recover.sh), which needs an age-keygen that
+      # knows -pq (1.3 or newer): the release's own build, not Ubuntu's
+      # package. Renovate has no manager for this pin; change the version and
+      # the checksum together, by hand, when the image's age moves on (the
+      # log of the image build names it).
+      - name: Install age
+        env:
+          AGE_VERSION: 1.4.0
+          AGE_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+        run: |
+          archive=$RUNNER_TEMP/age.tar.gz
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "${AGE_SHA256}  $archive" | sha256sum -c -
+          sudo tar -xzf "$archive" -C /usr/local/bin --strip-components=1 --no-same-owner age/age age/age-keygen
 
       - name: Run every unit test
         run: |
