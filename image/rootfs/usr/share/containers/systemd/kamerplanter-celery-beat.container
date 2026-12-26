@@ -8,7 +8,7 @@ After=kamerplanter-backend.service
 
 [Container]
 ContainerName=celery-beat
-Image=ghcr.io/nolte/kamerplanter-backend:0.5.0@sha256:b67dff5d595fa7a96745d0cb0b44e9b2ba6c62f5fdadbb291b2cc4b5219c7171
+Image=ghcr.io/nolte/kamerplanter-backend:0.6.0@sha256:46369b6ff9a202a10b8d100010d2e788726c555a77746d1f65adf3c92db18e50
 Network=kamerplanter.network
 EnvironmentFile=/run/kamerplanter/app.env
 Exec=celery -A app.tasks beat --loglevel=info

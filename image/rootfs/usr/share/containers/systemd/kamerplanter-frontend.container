@@ -5,7 +5,7 @@ After=kamerplanter-backend.service
 
 [Container]
 ContainerName=frontend
-Image=ghcr.io/nolte/kamerplanter-frontend:0.5.0@sha256:919933849df80528ec0b7d129b20123d66aebecbf566cd5b36919d4afa43e6ce
+Image=ghcr.io/nolte/kamerplanter-frontend:0.6.0@sha256:b9c8b10f51537dc36d0b36b2115165abffb1b9ea0a2a842bfbaa1d4c730a7b52
 Network=kamerplanter.network
 PublishPort=8080:8080
 Environment=KAMERPLANTER_MODE=light
