@@ -322,6 +322,34 @@ expect "present: absent in a directory that can be searched" 1 "$(present_rc "$p
 expect "present: absent below a directory that is absent" 1 "$(present_rc "$pd/none/deeper/f")"
 expect "present: absent below a file" 1 "$(present_rc "$pd/file/f")"
 expect "present: a link to nothing is absent, as for [ -e ]" 1 "$(present_rc "$pd/dangling")"
+# A directory that is made while present asks is not one that cannot be
+# searched (#261): at first boot other units fill /var while the disk
+# service runs. The [ of the subshell makes the directory (and, for the second
+# case, the file in it) right after its "." was found absent, which is the
+# moment between the two answers.
+present_while_made() {  # present_while_made PATH [FILE]: the result of present PATH, the directory of PATH made (with FILE in it) once its "." was tried
+    (
+        # shellcheck disable=SC2034 # read by the [ defined below
+        kp_late=${1%/*} kp_file=${2-} kp_made=
+        # Defined through eval: shellcheck does not parse a function named [.
+        eval '[() {
+            local kp_rc=0
+            builtin [ "$@" || kp_rc=$?
+            if builtin [ -z "$kp_made" ] && builtin [ "$#" = 4 ] && builtin [ "$1 $2 $3" = "! -d $kp_late/." ]; then
+                kp_made=1
+                mkdir "$kp_late"
+                if builtin [ -n "$kp_file" ]; then touch "$kp_late/$kp_file"; fi
+            fi
+            return "$kp_rc"
+        }'
+        present "$1"
+        echo "$?"
+    )
+}
+expect "present: absent in a directory made while it is asked" 1 "$(present_while_made "$pd/late1/f")"
+expect "present: there in a directory made with it while it is asked" 0 "$(present_while_made "$pd/late2/f" f)"
+expect "present: the directories were made by the test's [, so the cases above ran the race" "yes yes" \
+    "$([ -d "$pd/late1" ] && echo yes) $([ -f "$pd/late2/f" ] && echo yes)"
 if [ "$(id -u)" != 0 ]; then
     chmod 0600 "$pd/dir"
     expect "present: behind a parent without search permission it cannot be told" "2|2" \
