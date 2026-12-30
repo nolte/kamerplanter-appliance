@@ -201,6 +201,26 @@ user_file UPDATE_WINDOW=04:00
 expect "configure: a value in the user file overrides an invalid provisioned one" "0|04:00|https://map.example.org" \
     "$(run_configure)|$(app UPDATE_WINDOW)|$(app FRONTEND_URL)"
 
+# The backend refuses to start with "*" among the origins (nolte/kamerplanter#3235).
+wildcard='CORS_ORIGINS holds "*", which the backend refuses: list each origin, such as ["https://kamerplanter.example.org"], or remove CORS_ORIGINS so that it is derived'
+for value in '["*"]' '["https://map.example.org", "*"]' '*'; do
+    configure_case
+    user_file "CORS_ORIGINS=$value"
+    expect "configure: CORS_ORIGINS=$value keeps the services stopped with a message that names it" "1|no|yes" \
+        "$(run_configure)|$([ -e "$SB/run/kamerplanter/app.env" ] && echo yes || echo no)|$(grep -qxF "  - $wildcard" "$SB/out" && echo yes || echo no)"
+done
+
+configure_case
+prov_map 'CORS_ORIGINS=["*"]'
+expect "configure: a provisioned CORS_ORIGINS with * names the provisioning layer" "1|yes" \
+    "$(run_configure)|$(has "$wildcard (set in the provisioning layer" "$(cat "$SB/out")")"
+
+configure_case
+prov_map 'CORS_ORIGINS=["*"]'
+user_file 'CORS_ORIGINS=["https://map.example.org"]'
+expect "configure: explicit origins in the user file override a provisioned *" '0|["https://map.example.org"]' \
+    "$(run_configure)|$(app CORS_ORIGINS)"
+
 # CORS_ORIGINS and FRONTEND_URL that no layer sets come from the host name and
 # the addresses of the device; a value of any layer is kept.
 expect "defaults: the image sets neither CORS_ORIGINS nor FRONTEND_URL" "no|no" \
