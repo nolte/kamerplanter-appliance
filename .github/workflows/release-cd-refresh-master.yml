@@ -5,9 +5,15 @@ on:
 jobs:
   refresh_presentation_branch:
     uses: nolte/gh-plumbing/.github/workflows/reusable-release-cd-refresh-master.yml@94c5df1f51f86827506525832da86a8ff89a2877 # v4.0.0
-    secrets:
-      token: ${{ secrets.GITHUB_TOKEN }}
     with:
       target_branch: main
+      # GitHub refuses a push that creates or updates a file under
+      # .github/workflows/ from GITHUB_TOKEN, and releases carry such files.
+      # The App's token may push them once its installation holds
+      # `Workflows: Read and write`; without it the run fails and says so.
+      app-id: ${{ vars.PORTFOLIO_APP_ID }}
+    secrets:
+      token: ${{ secrets.GITHUB_TOKEN }}
+      app-private-key: ${{ secrets.PORTFOLIO_APP_PRIVATE_KEY }}
     permissions:
       contents: write
