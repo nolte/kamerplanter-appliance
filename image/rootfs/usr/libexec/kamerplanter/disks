@@ -897,13 +897,15 @@ system_data() {
 # an I/O error.
 # The directory is asked a second time before it counts as one that cannot be
 # searched: the answers above are separate calls, and a directory that is made
-# between them (the disk service is ordered after local-fs.target only, so at
-# first boot other units still fill /var while it runs:
-# systemd-tmpfiles-setup.service ran in the same second in both failures) was
-# absent when its "." was tried and is there when it is looked at itself. That
-# read as "cannot be searched", and the data disk was not set up (#261). A
-# directory that is made in that moment can be searched at the second try,
-# and PATH is then answered from it; one that cannot be searched still gives 2.
+# between them was absent when its "." was tried and is there when it is
+# looked at itself, which read as "cannot be searched" at any depth of PATH.
+# This is the suspected cause of #261, not a proven one: at first boot the
+# data disk was not set up for a volume's _data, with no denial and no I/O
+# error in the journal, and the disk service, ordered after local-fs.target
+# only, ran in the same second as systemd-tmpfiles; what made a directory
+# above _data in that moment was not found. A directory that is made while
+# present asks can be searched at the second try, and PATH is then answered
+# from it; one that cannot be searched still gives 2.
 present() {
     local dir rc=0
     [ ! -e "$1" ] || return 0

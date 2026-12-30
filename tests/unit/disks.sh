@@ -323,8 +323,8 @@ expect "present: absent below a directory that is absent" 1 "$(present_rc "$pd/n
 expect "present: absent below a file" 1 "$(present_rc "$pd/file/f")"
 expect "present: a link to nothing is absent, as for [ -e ]" 1 "$(present_rc "$pd/dangling")"
 # A directory that is made while present asks is not one that cannot be
-# searched (#261): at first boot other units fill /var while the disk
-# service runs. The [ of the subshell makes the directory (and, for the second
+# searched (the suspected cause of #261: at first boot other units fill /var
+# while the disk service runs). The [ of the subshell makes the directory (and, for the second
 # case, the file in it) right after its "." was found absent, which is the
 # moment between the two answers.
 present_while_made() {  # present_while_made PATH [FILE]: the result of present PATH, the directory of PATH made (with FILE in it) once its "." was tried
