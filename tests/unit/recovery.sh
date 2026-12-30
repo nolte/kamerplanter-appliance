@@ -264,6 +264,10 @@ printf 'SCHEME=%s\nRECIPIENT=%s\nWRAPPED=%s\nSET=2026-01-01T00:00:00Z\nGENERATIO
     "$recovery_scheme" "$hybrid_recipient" "$hybrid" >"$work/hybrid.env"
 expect "hybrid: the record is usable, the passphrase set" "|ready|passphrase set on 2026-01-01T00:00:00Z" \
     "$(recovery_record=$work/hybrid.env; recovery_record_problem "$recovery_record"; echo "|$(recovery_ready && echo ready)|$(recovery_status)")"
+# What the hybrid cases here and in recovery-copies.sh, recovery-export.sh and
+# recover.sh show, stated for the other releases (#256).
+expect "features: this image lists recovery-hybrid-key" yes \
+    "$(has_feature "$root/image/rootfs" recovery-hybrid-key && echo yes || echo no)"
 # v0.1.0 wrapped age-keygen's whole output, its comments included.
 commented=$({ printf '%s\n' "$PASS"; age-keygen -pq=false 2>/dev/null; } | age_passphrase -p | base64 -w0)
 commented_recipient=$(recovery_recipient "$PASS" "$commented")

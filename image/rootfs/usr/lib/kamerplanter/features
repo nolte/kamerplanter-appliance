@@ -50,3 +50,14 @@ data-disk-switch
 # verified recovery onto the system disk writes /etc/kamerplanter into every
 # deployment, so a release returned to runs on the secrets it restored.
 data-disk-recovery
+#
+# recovery-hybrid-key: the release reads a recovery key that is post-quantum
+#   hybrid (age1pq1..., #255), in the recovery record
+#   (/var/lib/kamerplanter/disks/recovery.env) and in recovery files, its
+#   wrapped form at most 2048 characters: the passphrase counts as set, so the
+#   cleanup keeps the newest backup on the backup disk, and the copies, the
+#   export and a recovery work with it. It still generates X25519 keys. No
+#   release asks for it yet: one that generates hybrid keys (#256) is to
+#   refuse a manual rollback to a release without it, unless forced, while
+#   the record holds such a key.
+recovery-hybrid-key
