@@ -182,10 +182,13 @@ avc_records() {
 # in FILE), one signature per line: command, permission, class and target
 # type, without the probe bootc runs on every `bootc status` (an invalid label
 # it expects to be refused).
+# One line per permission: the kernel reports the same access as { read } and
+# { open } in one boot and as { read open } in another, and compared as a whole
+# the second would be a new denial next to a baseline that has both.
 avc_signatures() {
     if [ -n "${1-}" ]; then cat "$1"; else avc_records; fi |
-        sed -n 's/.*denied  { \([^}]*\) }.*comm="\([^"]*\)".*tcontext=[^:]*:[^:]*:\([^:]*\):.*tclass=\([a-z_0-9]*\).*/\2 \1 \4 \3/p' |
-        sed 's/  */ /g' | sort -u
+        sed -n 's/.*denied  { \([^}]*\) }.*comm="\([^"]*\)".*tcontext=[^:]*:[^:]*:\([^:]*\):.*tclass=\([a-z_0-9]*\).*/\2\t\1\t\4 \3/p' |
+        awk -F'\t' '{ n = split($2, perms, " "); for (i = 1; i <= n; i++) print $1, perms[i], $3 }' | sort -u
 }
 
 # new_avcs NAME: the denials of this boot that the boot without a data disk
