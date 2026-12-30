@@ -683,6 +683,12 @@ done
     fail_key UPDATE_HEALTH_TIMEOUT "UPDATE_HEALTH_TIMEOUT is not a whole number of minutes from 1 to 9999"
 [[ $(get UPDATE_BACKUP_KEEP_DAYS) =~ ^[1-9][0-9]{0,5}$ ]] ||
     fail_key UPDATE_BACKUP_KEEP_DAYS "UPDATE_BACKUP_KEEP_DAYS is not a whole number of days from 1 to 999999"
+# The backend refuses to start with "*" among the origins since 0.6.0, because
+# its API sends credentials: named here, or an update would roll back on a
+# health check that does not say why. A bare * is not the JSON list it reads.
+case $(get CORS_ORIGINS) in
+    '*' | *'"*"'*) fail_key CORS_ORIGINS "CORS_ORIGINS holds \"*\", which the backend refuses: list each origin, such as [\"https://kamerplanter.example.org\"], or remove CORS_ORIGINS so that it is derived" ;;
+esac
 # Checked for their form only; kamerplanter-data-disk.service and
 # kamerplanter-backup-disk.service decide whether a named disk is used. Not
 # checked when the user file lies on the data disk: the disk service ignores
