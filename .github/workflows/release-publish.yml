@@ -445,7 +445,7 @@ jobs:
     # Skipped jobs earlier in the chain (the reuse path) would otherwise skip
     # this job as well.
     if: ${{ !cancelled() && needs.current.result == 'success' }}
-    uses: nolte/gh-plumbing/.github/workflows/reusable-release-publish.yml@e8f19ca0dcab1b259c645cc18895efe5c2f51495 # v3.0.0
+    uses: nolte/gh-plumbing/.github/workflows/reusable-release-publish.yml@32b92a0aee7e4cb3da152e496bacb95402f911d7 # v3.1.0
     with:
       tag: ${{ inputs.tag }}
       dry_run: ${{ inputs.dry_run }}
